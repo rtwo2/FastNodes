@@ -1258,7 +1258,7 @@ namespace ProxyCollector.Collector
         // ====================== ENTRY POINT ======================
         public async Task StartAsync()
         {
-            const string version = "v6.23";
+            const string version = "v6.24";
             Banner(version);
             GroupStart("📦 GeoIP database + blacklist setup");
             await DownloadGeoIPDatabases(_http);
@@ -1342,27 +1342,14 @@ namespace ProxyCollector.Collector
 
             GroupStart("🧹 Step 2/5 — Parsing & smart dedup");
             LogInfo("🧹 Parsing & smart dedup...");
-            // Identity keys normalize only fields that are semantically case-insensitive.
-            // Ordinal comparison is required to preserve case-sensitive credentials, paths,
-            // and REALITY public keys.
-            var seen = new HashSet<string>(StringComparer.Ordinal);
+            // One canonical identity across the collector: normalized host/IP + port.
+            // Fetching is parallel, but source replay is serial in workflow URL order and
+            // source line order, so first occurrence is the priority winner.
+            var byEndpointPort = new Dictionary<string, ParsedProxy>(StringComparer.Ordinal);
+            var endpointSources = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
             var uniqueProxies = new List<ParsedProxy>();
-            int processed = 0, badHostFiltered = 0, placeholderFiltered = 0, emptyCredFiltered = 0, invalidWireguardFiltered = 0;
-
-            // Sources are processed in their curated workflow order, and lines retain
-            // their original order within each source. This makes first-contributor
-            // attribution and the source-health "unique" counts reproducible across runs.
-            // A duplicate from any explicitly tested source can still upgrade the kept node's trust flag.
-            var byKey = new Dictionary<string, ParsedProxy>(StringComparer.Ordinal);
-            var keySources = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-            var testedSrcCache = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
-            bool SrcTested(string u)
-            {
-                if (testedSrcCache.TryGetValue(u, out var t)) return t;
-                t = IsIranTestedSource(u);
-                testedSrcCache[u] = t;
-                return t;
-            }
+            int processed = 0, badHostFiltered = 0, placeholderFiltered = 0,
+                emptyCredFiltered = 0, invalidWireguardFiltered = 0, duplicateEndpointPorts = 0;
 
             foreach (var url in urls)
             {
@@ -1381,49 +1368,49 @@ namespace ProxyCollector.Collector
 
                     var p = ParseProxyLine(t);
                     if (p == null) continue;
-                    sourceStats[url].Parsed++;   // sequential loop — no Interlocked needed
-
+                    sourceStats[url].Parsed++;
                     if (IsBadHost(p.Host)) { badHostFiltered++; continue; }
                     if (IsPlaceholderCredential(p.Protocol, p.Credential)) { placeholderFiltered++; continue; }
                     if (CredentialRequiredProtocols.Contains(NormalizeProto(p.Protocol)) &&
                         string.IsNullOrEmpty(p.Credential)) { emptyCredFiltered++; continue; }
-                    if (!int.TryParse(p.Port, out int portNum) || portNum <= 0 || portNum > 65535) { badHostFiltered++; continue; }
+                    if (!int.TryParse(p.Port, out int portNum) || portNum <= 0 || portNum > 65535)
+                    { badHostFiltered++; continue; }
                     if (NormalizeProto(p.Protocol) == "wireguard" && !IsValidWireguardLink(p.BaseLink))
                     {
                         invalidWireguardFiltered++;
                         continue;
                     }
 
-                    string key = p.DeduplicationKey;
-                    if (seen.Add(key))
+                    string key = p.EndpointPortKey;
+                    string sourceGroup = GetSourceDiversityGroup(url);
+                    if (!byEndpointPort.TryGetValue(key, out var kept))
                     {
-                        p.IranTested = SrcTested(url);
+                        p.IranTested = IsIranTestedSource(url);
                         p.SourceCount = 1;
-                        p.SourceGroup = GetSourceDiversityGroup(url);
-                        keySources[key] = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { GetSourceDiversityGroup(url) };
+                        p.SourceGroup = sourceGroup;
+                        byEndpointPort.Add(key, p);
+                        endpointSources[key] = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { sourceGroup };
                         uniqueProxies.Add(p);
-                        byKey[key] = p;
                         sourceStats[url].Unique++;
                     }
                     else
                     {
-                        // Count distinct upstream repositories/providers, not feed URLs. Multiple
-                        // files from one repository are correlated and must not inflate
-                        // corroboration or the ranking consensus signal.
-                        if (keySources.TryGetValue(key, out var srcs) && srcs.Add(GetSourceDiversityGroup(url)))
-                            if (byKey.TryGetValue(key, out var keptSrc))
-                                keptSrc.SourceCount = srcs.Count;
-
-                        if (SrcTested(url) && byKey.TryGetValue(key, out var keptTrust) && !keptTrust.IranTested)
-                            keptTrust.IranTested = true;   // duplicate from a tested source — trust upgrades the kept node
+                        duplicateEndpointPorts++;
+                        // Corroboration is reporting/ranking metadata only. It never replaces
+                        // the first-source link, protocol, credentials, SNI or transport.
+                        if (endpointSources[key].Add(sourceGroup))
+                            kept.SourceCount = endpointSources[key].Count;
                     }
                 }
                 sourceStats[url].ParseElapsedMs +=
                     (long)Stopwatch.GetElapsedTime(parseSourceStartedAt).TotalMilliseconds;
             }
 
-            sourceSpool.Dispose(); // Raw source lines are no longer needed after parsing.
-            LogInfo($"After smart dedup: {uniqueProxies.Count} unique ({badHostFiltered} bad host/port, {placeholderFiltered} placeholder credential, {emptyCredFiltered} empty credential, {invalidWireguardFiltered} invalid WireGuard filtered)");
+            sourceSpool.Dispose();
+            LogInfo($"After canonical host/port dedup: {uniqueProxies.Count} unique " +
+                    $"({duplicateEndpointPorts} lower-priority duplicate endpoint/port entries discarded; " +
+                    $"{badHostFiltered} bad host/port, {placeholderFiltered} placeholder credential, " +
+                    $"{emptyCredFiltered} empty credential, {invalidWireguardFiltered} invalid WireGuard filtered)");
             GroupEnd();
 
             // v6.12: source yield report. Turns source-list maintenance from guesswork
@@ -1508,10 +1495,6 @@ namespace ProxyCollector.Collector
             var alive = uniqueProxies
                 .OrderBy(p => p.Host, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(p => int.TryParse(p.Port, out var pn) ? pn : 0)
-                .ThenBy(p => p.Protocol, StringComparer.OrdinalIgnoreCase)
-                // Same host/port/protocol may still describe different credentials or
-                // transports. The full canonical key makes remark suffix assignment stable.
-                .ThenBy(p => p.DeduplicationKey, StringComparer.Ordinal)
                 .ToList();
             LogSuccess($"Total proxies: {alive.Count}");
 
@@ -1529,7 +1512,7 @@ namespace ProxyCollector.Collector
             alive = await DropBadResolvedIpsAsync(alive);
             GroupEnd();
 
-            GroupStart("🌍 Step 4/5 — GeoIP, alias & TCP filtering");
+            GroupStart("🌍 Step 4/5 — GeoIP & TCP filtering");
             // GeoIP now sees the refreshed resolver cache. Inconclusive DNS results are
             // not permanently cached as Unknown by IPToCountryResolver.
             var uniqueHosts = alive.Select(x => x.Host)
@@ -1547,12 +1530,10 @@ namespace ProxyCollector.Collector
                 });
             GroupEnd();
 
-            // With unsafe and Cloudflare endpoints already excluded, collapse IP/hostname
-            // aliases before the final TCP check so each physical endpoint is probed once.
-            GroupStart("🧹 Endpoint alias and TCP checks");
-            alive = await CollapseHostAliasesAsync(alive, keySources);
+            // DNS is used for safety and GeoIP only; it does not change canonical endpoint identity.
+            GroupStart("🧹 Endpoint TCP checks");
             alive = await DropTcpRefusedAsync(alive);
-            LogInfo($"After dead-node & alias filters: {alive.Count} remain");
+            LogInfo($"After dead-node filters: {alive.Count} remain");
             GroupEnd();
 
             // v6.13: promotion-only life check — completed TLS handshakes with the node's
@@ -1619,15 +1600,11 @@ namespace ProxyCollector.Collector
                 {
                     Link = cleanLink, Proto = proto, CountryCode = cc,
                     Continent = continent, Remark = remark, Host = p.Host,
-                    Port = p.Port, NodeId = HistKey(p.DeduplicationKey),
-                    LegacyNodeId = HistKey(p.LegacyDeduplicationKey),
-                    ConnectionIdentityKey = p.DeduplicationKey,
-                    SelectionProfileKey = p.SelectionProfileKey,
+                    Port = p.Port, NodeId = HistKey(p.EndpointPortKey),
                     Credential = p.Credential, PresharedKey = p.PresharedKey,
                     Sni = p.Sni, Network = p.Network, Security = p.Security,
                     Path = p.Path, Flow = p.Flow, Pbk = p.Pbk, Sid = p.Sid,
                     ObfsPassword = p.ObfsPassword, Aid = p.Aid,
-                    ConnectionOptionsKey = p.ConnectionOptionsKey,
                     IranTested = p.IranTested, IsStable = p.IsStable,
                     TlsTested = p.TlsTested, TlsVerified = p.TlsVerified,
                     XrayTested = p.XrayTested, XrayVerified = p.XrayVerified,
@@ -1650,12 +1627,12 @@ namespace ProxyCollector.Collector
             if (finalCloudflareDropped > 0)
                 LogWarning($"Final-output Cloudflare/WARP safety filter dropped {finalCloudflareDropped} converted entries before any files were written.");
 
-            // DeduplicateFinalProxies is the single identity boundary and returns a
-            // deterministic Host -> Protocol -> Port -> Link order.
+            // Final safety guard uses the same canonical host+port identity and keeps
+            // the first candidate; it never reselects by protocol, evidence or score.
             int finalDuplicateCount = finalProxies.Count;
             finalProxies = DeduplicateFinalProxies(finalProxies);
             if (finalDuplicateCount != finalProxies.Count)
-                LogSuccess($"Final identity audit: collapsed {finalDuplicateCount - finalProxies.Count} exact duplicate configuration(s) before category generation.");
+                LogSuccess($"Final endpoint/port audit: discarded {finalDuplicateCount - finalProxies.Count} repeated canonical host+port entry(ies) before category generation.");
 
             await SaveAllCategories(finalProxies, sourceReportCsv);
             GroupEnd();
@@ -1842,111 +1819,7 @@ namespace ProxyCollector.Collector
             return result;
         }
 
-        // ====================== ALIAS COLLAPSE ======================
-        // The primary dedup key uses the host AS WRITTEN — so "vless://uuid@1.2.3.4:443"
-        // and "vless://uuid@server.com:443" (server.com → 1.2.3.4) are two keys for ONE
-        // endpoint, and both shipped. This pass re-keys every node on its RESOLVED IP
-        // (the GeoIP stage already warmed the resolver cache, so this is ~zero-cost)
-        // and merges spelling-variants — preferring the hostname form, which survives
-        // IP rotation where a bare literal does not.
-        //
-        // Deliberately NOT merged (genuinely different connections):
-        //   - different ports on one host (separate inbounds; one may survive when
-        //     the censor blocks the other)
-        //   - different credentials on one host:port (different access)
-        //   - different effective SNI or implicit WS/H2 Host values, paths, or REALITY keys
-        internal static string BuildAliasCanonicalHost(
-            string host, IEnumerable<IPAddress> resolvedAddresses)
-        {
-            static string NormalizeAddress(IPAddress address) =>
-                address.IsIPv4MappedToIPv6 ? address.MapToIPv4().ToString() : address.ToString();
-
-            if (IPAddress.TryParse(host, out var literal))
-                return NormalizeAddress(literal);
-
-            // Only treat a hostname as an alias of a literal when its complete resolved
-            // address set contains exactly that one address. Sharing just one A/AAAA
-            // record is not enough: multi-homed hosts may lead to different backends.
-            var addresses = resolvedAddresses
-                .Select(NormalizeAddress)
-                .Distinct(StringComparer.Ordinal)
-                .OrderBy(address => address, StringComparer.Ordinal)
-                .ToArray();
-            if (addresses.Length == 0)
-                return "unresolved|" + (host ?? "").Trim().ToLowerInvariant();
-            if (addresses.Length == 1)
-                return addresses[0];
-            return "multi[" + string.Join(",", addresses) + "]";
-        }
-
-        internal static void MergeAliasMetadata(
-            ParsedProxy kept, ParsedProxy duplicate, IEnumerable<string> combinedSources)
-        {
-            int distinctSources = combinedSources.Distinct(StringComparer.OrdinalIgnoreCase).Count();
-            kept.SourceCount = Math.Max(Math.Max(kept.SourceCount, duplicate.SourceCount), distinctSources);
-            kept.IranTested |= duplicate.IranTested;
-        }
-
-        private async Task<List<ParsedProxy>> CollapseHostAliasesAsync(
-            List<ParsedProxy> proxies,
-            IReadOnlyDictionary<string, HashSet<string>> keySources)
-        {
-            var index = new Dictionary<string, int>(StringComparer.Ordinal);
-            var aliasSources = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-            var kept = new List<ParsedProxy>();
-            int collapsed = 0;
-
-            foreach (var p in proxies)   // input is deterministically sorted
-            {
-                IPAddress[] addresses = IPAddress.TryParse(p.Host, out var literal)
-                    ? new[] { literal }
-                    : await Resolver.ResolveAllAsync(p.Host); // full cached A/AAAA set
-                string canonical = BuildAliasCanonicalHost(p.Host, addresses);
-                p.CanonicalEndpointHost = canonical;
-
-                // Keep exact connection variants for testing. The compact public-feed
-                // selector runs after tests so it can choose the strongest one.
-                string key = p.EndpointKey(canonical);
-                if (index.TryGetValue(key, out var pos))
-                {
-                    collapsed++;
-                    if (!aliasSources.TryGetValue(key, out var sources))
-                        aliasSources[key] = sources = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    if (keySources.TryGetValue(p.DeduplicationKey, out var duplicateSources))
-                        sources.UnionWith(duplicateSources);
-
-                    // Alias collapse must preserve metadata gathered before DNS canonicalization:
-                    // otherwise source consensus and source-tested evidence disappear with the
-                    // discarded spelling variant. Union exact source URLs to avoid double counts.
-                    var keptProxy = kept[pos];
-                    if (IPAddress.TryParse(keptProxy.Host, out _) && !IPAddress.TryParse(p.Host, out _))
-                    {
-                        MergeAliasMetadata(p, keptProxy, sources);
-                        kept[pos] = p;
-                    }
-                    else
-                    {
-                        MergeAliasMetadata(keptProxy, p, sources);
-                    }
-                }
-                else
-                {
-                    index[key] = kept.Count;
-                    kept.Add(p);
-                    var sources = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    if (keySources.TryGetValue(p.DeduplicationKey, out var nodeSources))
-                        sources.UnionWith(nodeSources);
-                    aliasSources[key] = sources;
-                    p.SourceCount = Math.Max(p.SourceCount, sources.Count);
-                }
-            }
-
-            if (collapsed > 0)
-                LogInfo($"Alias collapse: {collapsed} spelling-variants merged (same endpoint, IP/hostname forms).");
-            return kept;
-        }
-
-        private async Task<List<ParsedProxy>> DropTcpRefusedAsync(List<ParsedProxy> proxies)
+                private async Task<List<ParsedProxy>> DropTcpRefusedAsync(List<ParsedProxy> proxies)
         {
             // RST on connect = the server's own TCP stack saying nothing listens on that
             // port. A timeout or other error is inconclusive and always keeps the node.
@@ -2006,9 +1879,9 @@ namespace ProxyCollector.Collector
 
             var deadNodeKeys = nodeEndpoints
                 .Where(ne => AllResolvedEndpointsRefused(ne.Addresses, ne.Port, deadSet))
-                .Select(ne => ne.Node.DeduplicationKey)
+                .Select(ne => ne.Node.EndpointPortKey)
                 .ToHashSet(StringComparer.Ordinal);
-            var result = proxies.Where(p => !deadNodeKeys.Contains(p.DeduplicationKey)).ToList();
+            var result = proxies.Where(p => !deadNodeKeys.Contains(p.EndpointPortKey)).ToList();
             LogWarning($"TCP-refused: dropped {proxies.Count - result.Count} nodes across {deadSet.Count} refused endpoints (all resolved addresses refused).");
             return result;
         }
@@ -2412,7 +2285,8 @@ namespace ProxyCollector.Collector
             ParsedProxy p, string tag, string? connectAddress = null)
         {
             // Socket destination may be pinned to a previously vetted DNS answer.
-            // Protocol identity stays based on the original link and hostname.
+            // The canonical node key stays based on the advertised hostname and port;
+            // this socket address is only a network optimization for a specific probe.
             string endpointAddress = string.IsNullOrWhiteSpace(connectAddress) ? p.Host : connectAddress;
             string proto = NormalizeProto(p.Protocol);
             var q = QueryFromBaseLink(p);
@@ -2730,20 +2604,13 @@ namespace ProxyCollector.Collector
             }
 
             var pool = new List<ParsedProxy>();
-            // No comparer: value tuples use structural equality, and both string
-            // components are already lowercased below before being added.
-            var seen = new HashSet<(string, int, string)>();
+            // One Worker probe per canonical endpoint host/IP + port. The first
+            // source-priority profile supplies the SNI sent to the Worker.
+            var seen = new HashSet<string>(StringComparer.Ordinal);
             int cfSkipped = 0;
             async Task AddToPoolAsync(ParsedProxy p)
             {
-                // Send the effective SNI for every target. A Worker that has not yet
-                // implemented custom-SNI support will return a host-only/mismatched echo,
-                // which IsValidEdgeSniEcho rejects without granting verification credit.
-                // CF-fronted hosts are unprovable from a Worker (CF blocks Worker→CF
-                // connects) — skip them and spend the budget on hosts this vantage
-                // can actually judge. Resolver cache is warm (GeoIP resolved every
-                // alive host), so this is a dictionary hit. Unresolvable hosts pass
-                // through — they'll fail at the Worker as timeouts, correct outcome.
+                // CF-fronted hosts cannot provide a useful origin verdict from a Worker.
                 if (CfCidrs.Length > 0)
                 {
                     var addresses = IPAddress.TryParse(p.Host, out var literal)
@@ -2751,8 +2618,7 @@ namespace ProxyCollector.Collector
                         : await Resolver.ResolveAllAsync(p.Host);
                     if (addresses.Any(IsCloudflareIp)) { cfSkipped++; return; }
                 }
-                string sni = string.IsNullOrWhiteSpace(p.Sni) ? p.Host : p.Sni;
-                if (seen.Add((p.Host.Trim().ToLowerInvariant(), int.Parse(p.Port), sni.Trim().ToLowerInvariant())))
+                if (seen.Add(BuildEndpointPortKey(p.Host, p.Port)))
                     pool.Add(p);
             }
 
@@ -3093,75 +2959,36 @@ namespace ProxyCollector.Collector
 
         internal static void UpdateStreaks(Dictionary<string, NodeHistory> history, List<ParsedProxy> alive)
         {
-            var seenNow = new HashSet<string>();
-            // The previous public identity omitted WireGuard PSK. It can therefore
-            // map to more than one new identity. Only migrate that history when the
-            // mapping is one-to-one; never copy one old streak onto distinct PSK nodes.
-            var previousIdentityCounts = alive
-                .GroupBy(p => p.PreviousDeduplicationKey, StringComparer.Ordinal)
-                .ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
-            var legacyIdentityCounts = alive
-                .GroupBy(p => p.LegacyDeduplicationKey, StringComparer.Ordinal)
-                .ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
-
+            var seenNow = new HashSet<string>(StringComparer.Ordinal);
             foreach (var p in alive)
             {
-                string k = HistKey(p.DeduplicationKey);
-                seenNow.Add(k);
-                if (!history.TryGetValue(k, out var h))
+                string key = HistKey(p.EndpointPortKey);
+                // Defensive first-wins handling for direct callers with repeated entries.
+                // A later duplicate does not own presence/stability state for this run.
+                if (!seenNow.Add(key))
                 {
-                    string previousKey = HistKey(p.PreviousDeduplicationKey);
-                    if (previousIdentityCounts[p.PreviousDeduplicationKey] == 1 &&
-                        previousKey != k && history.TryGetValue(previousKey, out var previousHistory))
-                    {
-                        h = previousHistory;
-                        history.Remove(previousKey);
-                        history[k] = h;
-                    }
-                    else
-                    {
-                        // Fallback for snapshots from the older colon-delimited identity
-                        // schema. Ambiguous case-folded credentials must not share history.
-                        string legacyIdentity = p.LegacyDeduplicationKey;
-                        string legacyKey = HistKey(legacyIdentity);
-                        if (legacyIdentityCounts[legacyIdentity] == 1 &&
-                            legacyKey != k && history.TryGetValue(legacyKey, out var legacyHistory))
-                        {
-                            h = legacyHistory;
-                            history.Remove(legacyKey);
-                            history[k] = h;
-                        }
-                        else
-                        {
-                            h = history[k] = new NodeHistory { Streak = 0, Misses = 0 };
-                        }
-                    }
+                    p.Streak = 0;
+                    p.IsStable = false;
+                    continue;
                 }
+                if (!history.TryGetValue(key, out var h))
+                    h = history[key] = new NodeHistory { Streak = 0, Misses = 0 };
 
-                // Presence stability means consecutive collection runs. The grace miss
-                // keeps verification history available, but a missing run breaks only
-                // the presence streak; TLS/Xray success history remains independent.
-                if (h.Misses > 0)
-                    h.Streak = 0;
+                if (h.Misses > 0) h.Streak = 0;
                 h.Streak = Math.Min(h.Streak + 1, MaxStreak);
                 h.Misses = 0;
-
-                // A completed failed probe decays the corresponding streak. A node
-                // outside this run's probe budget (or unsupported by the probe adapter)
-                // is not a failure and must retain its previous verification history.
                 UpdateVerificationStreaks(h, p);
-
                 p.Streak = h.Streak;
                 p.IsStable = h.Streak >= StableMinRuns;
             }
 
             int pruned = 0;
-            foreach (var k in history.Keys.ToList())
+            foreach (var key in history.Keys.ToList())
             {
-                if (seenNow.Contains(k)) continue;
-                var h = history[k];
-                h.Misses++;
-                if (h.Misses > GraceMisses) { history.Remove(k); pruned++; }
+                if (seenNow.Contains(key)) continue;
+                var item = history[key];
+                item.Misses++;
+                if (item.Misses > GraceMisses) { history.Remove(key); pruned++; }
             }
             LogInfo($"History: {history.Count} tracked, {pruned} pruned, " +
                     $"{alive.Count(x => x.IsStable)} stable (≥{StableMinRuns} runs).");
@@ -3211,8 +3038,10 @@ namespace ProxyCollector.Collector
                 .ToList();
             if (candidates.Count == 0) { LogInfo("TLS verify: no candidates."); return; }
 
-            // Endpoint dedup — handshake outcome belongs to (IP, port, SNI), not the
-            // credential. Same pattern as the TCP filter.
+            // TLS probe coalescing is distinct from node deduplication. The catalogue
+            // already contains one node per advertised host+port. SNI remains in this
+            // probe key because changing it changes the TLS handshake being tested;
+            // sharing results across different SNI values would mislabel TLS evidence.
             var endpoints = new List<(string Ip, int Port, string Sni, IPAddress Addr)>();
             var endpointIndex = new HashSet<(string, int, string)>();
             var nodeEndpoints = new List<(ParsedProxy Node, string Ip, int Port, string Sni)>();
@@ -4511,257 +4340,15 @@ namespace ProxyCollector.Collector
         public bool   EdgeTested    { get; set; }  // current-run edge probe returned a per-node result
         public bool   EdgeVerified  { get; set; }  // TLS verified from the CF edge vantage (this run)
         public string BaseLink    { get; set; } = "";
-        // DNS-canonical endpoint used only by the compact public-feed identity.
-        // Set after resolution so a hostname and its single-IP alias can collapse.
-        public string CanonicalEndpointHost { get; set; } = "";
-        // Original display metadata is kept separately because BaseLink is canonicalized
-        // without fragments before connection parsing and identity calculation.
         public string SourceRemark { get; set; } = "";
-
-        // Canonical signature of connection-affecting options not represented by the
-        // normalized fields above (for example VMess scy/fp/alpn and SS plugin options).
-        // Omitting these lets different functional links collapse as identical nodes.
-        public string ConnectionOptionsKey { get; set; } = "";
-        // Kept only for state/history migration from the previous identity schema.
-        public string LegacyConnectionOptionsKey { get; set; } = "";
-
-        public string DeduplicationKey =>
-            BuildIdentityKey(Host, aliasMode: false);
-
-        // Exact identity used immediately before authentication-aware public identity
-        // added the WireGuard preshared key. Keep it separate from the much older
-        // colon-delimited LegacyDeduplicationKey so history migration matches the
-        // actual previous release's JSON key byte-for-byte.
-        public string PreviousDeduplicationKey
-        {
-            get
-            {
-                string protocol = ProxyCollector.NormalizeProto(Protocol);
-                string hostKey = ProxyCollector.NormalizeIdentityHost(Host);
-                string originalHostKey = hostKey;
-                string portKey = int.TryParse(Port, out int pn)
-                    ? pn.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                    : Port.Trim();
-
-                bool implicitTlsSni = !string.IsNullOrEmpty(Security) ||
-                    protocol is "trojan" or "hysteria" or "hysteria2" or "tuic" or "juicity" or "anytls" or "naive";
-                string sniKey = !string.IsNullOrWhiteSpace(Sni)
-                    ? ProxyCollector.NormalizeIdentityHost(Sni)
-                    : implicitTlsSni ? originalHostKey : hostKey;
-
-                string credential = CredKey(Protocol, Credential);
-                string publicKey = ProxyCollector.TryNormalizeRealityPublicKey(Pbk, out var normalizedKey)
-                    ? normalizedKey : (Pbk ?? "").Trim();
-
-                return JsonSerializer.Serialize(new[]
-                {
-                    protocol, hostKey, portKey, credential,
-                    (Network ?? "tcp").Trim().ToLowerInvariant(),
-                    (Security ?? "").Trim().ToLowerInvariant(),
-                    sniKey, Path ?? "", publicKey,
-                    (Sid ?? "").Trim().ToLowerInvariant(),
-                    (Flow ?? "").Trim().ToLowerInvariant(),
-                    ObfsPassword ?? "",
-                    Aid.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    ConnectionOptionsKey ?? ""
-                });
-            }
-        }
-
-        // Public feeds keep one representative per canonical endpoint + port +
-        // effective SNI + authentication identity. Cosmetic/local preferences do not
-        // create extra copies, while different passwords, UUIDs, keys or auth material do.
-        public string SelectionProfileKey
-        {
-            get
-            {
-                string endpointHost = string.IsNullOrWhiteSpace(CanonicalEndpointHost)
-                    ? Host : CanonicalEndpointHost;
-                return BuildEndpointSelectionKey(endpointHost);
-            }
-        }
-
-        public string EndpointKey(string canonicalHost) =>
-            BuildIdentityKey(canonicalHost, aliasMode: true);
-
-        private string BuildEndpointSelectionKey(string endpointHost)
-        {
-            string protocol = ProxyCollector.NormalizeProto(Protocol);
-            string originalHostKey = ProxyCollector.NormalizeIdentityHost(Host);
-            string hostKey = ProxyCollector.NormalizeIdentityHost(endpointHost);
-            string portKey = int.TryParse(Port, out int pn)
-                ? pn.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                : Port.Trim();
-            // Mieru simple-share links can bind a range of ports. Preserve the full
-            // binding in endpoint identity; comparing only the first port would merge
-            // distinct sets such as 7000-7010 and 7000-7020.
-            if (protocol == "mieru" && Uri.TryCreate(BaseLink, UriKind.Absolute, out var mieruUri))
-            {
-                string? binding = null;
-                foreach (string part in mieruUri.Query.TrimStart('?').Split(
-                             '&', StringSplitOptions.RemoveEmptyEntries))
-                {
-                    int equals = part.IndexOf('=');
-                    if (equals <= 0) continue;
-                    string key = Uri.UnescapeDataString(part[..equals].Replace("+", " "));
-                    if (!key.Equals("port", StringComparison.OrdinalIgnoreCase)) continue;
-                    binding = Uri.UnescapeDataString(part[(equals + 1)..].Replace("+", " "));
-                    break;
-                }
-
-                if (!string.IsNullOrWhiteSpace(binding))
-                {
-                    string[] range = binding.Split('-', StringSplitOptions.None);
-                    int firstPort = 0;
-                    bool valid = range.Length is 1 or 2 &&
-                        int.TryParse(range[0], System.Globalization.NumberStyles.None,
-                            System.Globalization.CultureInfo.InvariantCulture, out firstPort) &&
-                        firstPort is >= 1 and <= 65535;
-                    int lastPort = firstPort;
-                    if (valid && range.Length == 2)
-                        valid = int.TryParse(range[1], System.Globalization.NumberStyles.None,
-                            System.Globalization.CultureInfo.InvariantCulture, out lastPort) &&
-                            lastPort >= firstPort && lastPort <= 65535;
-                    if (valid)
-                        portKey = range.Length == 2
-                            ? $"{firstPort.ToString(System.Globalization.CultureInfo.InvariantCulture)}-{lastPort.ToString(System.Globalization.CultureInfo.InvariantCulture)}"
-                            : firstPort.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                }
-            }
-
-            string sniKey = ProxyCollector.ResolveEffectiveSni(
-                protocol, originalHostKey, Security, Sni);
-
-            string authenticationKey = BuildSelectionAuthenticationKey(
-                Protocol, Credential, Pbk, PresharedKey, Sid, Flow, ObfsPassword, Aid);
-            return JsonSerializer.Serialize(new[] { hostKey, portKey, sniKey, authenticationKey });
-        }
-
-        internal static string BuildSelectionAuthenticationKey(
-            string protocol, string credential, string publicKey, string presharedKey,
-            string shortId, string flow, string obfsPassword, int alterId)
-        {
-            string normalizedCredential = CredKey(protocol, credential ?? "");
-            string normalizedPublicKey = ProxyCollector.TryNormalizeRealityPublicKey(
-                publicKey ?? "", out var normalizedKey)
-                ? normalizedKey : (publicKey ?? "").Trim();
-
-            // Passwords remain case-sensitive. UUID-form VLESS/VMess IDs and cipher
-            // names are normalized only where their protocol semantics permit it.
-            // Special authentication material is included even when it is carried
-            // outside userinfo (REALITY, WireGuard, Hysteria obfuscation, VMess aid).
-            return JsonSerializer.Serialize(new[]
-            {
-                normalizedCredential,
-                normalizedPublicKey,
-                (presharedKey ?? "").Trim(),
-                (shortId ?? "").Trim().ToLowerInvariant(),
-                (flow ?? "").Trim().ToLowerInvariant(),
-                obfsPassword ?? "",
-                alterId.ToString(System.Globalization.CultureInfo.InvariantCulture)
-            });
-        }
-
-        private string BuildIdentityKey(string identityHost, bool aliasMode)
-        {
-            string protocol = ProxyCollector.NormalizeProto(Protocol);
-            string hostKey = ProxyCollector.NormalizeIdentityHost(identityHost);
-            string originalHostKey = ProxyCollector.NormalizeIdentityHost(Host);
-            string portKey = int.TryParse(Port, out int pn)
-                ? pn.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                : Port.Trim();
-
-            bool protocolUsesTlsSecurity = protocol is "vless" or "vmess";
-            bool implicitTlsSni = (protocolUsesTlsSecurity && ProxyCollector.IsSecurityTlsEnabled(Security)) ||
-                protocol is "trojan" or "hysteria" or "hysteria2" or "tuic" or "juicity" or "anytls" or "naive";
-            string sniKey = !string.IsNullOrWhiteSpace(Sni)
-                ? ProxyCollector.NormalizeIdentityHost(Sni)
-                : implicitTlsSni ? originalHostKey : hostKey;
-            bool implicitTransportHost =
-                Network.Equals("ws", StringComparison.OrdinalIgnoreCase) ||
-                Network.Equals("httpupgrade", StringComparison.OrdinalIgnoreCase) ||
-                (Network.Equals("h2", StringComparison.OrdinalIgnoreCase) && string.IsNullOrEmpty(Sni));
-            string endpointHostKey = aliasMode && implicitTransportHost ? originalHostKey : hostKey;
-
-            string credential = CredKey(Protocol, Credential);
-            string publicKey = ProxyCollector.TryNormalizeRealityPublicKey(Pbk, out var normalizedKey)
-                ? normalizedKey : (Pbk ?? "").Trim();
-
-            // JSON framing prevents delimiters inside credentials, paths and plug-in options
-            // from creating accidental identity collisions.
-            return JsonSerializer.Serialize(new[]
-            {
-                protocol, endpointHostKey, portKey, credential,
-                (PresharedKey ?? "").Trim(),
-                (Network ?? "tcp").Trim().ToLowerInvariant(),
-                (Security ?? "").Trim().ToLowerInvariant(),
-                sniKey, Path ?? "", publicKey,
-                (Sid ?? "").Trim().ToLowerInvariant(),
-                (Flow ?? "").Trim().ToLowerInvariant(),
-                ObfsPassword ?? "",
-                Aid.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                ConnectionOptionsKey ?? ""
-            });
-        }
-
-        public string LegacyDeduplicationKey
-        {
-            get
-            {
-                string hostKey = Host.Trim().ToLowerInvariant();
-                string portKey = int.TryParse(Port, out int pn) ? pn.ToString() : Port.Trim();
-                string sniKey = string.IsNullOrEmpty(Sni) ? hostKey : Sni.Trim().ToLowerInvariant();
-                return $"{ProxyCollector.NormalizeProto(Protocol)}:{hostKey}:{portKey}:{LegacyCredKey(Protocol, Credential)}:" +
-                    $"{Network.ToLowerInvariant()}:{Security.ToLowerInvariant()}:{sniKey}:{Path}:{Pbk}:" +
-                    $"{Sid.ToLowerInvariant()}:{Flow.Trim().ToLowerInvariant()}:{ObfsPassword}:{LegacyConnectionOptionsKey}";
-            }
-        }
-
-        // Case handling in the credential part of the dedup key. The old blanket
-        // Credential.ToLowerInvariant() was right for UUIDs (hex, case-insensitive) but
-        // WRONG for trojan/ss/hysteria2 passwords, where "Abc" and "abc" are different
-        // credentials — two genuinely distinct nodes were silently collapsed into one.
-        // ss/ssr credentials are "method:password": cipher names are case-insensitive,
-        // passwords are not.
-        private static string CredKey(string proto, string cred)
-        {
-            proto = ProxyCollector.NormalizeProto(proto);
-            // UUIDs are case-insensitive. Xray custom VLESS/VMess IDs are not.
-            if (proto is "vmess" or "vless" &&
-                Guid.TryParseExact(cred.Trim(), "D", out var uuid))
-                return uuid.ToString("D");
-            if ((proto == "ss" || proto == "ssr") && cred.Contains(':'))
-            {
-                int c = cred.IndexOf(':');
-                return cred[..c].ToLowerInvariant() + cred[c..];
-            }
-            return cred;
-        }
-
-        private static string LegacyCredKey(string proto, string cred)
-        {
-            proto = ProxyCollector.NormalizeProto(proto);
-            if (proto is "vmess" or "vless" or "tuic" or "juicity")
-                return cred.Trim().ToLowerInvariant();
-            if ((proto == "ss" || proto == "ssr") && cred.Contains(':'))
-            {
-                int c = cred.IndexOf(':');
-                return cred[..c].ToLowerInvariant() + cred[c..];
-            }
-            return cred;
-        }
-
-
+        public string EndpointPortKey =>
+            ProxyCollector.BuildEndpointPortKey(Host, Port, BaseLink, Protocol);
     }
 
     public class FinalProxy
     {
         public string  Link             { get; set; } = "";
         public string  NodeId           { get; set; } = "";
-        // Hash of the pre-canonical identity, used only to bridge historical ranking baselines.
-        public string  LegacyNodeId      { get; set; } = "";
-        public string  ConnectionIdentityKey { get; set; } = "";
-        public string  SelectionProfileKey { get; set; } = "";
         public string  Credential       { get; set; } = "";
         public string  PresharedKey     { get; set; } = "";
         public string  Proto            { get; set; } = "";
@@ -4776,7 +4363,6 @@ namespace ProxyCollector.Collector
         public string  Sid              { get; set; } = "";
         public string  ObfsPassword     { get; set; } = "";
         public int     Aid              { get; set; }
-        public string  ConnectionOptionsKey { get; set; } = "";
         public string  CountryCode      { get; set; } = "XX";
         public string  Continent        { get; set; } = "Unknown";
         public string  Remark           { get; set; } = "";

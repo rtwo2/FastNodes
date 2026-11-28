@@ -12,20 +12,15 @@ The collector restores `sub/` and `state/` from `outputs` before a full run. It
 validates the newly generated tree before publishing. The output branch should be
 initialized before removing the checked-in snapshot from `main`.
 
-## Public endpoint deduplication
+## Canonical host+port deduplication
 
-The published catalogue keeps one representative for each authenticated endpoint identity:
+Every stage uses one identity: **canonical advertised host/IP + port**. DNS hostnames are lowercased, IDNA-normalized and stripped of a trailing dot; IP literals use canonical address formatting, including IPv4-mapped IPv6 normalization. Hostnames are not merged with resolved IP literals.
 
-- Canonical endpoint host/IP (DNS aliases are collapsed only when resolution establishes an unambiguous single-address identity).
-- Port (including the full Mieru port-range binding).
-- Effective SNI, resolved protocol-by-protocol: explicit SNI wins; VLESS/VMess fall back to the endpoint hostname only when TLS is enabled; TLS-native protocols (Trojan, Hysteria/Hysteria2, TUIC, Juicity, AnyTLS, Naive) fall back to the endpoint hostname; non-TLS protocols do not gain an implicit SNI. SSR TLS obfuscation uses its parsed `obfsparam`. A different effective SNI remains a separate entry even when two hostnames resolve to the same IP.
-- Authentication material: case-sensitive passwords, username/password pairs, UUID/custom IDs, cipher/password pairs, WireGuard peer keys, REALITY key/short-ID, VMess alterId, VLESS flow and protocol obfuscation passwords.
+The first valid candidate in the workflow's configured source-list order wins. The original line order within each source is retained. Credentials, passwords, protocol, transport, path, SNI, keys and other metadata never create a second identity and never let a later candidate replace the first. Different ports remain separate. Mieru's full port binding is preserved as the port component.
 
-Different ports, effective SNI values or authentication credentials always remain separate. UUID-form IDs are case-insensitive; ordinary passwords and base64 keys remain case-sensitive. Protocol spelling and transport/path variants do not create another public entry when all four identity dimensions match. DNS, MTU, remarks, source labels and display metadata are ignored.
+Later duplicates may contribute to the selected node's distinct-source count, but cannot replace its link or transfer verification/source-tested evidence. Even if the first winner fails a later probe, a lower-priority duplicate is not promoted.
 
-All exact variants are retained through parsing and probing. For ordinary URI forms the public endpoint comes from the advertised URI authority; for opaque Base64 forms (VMess JSON, SSR, and legacy SS/WireGuard shares) it comes from the protocol decoder's endpoint fields rather than treating the payload as a hostname. The output selector then chooses one representative per authenticated endpoint identity by current evidence (full Xray round-trip first, then TLS/edge connectivity, source trust, stability and score). This avoids selecting an arbitrary source-order winner while keeping the public feeds compact. The selected representative's exact test evidence is retained; evidence from a different credential is never transferred to it.
-
-This policy is an authenticated-endpoint shortlist, not an exhaustive dump of every URI spelling. Different passwords/keys at the same host and port remain separately available, while cosmetic or local-setting variants of the same authenticated node collapse. A protocol-specific feed includes the selected representative's protocol for each retained identity.
+DNS is used for safety, GeoIP and address-family classification only. The same key is used for parser deduplication, presence history, every subscription feed, WireGuard exports and the independent output validator. Historical profile-hash records are not migrated to the new endpoint key; they age out under the existing grace period and new streaks start at the next collection.
 
 ## Recommended GitHub settings
 

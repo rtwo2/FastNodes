@@ -81,9 +81,9 @@ We keep different kinds of evidence separate. A TLS handshake is useful, but it 
 | `verified_tls.txt` | A TLS handshake completed during the current run using the configured SNI. The probe intentionally does not validate certificate identity, so this is partial connectivity evidence, not proof of server identity or a working proxy. |
 | `top.txt` | Global shortlist using 55% full-roundtrip, 30% partial-connectivity, and 15% source/stability evidence lanes, with an IPv6 reservation and diversity caps. |
 | `top_ipv6.txt` | IPv6-capable shortlist using the same 55/30/15 evidence mix and source/provider/hostname/transport/protocol diversity controls. |
-| `stable.txt` | The published representative configuration has appeared in at least three consecutive collection runs. Any missing run resets its presence streak. Stability is tracked per exact configuration, even though only one representative is published per authenticated endpoint identity. Persistence is not a promise of reachability. |
+| `stable.txt` | The selected canonical host+port representative has appeared in at least three consecutive collection runs. Any missing run resets its presence streak. Persistence is not a promise of reachability. |
 | `curated.txt` | Trusted-source candidates, or candidates that are both stable and TLS-verified. |
-| `everything.txt` | One best representative per canonical endpoint + port + effective SNI + authentication identity that survives parsing and safety filters. Many entries are not individually verified. |
+| `everything.txt` | One first-source-priority representative per canonical advertised host/IP + port that survives parsing and safety filters. Many entries are not individually verified. |
 
 ### How the ranking stays balanced
 
@@ -93,15 +93,15 @@ Both top feeds use the same evidence mix:
 - **30% — Partial connectivity:** useful TLS/connectivity signals, without pretending they prove a working tunnel.
 - **15% — Source and stability:** source quality and persistence, including candidates a remote runner cannot currently reach.
 
-### Endpoint-first deduplication
+### Single endpoint deduplication rule
 
-The public catalogue uses one representative per **canonical host/IP + port + effective SNI + authentication identity**. A different port, effective SNI, or authentication credential remains a separate entry. When multiple links share all four dimensions, FastNodes chooses the strongest representative using current Xray round-trip evidence first, then TLS/edge connectivity, source trust, stability, and score.
+FastNodes keeps exactly one profile for each **canonical advertised host/IP + port**. The first valid occurrence in the workflow's configured Sources list wins; within that source, original line order decides. Fetching can remain parallel without changing the priority order used during parsing.
 
-Authentication identity preserves case-sensitive passwords, usernames/password pairs, UUID/custom IDs, Shadowsocks/SSR cipher-password pairs, WireGuard private/public/preshared keys, REALITY public key/short ID, VMess alterId, VLESS flow and Hysteria obfuscation passwords. UUID-form IDs are normalized case-insensitively; ordinary passwords and base64 keys remain case-sensitive. Protocol spelling and transport/path variants do not create another public entry when endpoint, port, SNI and authentication match. DNS, MTU, remarks, source labels and display metadata are local or cosmetic and are ignored.
+Protocol, transport, path, SNI, TLS settings, password, UUID, REALITY key, WireGuard keys, plugins, and other configuration differences do not create a second entry for the same host+port. A different port is a different entry. Hostnames are normalized (case, trailing dot and IDNA); IP literals are normalized. A hostname and an IP literal remain separate even when DNS currently resolves them to the same address.
 
-This remains a compact service catalogue rather than a complete dump of every URI spelling. Exact configuration variants are retained long enough to be parsed and tested; the best evidence-backed representative for each endpoint/authentication identity is then published. Different credentials are not collapsed just because they share an IP or domain. Consequently a protocol-specific feed contains the selected representative's protocol for each retained identity, not every alternate protocol observed at that endpoint.
+Later duplicates are discarded. Their presence may contribute to a distinct-source count, but no later candidate can replace the selected link or lend it credentials, SNI, test evidence or source-tested status. Even when the first valid candidate later fails a connectivity test, a lower-priority duplicate is not promoted. This deliberately favors deterministic source-list priority over trying every variant of one endpoint.
 
-Hostname/IP aliases are unified when DNS establishes one unambiguous canonical address set. Different ports, different effective SNI values and different authentication identities are never merged. Source, provider, hostname, transport and protocol caps then help prevent one large feed or host family from taking over. Hostname grouping uses the Public Suffix List, including wildcard and exception rules, with the previous heuristic retained as a fallback if the list cannot be loaded. A reserved share also keeps source-backed QUIC and native-tunnel candidates in consideration when the current TCP/Xray probes cannot test them.
+DNS is still used for safety, GeoIP and IPv4/IPv6 classification, but never changes the dedup key. The top feeds continue to rank the unique endpoint winners using their existing verification evidence, IPv6 reservation and diversity controls.
 
 The global feed also reserves its configured IPv6 share. When one evidence lane or diversity group cannot fill its allocation, other lanes can backfill available slots without turning off diversity controls.
 

@@ -1258,7 +1258,7 @@ namespace ProxyCollector.Collector
         // ====================== ENTRY POINT ======================
         public async Task StartAsync()
         {
-            const string version = "v6.22";
+            const string version = "v6.23";
             Banner(version);
             GroupStart("📦 GeoIP database + blacklist setup");
             await DownloadGeoIPDatabases(_http);
@@ -2605,8 +2605,86 @@ namespace ProxyCollector.Collector
         // Second vantage via the Cloudflare Worker. Pool 1 reconfirms Azure TLS passes;
         // pool 2 tests TLS-capable nodes Azure did not verify. Hostnames are sent as-is
         // so the Worker resolves DNS from its own vantage too. Promotion-only.
-        private const int EdgeMaxEndpoints = 5000;
+        // The Worker accepts at most 25 targets and probes four concurrently. A
+        // 5,000-endpoint pool cannot be completed reliably inside this stage's budget.
+        // Sample 750 candidates (balanced across prior TLS passes/failures) and retry
+        // only transient transport/HTTP failures with a small, bounded backoff.
+        private const int EdgeMaxEndpoints = 750;
         private const int EdgeBatchSize = 25;
+        internal const int EdgeBatchMaxAttempts = 3;
+        private static readonly TimeSpan EdgeRetryAfterLimit = TimeSpan.FromSeconds(8);
+
+        internal static bool ShouldRetryEdgeStatusCode(int statusCode)
+            => statusCode == 408 || statusCode == 429 || statusCode is >= 500 and <= 599;
+
+        // Returns null when Retry-After exceeds the remaining practical retry budget.
+        // Otherwise server guidance is never undercut; absent guidance uses bounded
+        // exponential backoff plus deterministic per-batch jitter.
+        internal static TimeSpan? GetEdgeRetryDelay(int attempt, TimeSpan? retryAfter, int batchIndex)
+        {
+            int safeAttempt = Math.Clamp(attempt, 1, EdgeBatchMaxAttempts);
+            if (retryAfter is TimeSpan requested && requested > EdgeRetryAfterLimit)
+                return null;
+
+            double exponentialMs = 250 * Math.Pow(2, safeAttempt - 1);
+            int jitterMs = (Math.Abs(batchIndex % 17) * 23 + safeAttempt * 31) % 120;
+            var fallback = TimeSpan.FromMilliseconds(Math.Min(1500, exponentialMs + jitterMs));
+            if (retryAfter is TimeSpan serverDelay && serverDelay > fallback && serverDelay > TimeSpan.Zero)
+                return serverDelay;
+            return fallback;
+        }
+
+        private async Task<HttpResponseMessage> SendEdgeBatchWithRetryAsync(
+            string url, string payload, string auth, int batchIndex,
+            CancellationToken cancellationToken, Action onRetry)
+        {
+            for (int attempt = 1; attempt <= EdgeBatchMaxAttempts; attempt++)
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Post, url)
+                {
+                    Content = new StringContent(payload, Encoding.UTF8, "application/json")
+                };
+                request.Headers.Add("x-auth", auth);
+
+                try
+                {
+                    var response = await _http.SendAsync(request, cancellationToken);
+                    if (!ShouldRetryEdgeStatusCode((int)response.StatusCode) ||
+                        attempt == EdgeBatchMaxAttempts)
+                        return response;
+
+                    TimeSpan? retryAfter = null;
+                    if (response.Headers.RetryAfter?.Delta is TimeSpan delta)
+                        retryAfter = delta;
+                    else if (response.Headers.RetryAfter?.Date is DateTimeOffset retryDate)
+                        retryAfter = retryDate - DateTimeOffset.UtcNow;
+
+                    TimeSpan? delay = GetEdgeRetryDelay(attempt, retryAfter, batchIndex);
+                    if (delay is null)
+                        return response; // Respect a long Retry-After rather than retrying early.
+
+                    response.Dispose();
+                    onRetry();
+                    await Task.Delay(delay.Value, cancellationToken);
+                }
+                catch (OperationCanceledException) when
+                    (!cancellationToken.IsCancellationRequested && attempt < EdgeBatchMaxAttempts)
+                {
+                    onRetry();
+                    var delay = GetEdgeRetryDelay(attempt, null, batchIndex);
+                    await Task.Delay(delay!.Value, cancellationToken);
+                }
+                catch (HttpRequestException) when
+                    (!cancellationToken.IsCancellationRequested && attempt < EdgeBatchMaxAttempts)
+                {
+                    onRetry();
+                    var delay = GetEdgeRetryDelay(attempt, null, batchIndex);
+                    await Task.Delay(delay!.Value, cancellationToken);
+                }
+            }
+
+            throw new InvalidOperationException("Edge batch retry loop ended without a response.");
+        }
 
         internal static bool IsValidEdgeResultId(int id, IReadOnlySet<int> expectedBatchIds, int poolCount)
             => id >= 0 && id < poolCount && expectedBatchIds.Contains(id);
@@ -2706,8 +2784,10 @@ namespace ProxyCollector.Collector
             if (cfSkipped > 0)
                 LogInfo($"Edge pool: skipped {cfSkipped} CF-fronted hosts (unprovable from a Worker vantage).");
             if (pool.Count == 0) { LogInfo("Edge verification: no candidates."); return; }
+            LogInfo($"Edge pool: selected {pool.Count}/{EdgeMaxEndpoints} candidates ({EdgeBatchSize} targets per request; up to {EdgeBatchMaxAttempts} attempts for transient batch failures).");
 
             int ok = 0;
+            int edgeBatchRetries = 0;
             int noTcpConnection = 0, preTcpCfBlocked = 0, preTcpBlockedAddress = 0, preTcpRefused = 0,
                 preTcpTimeouts = 0, preTcpDnsFails = 0, preTcpTlsFails = 0, preTcpErrors = 0;
             int sniUnconfirmed = 0, sniMissing = 0, sniMismatched = 0;
@@ -2717,7 +2797,7 @@ namespace ProxyCollector.Collector
             var batches = pool.Select((p, i) => (Node: p, Idx: i))
                 .GroupBy(x => x.Idx / EdgeBatchSize).ToList();
 
-            using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(6)); // Increased budget for 5000 endpoints
+            using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(6)); // Hard stage budget for the bounded sample
             try
             {
                 await Parallel.ForEachAsync(batches,
@@ -2737,18 +2817,14 @@ namespace ProxyCollector.Collector
                                 sni = string.IsNullOrEmpty(b.Node.Sni) ? b.Node.Host : b.Node.Sni
                             }).ToList()
                         });
-                        using var req = new HttpRequestMessage(HttpMethod.Post, url)
-                        {
-                            Content = new StringContent(payload, Encoding.UTF8, "application/json")
-                        };
-                        req.Headers.Add("x-auth", auth);
-
                         // Leave nodes not-tested until a valid per-node result is received.
                         // Failed requests and missing/malformed results stay not-tested.
                         var expectedBatchIds = batch.Select(item => item.Idx).ToHashSet();
                         try
                         {
-                            using var resp = await _http.SendAsync(req, ct);
+                            using var resp = await SendEdgeBatchWithRetryAsync(
+                                url, payload, auth, batch.Key, ct,
+                                () => Interlocked.Increment(ref edgeBatchRetries));
                             resp.EnsureSuccessStatusCode();
                             using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
                             var resultsElement = doc.RootElement.GetProperty("results");
@@ -2876,13 +2952,13 @@ namespace ProxyCollector.Collector
                 LogWarning("Edge verification: 6-minute budget exhausted — remaining unverified (not dropped).");
             }
 
-            LogInfo($"Edge verification: {ok}/{pool.Count} endpoints TLS-verified from the CF edge → " +
+            LogInfo($"Edge verification: {ok}/{pool.Count} sampled endpoints TLS-verified from the CF edge → " +
                     $"nodes promoted (+20). [no confirmed TCP connection {noTcpConnection} " +
                     $"(cf-blocked {preTcpCfBlocked}, blocked-address {preTcpBlockedAddress}, " +
                     $"refused {preTcpRefused}, timeout {preTcpTimeouts}, " +
                     $"dns {preTcpDnsFails}, tls-error {preTcpTlsFails}, err {preTcpErrors}); " +
                     $"TLS handshake failures after confirmed TCP+SNI {tlsHandshakeFailures}; " +
-                    $"SNI-unconfirmed after TCP {sniUnconfirmed}]. Failures are not drops.");
+                    $"SNI-unconfirmed after TCP {sniUnconfirmed}; transient batch retries {edgeBatchRetries}]. Failures are not drops.");
 
             if (sniUnconfirmed > 0)
             {

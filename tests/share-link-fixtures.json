@@ -1,0 +1,122 @@
+[
+  {
+    "name": "ss_sip002_base64_valid",
+    "valid": true,
+    "uri": "ss://YWVzLTEyOC1nY206cHc=@example.net:8388#fixture"
+  },
+  {
+    "name": "ss_sip002_cleartext_valid",
+    "valid": true,
+    "uri": "ss://aes-128-gcm:clear-password@example.net:8388#fixture"
+  },
+  {
+    "name": "ss_legacy_base64_valid",
+    "valid": true,
+    "uri": "ss://YWVzLTEyOC1nY206bGVnYWN5LXBhc3N3b3JkQGV4YW1wbGUubmV0OjgzODg"
+  },
+  {
+    "name": "ss_legacy_query_valid",
+    "valid": true,
+    "uri": "ss://YWVzLTEyOC1nY206bGVnYWN5LXBhc3N3b3JkQGV4YW1wbGUubmV0OjgzODgvP3BsdWdpbj1vYmZzLWxvY2Fs"
+  },
+  {
+    "name": "ss_bracketed_ipv6_valid",
+    "valid": true,
+    "uri": "ss://YWVzLTEyOC1nY206cHc=@[2001:4860:4860::1]:8388"
+  },
+  {
+    "name": "ss_unbracketed_ipv6_invalid",
+    "valid": false,
+    "uri": "ss://YWVzLTEyOC1nY206cHc=@2001:4860:4860::1:8388"
+  },
+  {
+    "name": "ss_legacy_unbracketed_ipv6_invalid",
+    "valid": false,
+    "uri": "ss://YWVzLTEyOC1nY206cHdAMjAwMTo0ODYwOjQ4NjA6OjE6ODM4OA"
+  },
+  {
+    "name": "ss_invalid_port_invalid",
+    "valid": false,
+    "uri": "ss://YWVzLTEyOC1nY206cHc=@example.net:70000"
+  },
+  {
+    "name": "ss_empty_password_invalid",
+    "valid": false,
+    "uri": "ss://YWVzLTEyOC1nY206@example.net:8388"
+  },
+  {
+    "name": "ss_malformed_credential_invalid",
+    "valid": false,
+    "uri": "ss://e30=@example.net:8388"
+  },
+  {
+    "name": "ss_empty_host_invalid",
+    "valid": false,
+    "uri": "ss://YWVzLTEyOC1nY206cHc=@:8388"
+  },
+  {
+    "name": "ssr_valid",
+    "valid": true,
+    "uri": "ssr://ZXhhbXBsZS5uZXQ6NDQzOm9yaWdpbjphZXMtMTI4LWNmYjp0bHMxLjJfdGlja2V0X2F1dGg6YzNOeUxYQmhjM04zYjNKaw"
+  },
+  {
+    "name": "ssr_invalid_port",
+    "valid": false,
+    "uri": "ssr://ZXhhbXBsZS5uZXQ6NzAwMDA6b3JpZ2luOmFlcy0xMjgtY2ZiOnRsczEuMl90aWNrZXRfYXV0aDpjM055TFhCaGMzTjNiM0pr"
+  },
+  {
+    "name": "ssr_missing_protocol",
+    "valid": false,
+    "uri": "ssr://ZXhhbXBsZS5uZXQ6NDQzOjphZXMtMTI4LWNmYjp0bHMxLjJfdGlja2V0X2F1dGg6YzNOeUxYQmhjM04zYjNKaw"
+  },
+  {
+    "name": "ssr_invalid_password",
+    "valid": false,
+    "uri": "ssr://ZXhhbXBsZS5uZXQ6NDQzOm9yaWdpbjphZXMtMTI4LWNmYjp0bHMxLjJfdGlja2V0X2F1dGg6"
+  },
+  {
+    "name": "vmess_valid_json",
+    "valid": true,
+    "uri": "vmess://eyJ2IjogIjIiLCAicHMiOiAiZml4dHVyZSIsICJhZGQiOiAiZXhhbXBsZS5uZXQiLCAicG9ydCI6ICI0NDMiLCAiaWQiOiAiZTQ1MTQ4MDEtMGQ1YS00MmJhLTg2OWYtMzliZDYwNWFlZjllIiwgImFpZCI6ICIwIiwgIm5ldCI6ICJ0Y3AiLCAidHlwZSI6ICJub25lIiwgImhvc3QiOiAiIiwgInBhdGgiOiAiIiwgInRscyI6ICJ0bHMiLCAic25pIjogImZyb250LmV4YW1wbGUubmV0In0"
+  },
+  {
+    "name": "vmess_invalid_port",
+    "valid": false,
+    "uri": "vmess://eyJhZGQiOiAiZXhhbXBsZS5uZXQiLCAicG9ydCI6ICI3MDAwMCIsICJpZCI6ICJlNDUxNDgwMS0wZDVhLTQyYmEtODY5Zi0zOWJkNjA1YWVmOWUifQ"
+  },
+  {
+    "name": "vmess_missing_id",
+    "valid": false,
+    "uri": "vmess://eyJhZGQiOiAiZXhhbXBsZS5uZXQiLCAicG9ydCI6ICI0NDMifQ"
+  },
+  {
+    "name": "vless_valid",
+    "valid": true,
+    "uri": "vless://e4514801-0d5a-42ba-869f-39bd605aef9e@example.net:443?security=tls&sni=front.example.net"
+  },
+  {
+    "name": "vless_invalid_port",
+    "valid": false,
+    "uri": "vless://e4514801-0d5a-42ba-869f-39bd605aef9e@example.net:70000?security=tls"
+  },
+  {
+    "name": "trojan_valid",
+    "valid": true,
+    "uri": "trojan://caseSensitivePassword@example.net:443?sni=front.example.net"
+  },
+  {
+    "name": "hysteria2_valid",
+    "valid": true,
+    "uri": "hysteria2://caseSensitivePassword@example.net:443?sni=front.example.net"
+  },
+  {
+    "name": "tuic_valid",
+    "valid": true,
+    "uri": "tuic://e4514801-0d5a-42ba-869f-39bd605aef9e:caseSensitivePassword@example.net:443?sni=front.example.net"
+  },
+  {
+    "name": "socks5_valid",
+    "valid": true,
+    "uri": "socks5://example.net:1080"
+  }
+]

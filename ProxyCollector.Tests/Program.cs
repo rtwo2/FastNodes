@@ -11,11 +11,30 @@ using CollectorType = ProxyCollector.Collector.ProxyCollector;
 
 internal static class Program
 {
+    private static void TestSharedShareLinkFixtures()
+    {
+        string fixturePath = System.IO.Path.Combine(
+            System.IO.Directory.GetCurrentDirectory(), "tests", "share-link-fixtures.json");
+        Checks.That(System.IO.File.Exists(fixturePath),
+            "shared cross-language share-link fixture file exists at repository root");
+        using var document = JsonDocument.Parse(System.IO.File.ReadAllText(fixturePath));
+        foreach (var fixture in document.RootElement.EnumerateArray())
+        {
+            string name = fixture.GetProperty("name").GetString() ?? "(unnamed)";
+            string uri = fixture.GetProperty("uri").GetString() ?? "";
+            bool expectedValid = fixture.GetProperty("valid").GetBoolean();
+            bool actualValid = CollectorType.ParseProxyLine(uri) is not null;
+            Checks.Equal(expectedValid, actualValid,
+                $"shared C#/Python share-link fixture: {name}");
+        }
+    }
+
     private static void Main()
     {
         Checks.Equal(3, ProxyCollector.Configuration.CollectorConfig.ApplySourceLimit(new[] { "a", "b", "c" }, 0).Length,
             "zero source limit preserves full production source list");
         TestDnsRecoveryCache();
+        TestSharedShareLinkFixtures();
 
         Checks.Equal("hysteria2", CollectorType.NormalizeProto("hy2"),
             "hy2 alias resolves to canonical Hysteria2 protocol");
@@ -356,6 +375,23 @@ internal static class Program
             "all occurrences of a duplicated Worker result ID are rejected as ambiguous");
         Checks.Equal(0, CollectorType.FindDuplicateEdgeResultIds(new[] { 10, 11, 12 }).Count,
             "unique Worker result IDs remain eligible for edge evidence");
+        Checks.That(CollectorType.ShouldRetryEdgeStatusCode(429),
+            "edge verification retries rate-limited Worker responses");
+        Checks.That(CollectorType.ShouldRetryEdgeStatusCode(503),
+            "edge verification retries transient Worker 5xx responses");
+        Checks.That(CollectorType.ShouldRetryEdgeStatusCode(408),
+            "edge verification retries request-timeout responses");
+        Checks.That(!CollectorType.ShouldRetryEdgeStatusCode(401) &&
+                    !CollectorType.ShouldRetryEdgeStatusCode(400),
+            "edge verification does not retry permanent client/authentication errors");
+        Checks.That(CollectorType.GetEdgeRetryDelay(1, null, 2) is TimeSpan firstDelay &&
+                    firstDelay >= TimeSpan.FromMilliseconds(250) && firstDelay <= TimeSpan.FromMilliseconds(500),
+            "edge retry delay uses bounded exponential backoff with deterministic jitter");
+        Checks.Equal(TimeSpan.FromSeconds(2),
+            CollectorType.GetEdgeRetryDelay(2, TimeSpan.FromSeconds(2), 0)!.Value,
+            "edge retry delay never undercuts a usable Retry-After value");
+        Checks.That(CollectorType.GetEdgeRetryDelay(1, TimeSpan.FromSeconds(30), 0) is null,
+            "edge verification defers rather than retrying before a long Retry-After value");
         Checks.That(CollectorType.IsEdgeTcpConnected("ok"),
             "edge SNI/TLS results are only evaluated after a confirmed TCP connection");
         Checks.That(CollectorType.IsEdgeTcpConnected("OK"),

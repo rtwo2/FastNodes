@@ -826,7 +826,11 @@ namespace ProxyCollector.Collector
             catch { return null; }
         }
 
-                private static string NormalizeUriHost(string host)
+                // QueryUnescape semantics used by Xray: '+' represents a space.
+        private static string UnescapeQueryComponent(string value)
+            => Uri.UnescapeDataString(value.Replace("+", " ", StringComparison.Ordinal));
+
+        private static string NormalizeUriHost(string host)
         {
             // Uri.Host can include brackets around IPv6 literals. ParsedProxy stores
             // the bare address consistently for resolver, GeoIP and family checks.

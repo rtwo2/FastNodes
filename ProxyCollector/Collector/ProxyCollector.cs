@@ -4331,6 +4331,7 @@ namespace ProxyCollector.Collector
         public bool   EdgeTested    { get; set; }  // current-run edge probe returned a per-node result
         public bool   EdgeVerified  { get; set; }  // TLS verified from the CF edge vantage (this run)
         public string BaseLink    { get; set; } = "";
+        public string SourceRemark { get; set; } = "";
         public string EndpointPortKey =>
             ProxyCollector.BuildEndpointPortKey(Host, Port, BaseLink, Protocol);
     }

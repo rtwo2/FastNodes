@@ -777,6 +777,14 @@ namespace ProxyCollector.Collector
                 BuildEndpointPortKey(proxy.Host, proxy.Port, proxy.Link, proxy.Proto);
         }
 
+        internal static int GetVerifiedSnapshotReplacementFloor(int previousVerifiedCount) =>
+            previousVerifiedCount <= 0
+                ? 1
+                : Math.Max(25, (int)Math.Ceiling(previousVerifiedCount * 0.20));
+
+        internal static bool ShouldReplaceVerifiedSnapshot(int currentVerifiedCount, int previousVerifiedCount) =>
+            currentVerifiedCount >= GetVerifiedSnapshotReplacementFloor(previousVerifiedCount);
+
         internal static List<FinalProxy> SelectTopWithIpv6Diversity(
             IReadOnlyList<FinalProxy> rankedCandidates,
             ISet<string> ipv6Links,

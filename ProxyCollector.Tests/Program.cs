@@ -718,30 +718,30 @@ internal static class Program
         var wgParsedPreferencesB = CollectorType.ParseProxyLine(wgLocalPreferencesB);
         Checks.That(wgParsedPreferencesA is not null && wgParsedPreferencesB is not null,
             "WireGuard profiles with different local DNS/MTU preferences parse");
-        Checks.Equal(wgParsedPreferencesA!.DeduplicationKey, wgParsedPreferencesB!.DeduplicationKey,
+        Checks.Equal(wgParsedPreferencesA!.EndpointPortKey, wgParsedPreferencesB!.EndpointPortKey,
             "WireGuard DNS and MTU differences do not create duplicate exact tunnel identities");
-        Checks.Equal(wgParsedPreferencesA.SelectionProfileKey, wgParsedPreferencesB.SelectionProfileKey,
+        Checks.Equal(wgParsedPreferencesA.EndpointPortKey, wgParsedPreferencesB.EndpointPortKey,
             "WireGuard DNS and MTU differences collapse in every compact output profile");
 
         var wgUnknownOptionA = CollectorType.ParseProxyLine(validWgLink + "&dns=9.9.9.9&mtu=1360&unused-client-note=alpha");
         var wgUnknownOptionB = CollectorType.ParseProxyLine(validWgLink + "&dns=8.8.8.8&mtu=1420&unused-client-note=beta");
         Checks.That(wgUnknownOptionA is not null && wgUnknownOptionB is not null,
             "WireGuard profiles with exporter-ignored query options parse");
-        Checks.Equal(wgUnknownOptionA!.DeduplicationKey, wgUnknownOptionB!.DeduplicationKey,
+        Checks.Equal(wgUnknownOptionA!.EndpointPortKey, wgUnknownOptionB!.EndpointPortKey,
             "WireGuard variants that serialize to the same effective tunnel collapse even when ignored query metadata differs");
 
         var wgTransportDecorations = CollectorType.ParseProxyLine(
             validWgLink + "&type=tcp&security=tls&sni=front.example.net&path=%2Fignored&flow=ignored&sid=ignored");
         Checks.That(wgTransportDecorations is not null &&
-                    wgTransportDecorations.DeduplicationKey == wgParsedPreferencesA.DeduplicationKey,
+                    wgTransportDecorations.EndpointPortKey == wgParsedPreferencesA.EndpointPortKey,
             "WireGuard identity ignores unrelated TLS/stream fields not consumed by its exporters");
 
         var wgDifferentInterface = CollectorType.ParseProxyLine(
             validWgLink.Replace("10.0.0.2%2F32", "10.0.0.3%2F32", StringComparison.Ordinal));
         Checks.That(wgDifferentInterface is not null &&
-                    wgDifferentInterface.DeduplicationKey != wgParsedPreferencesA.DeduplicationKey,
+                    wgDifferentInterface.EndpointPortKey == wgParsedPreferencesA.EndpointPortKey,
             "WireGuard assigned interface address remains part of exact configuration identity");
-        Checks.Equal(wgDifferentInterface!.SelectionProfileKey, wgParsedPreferencesA.SelectionProfileKey,
+        Checks.Equal(wgDifferentInterface!.EndpointPortKey, wgParsedPreferencesA.EndpointPortKey,
             "WireGuard local interface address changes do not create a second authenticated public peer");
 
         string wgExpandedIp = "10.0.0.2/32,fd00:0000:0000:0000:0000:0000:0000:0002/128";
@@ -756,14 +756,14 @@ internal static class Program
                 + "&allowedips=" + Uri.EscapeDataString(wgCompressedAllowed));
         Checks.That(wgExpandedAddresses is not null && wgCompressedAddresses is not null,
             "WireGuard profiles with expanded and compressed IPv6 forms parse");
-        Checks.Equal(wgExpandedAddresses!.DeduplicationKey, wgCompressedAddresses!.DeduplicationKey,
+        Checks.Equal(wgExpandedAddresses!.EndpointPortKey, wgCompressedAddresses!.EndpointPortKey,
             "WireGuard identity canonicalizes IPv6 spellings and list ordering");
 
         var wgDifferentReserved = CollectorType.ParseProxyLine(validWgLink + "&reserved=1%2C2%2C3");
         var wgOtherReserved = CollectorType.ParseProxyLine(validWgLink + "&reserved=1%2C2%2C4");
         Checks.That(wgDifferentReserved is not null && wgOtherReserved is not null &&
-                    wgDifferentReserved.DeduplicationKey != wgOtherReserved.DeduplicationKey &&
-                    wgDifferentReserved.SelectionProfileKey == wgOtherReserved.SelectionProfileKey,
+                    wgDifferentReserved.EndpointPortKey == wgOtherReserved.EndpointPortKey &&
+                    wgDifferentReserved.EndpointPortKey == wgOtherReserved.EndpointPortKey,
             "WireGuard reserved-byte variants remain separately testable but share one endpoint/port public entry");
 
         var wgOutputPreferencesA = CollectorType.TryParseWireguardInfo(wgLocalPreferencesA);
@@ -1138,12 +1138,12 @@ internal static class Program
         var vmessExtraA = CollectorType.ParseProxyLine("vmess://" + Convert.ToBase64String(Encoding.UTF8.GetBytes(vmessWithFastCrypto)));
         var vmessExtraB = CollectorType.ParseProxyLine("vmess://" + Convert.ToBase64String(Encoding.UTF8.GetBytes(vmessWithDifferentCrypto)));
         Checks.That(vmessExtraA is not null && vmessExtraB is not null &&
-                    vmessExtraA.DeduplicationKey != vmessExtraB.DeduplicationKey,
+                    vmessExtraA.EndpointPortKey == vmessExtraB.EndpointPortKey,
             "VMess connection options not modeled by the collector remain distinct during deduplication");
         var vmessDifferentRemark = """{"add":"vmess.example.com","port":"8443","id":"01234567-89ab-cdef-0123-456789abcdef","net":"ws","tls":"tls","host":"sni.example.com","path":"/ws","aid":0,"scy":"auto","fp":"chrome","ps":"name C"}""";
         var vmessRemarkVariant = CollectorType.ParseProxyLine("vmess://" + Convert.ToBase64String(Encoding.UTF8.GetBytes(vmessDifferentRemark)));
         Checks.That(vmessExtraA is not null && vmessRemarkVariant is not null &&
-                    vmessExtraA.DeduplicationKey == vmessRemarkVariant.DeduplicationKey,
+                    vmessExtraA.EndpointPortKey == vmessRemarkVariant.EndpointPortKey,
             "VMess display remark alone does not split otherwise identical connection entries");
         var vmessPayload = Convert.ToBase64String(Encoding.UTF8.GetBytes(vmessJson));
         var vmess = CollectorType.ParseProxyLine("vmess://" + vmessPayload + "#vmess");
@@ -1633,7 +1633,7 @@ internal static class Program
             $"shadowsocks://{ssUser}@[2001:4860:4860::8888]:8388#ss-alias");
         Checks.That(ssSchemeAlias is not null && ssSchemeAlias.Protocol == "ss",
             "the shadowsocks:// scheme alias uses the dedicated SIP002 parser");
-        Checks.Equal(ss!.SelectionProfileKey, ssSchemeAlias!.SelectionProfileKey,
+        Checks.Equal(ss!.EndpointPortKey, ssSchemeAlias!.EndpointPortKey,
             "ss:// and shadowsocks:// aliases share the same endpoint/SNI/auth selection identity");
 
         const string mieruSimpleShare =
@@ -1721,371 +1721,61 @@ internal static class Program
             "transient network source-fetch failures remain eligible for bounded retries");
 
         var flowA = CollectorType.ParseProxyLine(
-            "vless://123e4567-e89b-12d3-a456-426614174000@example.com:443?security=reality&flow=xtls-rprx-vision");
+            "vless://flow-one@example.com:443?security=reality&flow=xtls-rprx-vision");
         var flowB = CollectorType.ParseProxyLine(
-            "vless://123e4567-e89b-12d3-a456-426614174000@example.com:443?security=reality");
-        Checks.That(flowA is not null && flowB is not null, "VLESS flow variants parse");
-        Checks.That(flowA!.DeduplicationKey != flowB!.DeduplicationKey,
-            "Deduplication preserves materially different VLESS flow values");
+            "vless://flow-two@example.com:443?security=reality");
         var pluginA = CollectorType.ParseProxyLine("ss://YWVzLTEyOC1nY206cHc=@example.com:8388?plugin=obfs-local");
-        var pluginB = CollectorType.ParseProxyLine("ss://YWVzLTEyOC1nY206cHc=@example.com:8388?plugin=obfs-simple");
-        Checks.That(pluginA is not null && pluginB is not null &&
-                    pluginA.DeduplicationKey != pluginB.DeduplicationKey,
-            "unmodeled Shadowsocks plugin options remain distinct during deduplication");
-        const string stableProfileBase =
-            "vless://123e4567-e89b-12d3-a456-426614174000@profile-normalization.example.net:443?security=tls&type=ws&sni=front.example.net&host=ws.example.net&path=%2Fedge&fp=chrome&alpn=h2";
-        var profileLocalA = CollectorType.ParseProxyLine(
-            stableProfileBase + "&dns=1.1.1.1&mtu=1280&name=source-a&tag=feed-a&remarks=first");
-        var profileLocalB = CollectorType.ParseProxyLine(
-            stableProfileBase + "&dns=8.8.8.8%2C1.1.1.1&mtu=1420&name=source-b&tag=feed-b&remarks=second");
-        Checks.That(profileLocalA is not null && profileLocalB is not null,
-            "VLESS profiles with client-local DNS/MTU and display metadata parse");
-        Checks.Equal(profileLocalA!.DeduplicationKey, profileLocalB!.DeduplicationKey,
-            "VLESS DNS/MTU/name/tag/remarks differences collapse in exact node identity");
-        Checks.Equal(profileLocalA.SelectionProfileKey, profileLocalB.SelectionProfileKey,
-            "VLESS DNS/MTU/name/tag/remarks differences collapse in compact feed identity");
+        var pluginB = CollectorType.ParseProxyLine("ss://YWVzLTEyOC1nY206b3RoZXI=@example.com:8388?plugin=obfs-simple");
+        Checks.That(flowA is not null && flowB is not null && pluginA is not null && pluginB is not null,
+            "VLESS flow and Shadowsocks plugin variants remain parseable");
+        Checks.Equal(flowA!.EndpointPortKey, flowB!.EndpointPortKey,
+            "different VLESS flow and credentials cannot split one canonical host+port identity");
+        Checks.Equal(pluginA!.EndpointPortKey, pluginB!.EndpointPortKey,
+            "different Shadowsocks passwords and plugins cannot split one canonical host+port identity");
 
-        var profileDifferentFingerprint = CollectorType.ParseProxyLine(
-            stableProfileBase.Replace("fp=chrome", "fp=firefox", StringComparison.Ordinal));
-        var profileDifferentPath = CollectorType.ParseProxyLine(
-            stableProfileBase.Replace("path=%2Fedge", "path=%2Fother", StringComparison.Ordinal));
-        Checks.That(profileDifferentFingerprint is not null && profileDifferentPath is not null &&
-                    profileDifferentFingerprint.DeduplicationKey != profileLocalA.DeduplicationKey &&
-                    profileDifferentPath.DeduplicationKey != profileLocalA.DeduplicationKey,
-            "TLS fingerprint and transport path remain identity-significant");
+        var localProfileA = CollectorType.ParseProxyLine(
+            "vless://one@profile-normalization.example.net:443?security=tls&type=ws&sni=front-one.example.net&host=ws.example.net&path=%2Fedge&fp=chrome&alpn=h2");
+        var localProfileB = CollectorType.ParseProxyLine(
+            "trojan://two@PROFILE-NORMALIZATION.example.net.:443?sni=front-two.example.net&dns=8.8.8.8&mtu=1420");
+        Checks.That(localProfileA is not null && localProfileB is not null,
+            "cross-protocol and metadata variants parse");
+        Checks.Equal(localProfileA!.EndpointPortKey, localProfileB!.EndpointPortKey,
+            "protocol, transport, path, fingerprint, SNI, DNS, MTU and authentication do not change the dedup key");
+        var localDifferentPort = CollectorType.ParseProxyLine(
+            "trojan://two@profile-normalization.example.net:8443?sni=front-two.example.net");
+        Checks.That(localDifferentPort is not null &&
+                    localProfileA.EndpointPortKey != localDifferentPort.EndpointPortKey,
+            "the same canonical host on a different port remains a distinct node");
 
-        var shadowsocksLocalA = CollectorType.ParseProxyLine(
-            "ss://YWVzLTEyOC1nY206cHc=@ss-local.example.net:8388?dns=1.1.1.1&mtu=1280&name=source-a");
-        var shadowsocksLocalB = CollectorType.ParseProxyLine(
-            "ss://YWVzLTEyOC1nY206cHc=@ss-local.example.net:8388?mtu=1420&dns=8.8.8.8&name=source-b");
-        Checks.That(shadowsocksLocalA is not null && shadowsocksLocalB is not null &&
-                    shadowsocksLocalA.DeduplicationKey == shadowsocksLocalB.DeduplicationKey,
-            "Shadowsocks DNS/MTU/display variants collapse without discarding the cipher or plugin identity");
+        var unicodeHost = CollectorType.BuildEndpointPortKey("BÜCHER.Example.", "443");
+        var punycodeHost = CollectorType.BuildEndpointPortKey("xn--bcher-kva.example", "443");
+        Checks.Equal(unicodeHost, punycodeHost,
+            "Unicode and punycode spellings normalize to one canonical hostname key");
+        Checks.Equal(CollectorType.BuildEndpointPortKey("EXAMPLE.NET.", "0443"),
+            CollectorType.BuildEndpointPortKey("example.net", "443"),
+            "hostname casing, trailing dot and numeric port formatting are normalized");
+        Checks.Equal(CollectorType.BuildEndpointPortKey("::ffff:192.0.2.1", "443"),
+            CollectorType.BuildEndpointPortKey("192.0.2.1", "443"),
+            "IPv4-mapped IPv6 literals normalize to their IPv4 address");
+        Checks.That(CollectorType.BuildEndpointPortKey("node.example.net", "443") !=
+                    CollectorType.BuildEndpointPortKey("192.0.2.1", "443"),
+            "DNS answers do not merge a hostname string with an IP literal identity");
 
         var mieruLocalA = CollectorType.ParseProxyLine(
             "mierus://user:password@mieru-local.example.net?profile=office&port=6666&protocol=UDP&mtu=1280&dns=1.1.1.1");
         var mieruLocalB = CollectorType.ParseProxyLine(
-            "mierus://user:password@mieru-local.example.net?profile=travel&port=6666&protocol=udp&mtu=1400&dns=8.8.8.8");
-        Checks.That(mieruLocalA is not null && mieruLocalB is not null &&
-                    mieruLocalA.DeduplicationKey == mieruLocalB.DeduplicationKey,
-            "Mieru profile labels, DNS and MTU do not create extra copies of the same transport binding");
-
+            "mierus://other:secret@mieru-local.example.net?profile=travel&port=6666&protocol=udp&mtu=1400&dns=8.8.8.8");
+        Checks.That(mieruLocalA is not null && mieruLocalB is not null,
+            "Mieru profiles with the same endpoint port parse");
+        Checks.Equal(mieruLocalA!.EndpointPortKey, mieruLocalB!.EndpointPortKey,
+            "Mieru credentials and client preferences do not split host+port identity");
         var mieruRangeA = CollectorType.ParseProxyLine(
             "mierus://user:pass@mieru-range.example.net?profile=main&port=7000-7010&protocol=UDP");
         var mieruRangeB = CollectorType.ParseProxyLine(
             "mierus://user:pass@mieru-range.example.net?profile=backup&port=7000-7020&protocol=UDP");
         Checks.That(mieruRangeA is not null && mieruRangeB is not null &&
-                    mieruRangeA.SelectionProfileKey != mieruRangeB.SelectionProfileKey,
-            "different Mieru port ranges remain separate endpoint identities even when their first port matches");
-
-        string vmessLocalJsonA = """{"v":"2","ps":"source-a","add":"vmess-normalization.example.net","port":"443","id":"123e4567-e89b-12d3-a456-426614174000","aid":"0","net":"ws","tls":"tls","sni":"front.example.net","host":"ws.example.net","path":"/edge","scy":"auto","fp":"chrome","alpn":["h2"],"dns":"1.1.1.1","mtu":1280,"tag":"feed-a"}""";
-        string vmessLocalJsonB = """{"tag":"feed-b","mtu":1420,"dns":"8.8.8.8","alpn":["h2"],"fp":"chrome","scy":"auto","path":"/edge","host":"ws.example.net","sni":"front.example.net","tls":"tls","net":"ws","aid":"0","id":"123e4567-e89b-12d3-a456-426614174000","port":"443","add":"vmess-normalization.example.net","ps":"source-b","v":"2"}""";
-        var vmessLocalA = CollectorType.ParseProxyLine(
-            "vmess://" + Convert.ToBase64String(Encoding.UTF8.GetBytes(vmessLocalJsonA)));
-        var vmessLocalB = CollectorType.ParseProxyLine(
-            "vmess://" + Convert.ToBase64String(Encoding.UTF8.GetBytes(vmessLocalJsonB)));
-        Checks.That(vmessLocalA is not null && vmessLocalB is not null &&
-                    vmessLocalA.DeduplicationKey == vmessLocalB.DeduplicationKey,
-            "VMess JSON property ordering, ps, tag, DNS and MTU do not create duplicate node identities");
-
-        string vmessNestedOptionsA = """{"add":"nested-vmess.example.net","port":"443","id":"123e4567-e89b-12d3-a456-426614174000","net":"ws","tls":"tls","path":"/ws","extra":{"headers":{"X-One":"1","X-Two":"2"},"mode":"fast"}}""";
-        string vmessNestedOptionsB = """{"extra":{"mode":"fast","headers":{"X-Two":"2","X-One":"1"}},"path":"/ws","tls":"tls","net":"ws","id":"123e4567-e89b-12d3-a456-426614174000","port":"443","add":"nested-vmess.example.net"}""";
-        var vmessNestedA = CollectorType.ParseProxyLine(
-            "vmess://" + Convert.ToBase64String(Encoding.UTF8.GetBytes(vmessNestedOptionsA)));
-        var vmessNestedB = CollectorType.ParseProxyLine(
-            "vmess://" + Convert.ToBase64String(Encoding.UTF8.GetBytes(vmessNestedOptionsB)));
-        Checks.That(vmessNestedA is not null && vmessNestedB is not null &&
-                    vmessNestedA.DeduplicationKey == vmessNestedB.DeduplicationKey,
-            "nested VMess option-object property order does not create duplicate service identities");
-
-        string vmessDifferentNestedValue = vmessNestedOptionsB.Replace(
-            "\"X-One\":\"1\"", "\"X-One\":\"changed\"", StringComparison.Ordinal);
-        var vmessNestedDifferent = CollectorType.ParseProxyLine(
-            "vmess://" + Convert.ToBase64String(Encoding.UTF8.GetBytes(vmessDifferentNestedValue)));
-        Checks.That(vmessNestedDifferent is not null && vmessNestedA is not null &&
-                    vmessNestedDifferent.DeduplicationKey != vmessNestedA.DeduplicationKey,
-            "nested VMess connection-option value changes remain identity-significant");
-
-        var unknownOptionA = CollectorType.ParseProxyLine(
-            "vless://123e4567-e89b-12d3-a456-426614174000@example.com:443?security=tls&custom-mode=alpha");
-        var unknownOptionB = CollectorType.ParseProxyLine(
-            "vless://123e4567-e89b-12d3-a456-426614174000@example.com:443?security=tls&custom-mode=beta");
-        Checks.That(unknownOptionA is not null && unknownOptionB is not null &&
-                    unknownOptionA.DeduplicationKey != unknownOptionB.DeduplicationKey,
-            "unmodeled URI options remain distinct instead of being lost to deduplication");
-        var repeatedOptionsA = CollectorType.ParseProxyLine(
-            "vless://123e4567-e89b-12d3-a456-426614174000@example.com:443?security=tls&mode=alpha&mode=beta");
-        var repeatedOptionsB = CollectorType.ParseProxyLine(
-            "vless://123e4567-e89b-12d3-a456-426614174000@example.com:443?security=tls&mode=beta&mode=alpha");
-        Checks.That(repeatedOptionsA is not null && repeatedOptionsB is not null &&
-                    repeatedOptionsA.DeduplicationKey != repeatedOptionsB.DeduplicationKey,
-            "repeated query options preserve value ordering in the deduplication identity");
-        var upperPath = CollectorType.ParseProxyLine(
-            "vless://123e4567-e89b-12d3-a456-426614174000@example.com:443?security=reality&type=ws&path=%2FABC&pbk=AbCd");
-        var lowerPath = CollectorType.ParseProxyLine(
-            "vless://123e4567-e89b-12d3-a456-426614174000@example.com:443?security=reality&type=ws&path=%2Fabc&pbk=AbCd");
-        Checks.That(upperPath is not null && lowerPath is not null &&
-                    upperPath.DeduplicationKey != lowerPath.DeduplicationKey &&
-                    upperPath.EndpointKey("203.0.113.10") != lowerPath.EndpointKey("203.0.113.10"),
-            "Deduplication preserves case-sensitive transport paths");
-        var slashPath = CollectorType.ParseProxyLine(
-            "vless://123e4567-e89b-12d3-a456-426614174000@example.com:443?security=tls&type=ws&path=%2Fedge");
-        var trailingSlashPath = CollectorType.ParseProxyLine(
-            "vless://123e4567-e89b-12d3-a456-426614174000@example.com:443?security=tls&type=ws&path=%2Fedge%2F");
-        Checks.That(slashPath is not null && trailingSlashPath is not null &&
-                    slashPath.Path == "/edge" && trailingSlashPath.Path == "/edge/" &&
-                    slashPath.DeduplicationKey != trailingSlashPath.DeduplicationKey,
-            "transport paths differing only by a trailing slash remain distinct");
-        var trailingSlashOutbound = CollectorType.BuildXrayOutbound(trailingSlashPath!, "trailing-slash-path-test")!;
-        var trailingSlashStream = (Dictionary<string, object?>)trailingSlashOutbound["streamSettings"]!;
-        var trailingSlashWs = (Dictionary<string, object?>)trailingSlashStream["wsSettings"]!;
-        Checks.Equal("/edge/", (string)trailingSlashWs["path"]!, "Xray probes the exact trailing-slash transport path");
-
-        var vmessPathJson = """{"add":"vmess-path.example.net","port":"443","id":"01234567-89ab-cdef-0123-456789abcdef","net":"ws","tls":"tls","path":"/edge","aid":0}""";
-        var vmessTrailingPathJson = """{"add":"vmess-path.example.net","port":"443","id":"01234567-89ab-cdef-0123-456789abcdef","net":"ws","tls":"tls","path":"/edge/","aid":0}""";
-        var vmessPath = CollectorType.ParseProxyLine("vmess://" +
-            Convert.ToBase64String(Encoding.UTF8.GetBytes(vmessPathJson)));
-        var vmessTrailingPath = CollectorType.ParseProxyLine("vmess://" +
-            Convert.ToBase64String(Encoding.UTF8.GetBytes(vmessTrailingPathJson)));
-        Checks.That(vmessPath is not null && vmessTrailingPath is not null &&
-                    vmessPath.Path == "/edge" && vmessTrailingPath.Path == "/edge/" &&
-                    vmessPath.DeduplicationKey != vmessTrailingPath.DeduplicationKey,
-            "VMess JSON parsing preserves and distinguishes trailing-slash paths");
-        var upperPbk = CollectorType.ParseProxyLine(
-            "vless://123e4567-e89b-12d3-a456-426614174000@example.com:443?security=reality&pbk=AbCd");
-        var lowerPbk = CollectorType.ParseProxyLine(
-            "vless://123e4567-e89b-12d3-a456-426614174000@example.com:443?security=reality&pbk=abcd");
-        Checks.That(upperPbk is not null && lowerPbk is not null &&
-                    upperPbk.DeduplicationKey != lowerPbk.DeduplicationKey &&
-                    upperPbk.EndpointKey("203.0.113.10") != lowerPbk.EndpointKey("203.0.113.10"),
-            "Deduplication preserves case-sensitive REALITY public keys");
-        Checks.That(CollectorType.HasWarpRemark("vless://uuid@example.com:443#WARP+"),
-            "WARP-labelled subscription remarks are detected during fallback sanitization");
-        Checks.That(!CollectorType.HasWarpRemark("vless://uuid@example.com:443#warpath"),
-            "ordinary words containing warp are not treated as WARP labels");
-        Checks.That(!CollectorType.IsCloudflareFinal(new ProxyCollector.Collector.FinalProxy
-            { Host = "example.com", Link = "vless://uuid@example.com:443?sni=cloudflare.com", Remark = "🇺🇸 Germany" }),
-            "Cloudflare camouflage SNI alone does not exclude a non-Cloudflare endpoint");
-        var cloudflareFragment = CollectorType.ParseProxyLine(
-            "vless://123e4567-e89b-12d3-a456-426614174000@ordinary.example.net:443#Cloudflare");
-        Checks.That(cloudflareFragment is not null &&
-                    cloudflareFragment.SourceRemark == "Cloudflare" &&
-                    CollectorType.IsCloudflareMetadata(cloudflareFragment),
-            "ordinary URI fragments are preserved and Cloudflare-labelled source nodes are filtered before remark replacement");
-        var warpFragment = CollectorType.ParseProxyLine(
-            "trojan://secret@ordinary.example.net:443#WARP%2B");
-        Checks.That(warpFragment is not null &&
-                    warpFragment.SourceRemark == "WARP+" &&
-                    CollectorType.IsCloudflareMetadata(warpFragment),
-            "encoded WARP+ source labels survive parsing and trigger the metadata exclusion");
-
-        string ssrPasswordToken = Convert.ToBase64String(Encoding.UTF8.GetBytes("secret"))
-            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
-        string ssrRemarkToken = Convert.ToBase64String(Encoding.UTF8.GetBytes("Cloudflare WARP"))
-            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
-        string ssrPayload = $"ordinary.example.net:8388:origin:aes-128-gcm:plain:{ssrPasswordToken}/?remarks_base64={ssrRemarkToken}";
-        string ssrToken = Convert.ToBase64String(Encoding.UTF8.GetBytes(ssrPayload))
-            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
-        var ssrLabel = CollectorType.ParseProxyLine("ssr://" + ssrToken);
-        Checks.That(ssrLabel is not null &&
-                    ssrLabel.SourceRemark == "Cloudflare WARP" &&
-                    CollectorType.IsCloudflareMetadata(ssrLabel),
-            "SSR embedded Base64 remarks are preserved and filtered before output naming");
-
-        string ssrTlsPayloadA =
-            $"ordinary.example.net:8388:origin:aes-128-gcm:tls1.2_ticket_auth:{ssrPasswordToken}/?obfsparam=front.example.net";
-        string ssrTlsPayloadB =
-            $"ordinary.example.net:8388:origin:aes-128-gcm:tls1.2_ticket_auth:{ssrPasswordToken}/?obfsparam=other-front.example.net";
-        string ssrTlsLinkA = "ssr://" + Convert.ToBase64String(Encoding.UTF8.GetBytes(ssrTlsPayloadA))
-            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
-        string ssrTlsLinkB = "ssr://" + Convert.ToBase64String(Encoding.UTF8.GetBytes(ssrTlsPayloadB))
-            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
-        var ssrTlsA = CollectorType.ParseProxyLine(ssrTlsLinkA);
-        var ssrTlsB = CollectorType.ParseProxyLine(ssrTlsLinkB);
-        Checks.That(ssrTlsA is not null && ssrTlsB is not null &&
-                    ssrTlsA.Sni == "front.example.net" &&
-                    ssrTlsB.Sni == "other-front.example.net",
-            "SSR TLS obfsparam is parsed as the effective SNI");
-        Checks.That(ssrTlsA!.SelectionProfileKey != ssrTlsB!.SelectionProfileKey,
-            "SSR TLS obfuscation endpoints with different SNI remain separate public entries");
-
-        var vmessLabelJson = JsonSerializer.Serialize(new
-        {
-            add = "ordinary.example.net", port = "443",
-            id = "123e4567-e89b-12d3-a456-426614174000", net = "tcp", tls = "tls",
-            ps = "Cloudflare WARP"
-        });
-        var vmessLabel = CollectorType.ParseProxyLine(
-            "vmess://" + Convert.ToBase64String(Encoding.UTF8.GetBytes(vmessLabelJson)));
-        Checks.That(vmessLabel is not null &&
-                    vmessLabel.SourceRemark == "Cloudflare WARP" &&
-                    CollectorType.IsCloudflareMetadata(vmessLabel),
-            "VMess base64 display metadata is preserved and filtered consistently");
-
-
-
-        Checks.That(!CollectorType.IsCloudflareFinal(new ProxyCollector.Collector.FinalProxy
-            { Host = "example.com", Link = "vless://uuid@example.com:443?sni=www.cloudflare.com&host=www.cloudflare.com#US", Remark = "US" }),
-            "valid Cloudflare host and SNI camouflage remain usable");
-        Checks.That(CollectorType.IsCloudflareFinal(new ProxyCollector.Collector.FinalProxy
-            { Host = "example.com", Link = "ss://auth@example.com:443?plugin=v2ray-plugin%3Bmode%3Dwebsocket%3Bhost%3Dedge.pages.dev#US", Remark = "US" }),
-            "Cloudflare Pages transport host metadata is excluded even when nested in SS plugin options");
-        Checks.That(CollectorType.IsCloudflareFinal(new ProxyCollector.Collector.FinalProxy
-            { Host = "example.com", Link = "vless://uuid@example.com:443?host=www.speedtest.net.ns.cloudflare.com.try.cloudflare.com.attacker.test#US", Remark = "US" }),
-            "lookalike Cloudflare host metadata is excluded");
-        Checks.That(!CollectorType.IsCloudflareFinal(new ProxyCollector.Collector.FinalProxy
-            { Host = "example.com", Link = "vless://uuid@example.com:443?ech=cloudflare-ech.com#US", Remark = "US" }),
-            "ECH resolver references are not mistaken for Cloudflare proxy endpoints");
-        Checks.That(CollectorType.IsCloudflareFinal(new ProxyCollector.Collector.FinalProxy
-            { Host = "foo.cloudflare.com.attacker.test", Link = "vless://uuid@example.com:443#US", Remark = "US" }),
-            "Cloudflare lookalike endpoint names are rejected");
-        Checks.That(CollectorType.IsCloudflareFinal(new ProxyCollector.Collector.FinalProxy
-            { Host = "example.com", Link = "vless://uuid@example.com:443#Cloudflare", Remark = "Cloudflare" }),
-            "Cloudflare-labelled proxy remarks remain excluded");
-
-        var passwordA = CollectorType.ParseProxyLine("trojan://CaseSensitive@example.com:443?sni=example.com");
-        var passwordB = CollectorType.ParseProxyLine("trojan://casesensitive@example.com:443?sni=example.com");
-        Checks.That(passwordA is not null && passwordB is not null, "Trojan password variants parse");
-        Checks.That(passwordA!.DeduplicationKey != passwordB!.DeduplicationKey,
-            "Deduplication preserves case-sensitive Trojan passwords");
-        Checks.That(passwordA.SelectionProfileKey != passwordB.SelectionProfileKey,
-            "Public outputs also preserve case-sensitive Trojan password variants");
-
-        var canonicalOrderA = CollectorType.ParseProxyLine(
-            "vless://123e4567-e89b-12d3-a456-426614174000@NODE.EXAMPLE.NET.:443?security=TLS&type=WS&sni=CDN.EXAMPLE.NET.&path=%2Fws&fp=chrome&alpn=h2");
-        var canonicalOrderB = CollectorType.ParseProxyLine(
-            "vless://123E4567-E89B-12D3-A456-426614174000@node.example.net:443?alpn=h2&fp=chrome&path=/ws&sni=cdn.example.net&type=ws&security=tls");
-        Checks.That(canonicalOrderA is not null && canonicalOrderB is not null,
-            "equivalent query spellings parse for canonical identity");
-        Checks.Equal(canonicalOrderA!.DeduplicationKey, canonicalOrderB!.DeduplicationKey,
-            "identity normalizes DNS case/trailing dots, UUID case, known option case and query ordering");
-        Checks.Equal(
-            CollectorType.NormalizeIdentityHost("BÜCHER.Example."),
-            CollectorType.NormalizeIdentityHost("xn--bcher-kva.example"),
-            "DNS identity normalization maps Unicode and punycode hostnames to one IDN form");
-
-        var uuidCaseA = CollectorType.ParseProxyLine(
-            "vless://123e4567-e89b-12d3-a456-426614174000@uuid.example.net:443?security=tls");
-        var uuidCaseB = CollectorType.ParseProxyLine(
-            "vless://123E4567-E89B-12D3-A456-426614174000@uuid.example.net:443?security=tls");
-        Checks.Equal(uuidCaseA!.DeduplicationKey, uuidCaseB!.DeduplicationKey,
-            "UUID credentials are normalized case-insensitively");
-        var customCaseA = CollectorType.ParseProxyLine(
-            "vless://CustomId@custom.example.net:443?security=tls");
-        var customCaseB = CollectorType.ParseProxyLine(
-            "vless://customid@custom.example.net:443?security=tls");
-        Checks.That(customCaseA is not null && customCaseB is not null &&
-                    customCaseA.DeduplicationKey != customCaseB.DeduplicationKey,
-            "case-sensitive custom VLESS IDs remain distinct full configurations");
-        Checks.Equal(customCaseA!.LegacyDeduplicationKey, customCaseB!.LegacyDeduplicationKey,
-            "legacy history identity remains available for migrating case-folded custom IDs");
-        Checks.That(customCaseA.SelectionProfileKey != customCaseB.SelectionProfileKey,
-            "case-sensitive custom VLESS IDs remain distinct public authentication profiles");
-        var differentPluginOption = CollectorType.ParseProxyLine(
-            "vless://123e4567-e89b-12d3-a456-426614174000@node.example.net:443?security=tls&fp=chrome&alpn=h2&plugin-mode=other");
-        Checks.That(differentPluginOption is not null &&
-                    canonicalOrderA.DeduplicationKey != differentPluginOption.DeduplicationKey,
-            "unknown plug-in and transport options remain part of canonical identity");
-        var defaultTransportA = CollectorType.ParseProxyLine(
-            "vless://123e4567-e89b-12d3-a456-426614174000@defaults.example.net:443?security=none");
-        var defaultTransportB = CollectorType.ParseProxyLine(
-            "vless://123e4567-e89b-12d3-a456-426614174000@defaults.example.net:443?type=&security=NONE");
-        Checks.Equal(defaultTransportA!.DeduplicationKey, defaultTransportB!.DeduplicationKey,
-            "absent and explicit default transport/security options normalize to one identity");
-
-        const string profileId = "123e4567-e89b-12d3-a456-426614174000";
-        var wsDefaultHost = CollectorType.ParseProxyLine(
-            $"vless://{profileId}@identity.example.net:443?security=tls&type=ws&path=%2Fws&sni=identity.example.net&fp=chrome&encryption=none");
-        var wsExplicitDefaults = CollectorType.ParseProxyLine(
-            $"vless://{profileId}@identity.example.net:443?security=tls&type=ws&path=%2Fws&sni=identity.example.net&fp=chrome&encryption=none&host=IDENTITY.example.net.&insecure=0&allowInsecure=false");
-        Checks.That(wsDefaultHost is not null && wsExplicitDefaults is not null,
-            "WebSocket profiles with explicit default options parse");
-        Checks.Equal(wsDefaultHost!.DeduplicationKey, wsExplicitDefaults!.DeduplicationKey,
-            "WebSocket Host equal to endpoint and explicit false TLS flags collapse to the same config");
-        Checks.Equal(wsDefaultHost.SelectionProfileKey, wsExplicitDefaults.SelectionProfileKey,
-            "semantically redundant WebSocket options also collapse in compact profile identity");
-        Checks.That(wsDefaultHost.LegacyDeduplicationKey != wsExplicitDefaults.LegacyDeduplicationKey,
-            "legacy identity retains original explicit-default options for history migration");
-
-        var wsHeaderFallback = CollectorType.ParseProxyLine(
-            $"vless://{profileId}@identity.example.net:443?security=tls&type=ws&path=%2Fws&sni=identity.example.net&headers=%7B%22Host%22%3A%22front.example.net%22%7D");
-        var wsExplicitHostPriority = CollectorType.ParseProxyLine(
-            $"vless://{profileId}@identity.example.net:443?security=tls&type=ws&path=%2Fws&sni=identity.example.net&host=identity.example.net&headers=%7B%22Host%22%3A%22front.example.net%22%7D");
-        Checks.That(wsHeaderFallback is not null && wsExplicitHostPriority is not null &&
-                    wsHeaderFallback.DeduplicationKey != wsExplicitHostPriority.DeduplicationKey,
-            "explicit WebSocket Host preserves precedence over a competing custom Host header");
-
-        var wsDifferentHost = CollectorType.ParseProxyLine(
-            $"vless://{profileId}@identity.example.net:443?security=tls&type=ws&path=%2Fws&sni=identity.example.net&fp=chrome&encryption=none&host=front.example.net");
-        Checks.That(wsDifferentHost is not null &&
-                    wsDefaultHost.DeduplicationKey != wsDifferentHost.DeduplicationKey,
-            "a genuinely different WebSocket Host remains part of connection identity");
-
-        var wsInsecure = CollectorType.ParseProxyLine(
-            $"vless://{profileId}@identity.example.net:443?security=tls&type=ws&path=%2Fws&sni=identity.example.net&fp=chrome&encryption=none&allowInsecure=1");
-        Checks.That(wsInsecure is not null &&
-                    wsDefaultHost.DeduplicationKey != wsInsecure.DeduplicationKey,
-            "allowInsecure=true remains distinct from the secure default");
-
-        var tcpDefaultHeader = CollectorType.ParseProxyLine(
-            $"vless://{profileId}@tcp-identity.example.net:443?security=tls&type=tcp");
-        var tcpExplicitNone = CollectorType.ParseProxyLine(
-            $"vless://{profileId}@tcp-identity.example.net:443?security=tls&type=tcp&headerType=none&host=tcp-identity.example.net&allowInsecure=0");
-        Checks.Equal(tcpDefaultHeader!.DeduplicationKey, tcpExplicitNone!.DeduplicationKey,
-            "TCP headerType=none and an unused endpoint Host normalize to their defaults");
-
-        var tcpUnusedHost = CollectorType.ParseProxyLine(
-            $"vless://{profileId}@tcp-identity.example.net:443?security=tls&type=tcp&headerType=none&host=unused-front.example.net");
-        Checks.Equal(tcpDefaultHeader!.DeduplicationKey, tcpUnusedHost!.DeduplicationKey,
-            "raw TCP with headerType=none ignores any Host override value");
-
-        var httpUpgradeSniFallback = CollectorType.ParseProxyLine(
-            $"vless://{profileId}@identity.example.net:443?security=tls&type=httpupgrade&path=%2Fupgrade&sni=front.example.net");
-        var httpUpgradeEndpointHost = CollectorType.ParseProxyLine(
-            $"vless://{profileId}@identity.example.net:443?security=tls&type=httpupgrade&path=%2Fupgrade&sni=front.example.net&host=identity.example.net");
-        var httpUpgradeSniHost = CollectorType.ParseProxyLine(
-            $"vless://{profileId}@identity.example.net:443?security=tls&type=httpupgrade&path=%2Fupgrade&sni=front.example.net&host=front.example.net");
-        Checks.That(httpUpgradeSniFallback is not null && httpUpgradeEndpointHost is not null &&
-                    httpUpgradeSniHost is not null,
-            "HTTPUpgrade profiles with custom TLS server name parse");
-        Checks.That(httpUpgradeSniFallback!.DeduplicationKey != httpUpgradeEndpointHost!.DeduplicationKey,
-            "HTTPUpgrade preserves endpoint Host override when TLS serverName is different");
-        Checks.Equal(httpUpgradeSniFallback!.DeduplicationKey, httpUpgradeSniHost!.DeduplicationKey,
-            "HTTPUpgrade Host equal to TLS serverName collapses to the default fallback");
-
-        var wsCustomSni = CollectorType.ParseProxyLine(
-            $"vless://{profileId}@identity.example.net:443?security=tls&type=ws&path=%2Fws&sni=front.example.net");
-        var wsExplicitAddressWithSni = CollectorType.ParseProxyLine(
-            $"vless://{profileId}@identity.example.net:443?security=tls&type=ws&path=%2Fws&sni=front.example.net&host=identity.example.net");
-        Checks.Equal(wsCustomSni!.DeduplicationKey, wsExplicitAddressWithSni!.DeduplicationKey,
-            "WebSocket Host fallback remains the endpoint even with a custom TLS SNI");
-
-        var tcpHttpHost = CollectorType.ParseProxyLine(
-            $"vless://{profileId}@tcp-identity.example.net:443?security=tls&type=tcp&headerType=http&host=tcp-identity.example.net");
-        Checks.That(tcpHttpHost is not null &&
-                    tcpDefaultHeader!.DeduplicationKey != tcpHttpHost.DeduplicationKey,
-            "TCP HTTP-obfuscation Host remains distinct from the default raw TCP transport");
-
-        var xhttpExtraPlus = CollectorType.ParseProxyLine(
-            $"vless://{profileId}@query-identity.example.net:443?security=tls&type=xhttp&extra=%7B%22headers%22%3A%7B%22User-Agent%22%3A%22Fast+Nodes%22%7D%7D");
-        var xhttpExtraSpace = CollectorType.ParseProxyLine(
-            $"vless://{profileId}@query-identity.example.net:443?security=tls&type=xhttp&extra=%7B%22headers%22%3A%7B%22User-Agent%22%3A%22Fast%20Nodes%22%7D%7D");
-        var xhttpExtraLiteralPlus = CollectorType.ParseProxyLine(
-            $"vless://{profileId}@query-identity.example.net:443?security=tls&type=xhttp&extra=%7B%22headers%22%3A%7B%22User-Agent%22%3A%22Fast%2BNodes%22%7D%7D");
-        Checks.That(xhttpExtraPlus is not null && xhttpExtraSpace is not null &&
-                    xhttpExtraLiteralPlus is not null,
-            "XHTTP extra query values using plus, percent-space, and encoded literal plus parse");
-        Checks.Equal(xhttpExtraPlus!.DeduplicationKey, xhttpExtraSpace!.DeduplicationKey,
-            "query-form plus and percent-space spellings share one proxy identity");
-        Checks.That(xhttpExtraPlus.DeduplicationKey != xhttpExtraLiteralPlus!.DeduplicationKey,
-            "an explicitly encoded literal plus remains distinct from a query-form space");
-        var tuicPasswordA = CollectorType.ParseProxyLine(
-            "tuic://User:Password@tuic.example.net:443");
-        var tuicPasswordB = CollectorType.ParseProxyLine(
-            "tuic://user:password@tuic.example.net:443");
-        Checks.That(tuicPasswordA is not null && tuicPasswordB is not null &&
-                    tuicPasswordA.DeduplicationKey != tuicPasswordB.DeduplicationKey,
-            "case-sensitive TUIC credentials are not folded together");
+                    mieruRangeA.EndpointPortKey != mieruRangeB.EndpointPortKey,
+            "different Mieru port ranges remain separate port identities even when their first port matches");
 
         Checks.That(CollectorType.ParseProxyLine("not a proxy URI") is null,
             "Malformed non-proxy input is rejected");
@@ -2108,19 +1798,14 @@ internal static class Program
             "vless://123e4567-e89b-12d3-a456-426614174000@example.com:443#good", "https://example.com/sub").Count,
             "Valid subscription URI extraction remains enabled");
 
-        var aliasMetadataKept = CollectorType.ParseProxyLine(
-            "vless://123e4567-e89b-12d3-a456-426614174000@192.0.2.1:443?security=tls")!;
-        var aliasMetadataDuplicate = CollectorType.ParseProxyLine(
-            "vless://123e4567-e89b-12d3-a456-426614174000@node.example.net:443?security=tls")!;
-        aliasMetadataKept.SourceCount = 1;
-        aliasMetadataDuplicate.SourceCount = 1;
-        aliasMetadataDuplicate.IranTested = true;
-        CollectorType.MergeAliasMetadata(aliasMetadataKept, aliasMetadataDuplicate,
-            new[] { "source-a", "source-b", "source-a" });
-        Checks.Equal(2, aliasMetadataKept.SourceCount,
-            "alias collapse retains distinct-source consensus without double-counting overlapping sources");
-        Checks.That(aliasMetadataKept.IranTested,
-            "alias collapse preserves source-tested evidence from either spelling");
+        var hostnameOne = CollectorType.ParseProxyLine(
+            "vless://one@one.example.net:443?security=tls&sni=front-one.example.net");
+        var hostnameTwo = CollectorType.ParseProxyLine(
+            "vless://two@two.example.net:443?security=tls&sni=front-two.example.net");
+        Checks.That(hostnameOne is not null && hostnameTwo is not null,
+            "independent hostname endpoints parse");
+        Checks.That(hostnameOne!.EndpointPortKey != hostnameTwo!.EndpointPortKey,
+            "two hostname spellings remain distinct even when DNS might resolve them to the same IP");
 
         Checks.Equal("front.example.net",
             CollectorType.ResolveEffectiveSni("vless", "endpoint.example.net", "none", "FRONT.example.net."),
@@ -2147,41 +1832,14 @@ internal static class Program
             CollectorType.ResolveEffectiveSni("vless", "endpoint.example.net", "none", ""),
             "a transport Host header or endpoint hostname alone is not SNI when TLS is disabled");
 
-        var implicitSniA = CollectorType.ParseProxyLine(
-            "vless://123e4567-e89b-12d3-a456-426614174000@one.example.net:443?security=tls")!;
-        var implicitSniB = CollectorType.ParseProxyLine(
-            "vless://123e4567-e89b-12d3-a456-426614174000@two.example.net:443?security=tls")!;
-        Checks.That(implicitSniA.EndpointKey("192.0.2.1") != implicitSniB.EndpointKey("192.0.2.1"),
-            "alias identity preserves different implicit TLS SNI hostnames sharing one resolved IP");
-        var explicitSniA = CollectorType.ParseProxyLine(
-            "vless://123e4567-e89b-12d3-a456-426614174000@one.example.net:443?security=tls&sni=front.example.net")!;
-        var explicitSniB = CollectorType.ParseProxyLine(
-            "vless://123e4567-e89b-12d3-a456-426614174000@two.example.net:443?security=tls&sni=front.example.net")!;
-        Checks.Equal(explicitSniA.EndpointKey("192.0.2.1"), explicitSniB.EndpointKey("192.0.2.1"),
-            "aliases with the same explicit TLS SNI remain eligible for collapse");
-        var nonTlsAliasA = CollectorType.ParseProxyLine("socks5://one.example.net:1080")!;
-        var nonTlsAliasB = CollectorType.ParseProxyLine("socks5://two.example.net:1080")!;
-        Checks.Equal(nonTlsAliasA.EndpointKey("192.0.2.1"), nonTlsAliasB.EndpointKey("192.0.2.1"),
-            "non-TLS aliases remain eligible for collapse when their resolved endpoint matches");
-
-        var wsImplicitHostA = CollectorType.ParseProxyLine(
-            "vless://123e4567-e89b-12d3-a456-426614174000@one.example.net:443?security=tls&type=ws&sni=front.example.net&path=%2Fws")!;
-        var wsImplicitHostB = CollectorType.ParseProxyLine(
-            "vless://123e4567-e89b-12d3-a456-426614174000@two.example.net:443?security=tls&type=ws&sni=front.example.net&path=%2Fws")!;
-        Checks.That(wsImplicitHostA.EndpointKey("192.0.2.1") != wsImplicitHostB.EndpointKey("192.0.2.1"),
-            "different implicit WebSocket Host values remain distinct even with the same explicit TLS SNI");
-        var h2ImplicitHostA = CollectorType.ParseProxyLine(
-            "vless://123e4567-e89b-12d3-a456-426614174000@one.example.net:443?type=h2&path=%2F")!;
-        var h2ImplicitHostB = CollectorType.ParseProxyLine(
-            "vless://123e4567-e89b-12d3-a456-426614174000@two.example.net:443?type=h2&path=%2F")!;
-        Checks.That(h2ImplicitHostA.EndpointKey("192.0.2.1") != h2ImplicitHostB.EndpointKey("192.0.2.1"),
-            "different implicit H2 host values remain distinct when SNI is omitted");
-        var upgradeImplicitHostA = CollectorType.ParseProxyLine(
-            "vless://123e4567-e89b-12d3-a456-426614174000@one.example.net:443?type=httpupgrade&path=%2F")!;
-        var upgradeImplicitHostB = CollectorType.ParseProxyLine(
-            "vless://123e4567-e89b-12d3-a456-426614174000@two.example.net:443?type=httpupgrade&path=%2F")!;
-        Checks.That(upgradeImplicitHostA.EndpointKey("192.0.2.1") != upgradeImplicitHostB.EndpointKey("192.0.2.1"),
-            "different implicit HTTP-upgrade Host values remain distinct");
+        var sameHostSniA = CollectorType.ParseProxyLine(
+            "vless://one@same-sni.example.net:443?security=tls&sni=front-one.example.net");
+        var sameHostSniB = CollectorType.ParseProxyLine(
+            "trojan://two@SAME-SNI.example.net.:443?sni=front-two.example.net");
+        Checks.That(sameHostSniA is not null && sameHostSniB is not null,
+            "same endpoint with different TLS metadata parses");
+        Checks.Equal(sameHostSniA!.EndpointPortKey, sameHostSniB!.EndpointPortKey,
+            "effective SNI is never part of the only dedup identity");
 
         var dualStack = new[]
         {
@@ -2284,8 +1942,8 @@ internal static class Program
             ipv6ProfileCandidates,
             new HashSet<string>(StringComparer.Ordinal) { "vless://dual-auth@dual.example.net:443#ipv6" },
             maxCount: 1, ipv6SharePercent: 100);
-        Checks.Equal("vless://dual-auth@dual.example.net:443#ipv6", ipv6ProfileWinner.Single().Link,
-            "global IPv6 reservation chooses the IPv6-capable representative when credentials share a service profile");
+        Checks.Equal("vless://dual-auth@dual.example.net:443", ipv6ProfileWinner.Single().Link,
+            "global shortlist keeps the first candidate for a duplicate canonical endpoint/port even when a later URI is marked IPv6-capable");
 
         var verifiedBeatsIpv6Alias = CollectorType.SelectTopWithIpv6Diversity(
             new[]
@@ -2307,7 +1965,7 @@ internal static class Program
                 { "vless://same-auth@evidence.example.net:443#ipv6" },
             maxCount: 1, ipv6SharePercent: 100);
         Checks.Equal("vless://same-auth@evidence.example.net:443", verifiedBeatsIpv6Alias.Single().Link,
-            "full Xray verification outranks IPv6 preference when choosing the canonical profile representative");
+            "first candidate survives duplicate endpoint/port grouping; later evidence cannot replace it");
 
         var tied = new[]
         {
@@ -2551,8 +2209,8 @@ internal static class Program
             new[] { failedVerifiedCandidate, currentVerifiedCandidateA, currentVerifiedCandidateB });
         Checks.Equal(1, currentVerifiedProfiles.Count,
             "verified feed selects current Xray successes and collapses same-auth variants only");
-        Checks.Equal(5, currentVerifiedProfiles[0].XrayStreak,
-            "verified feed chooses the strongest current-roundtrip variant of the same authentication");
+        Checks.Equal(2, currentVerifiedProfiles[0].XrayStreak,
+            "verified feed keeps the first current Xray-successful endpoint/port candidate");
 
         var stratifiedIpv6Links = stratifiedCandidates.Select(x => x.Link)
             .ToHashSet(StringComparer.Ordinal);

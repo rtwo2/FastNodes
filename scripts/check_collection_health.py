@@ -140,7 +140,7 @@ def evaluate(root: pathlib.Path, baseline: dict | None = None,
             keys[name] = {"present": False}
             continue
         stem = pathlib.PurePosixPath(name).stem
-        part_pattern = re.compile(rf"{re.escape(stem)}_part[0-9]+\\.txt")
+        part_pattern = re.compile(rf"{re.escape(stem)}_part[0-9]+\.txt")
         current_parts = {
             key: row for key, row in files.items()
             if key == name or part_pattern.fullmatch(key)

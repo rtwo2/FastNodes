@@ -813,6 +813,11 @@ namespace ProxyCollector.Collector
                 if (atIdx2 <= 0) return null;
                 string userPart2 = legacyDecoded[..atIdx2];
                 string hostPort2 = legacyDecoded[(atIdx2 + 1)..];
+                // The legacy encoded form can carry the same /?plugin query suffix as
+                // other SS share formats. Strip it before endpoint parsing; otherwise
+                // a valid port such as 8388 becomes the non-numeric token "8388/?...".
+                int legacyQuery = hostPort2.IndexOf("/?", StringComparison.Ordinal);
+                if (legacyQuery >= 0) hostPort2 = hostPort2[..legacyQuery];
 
                 int c2 = userPart2.IndexOf(':');
                 if (c2 <= 0) return null;

@@ -53,6 +53,34 @@ def _decode_urlsafe_base64(value: str) -> str:
     return base64.b64decode(token, validate=False).decode("utf-8")
 
 
+def _is_valid_share_host(host: str) -> bool:
+    value = (host or "").strip().strip("[]")
+    if not value or any(ch.isspace() or ord(ch) < 32 for ch in value):
+        return False
+    try:
+        ipaddress.ip_address(value)
+        return True
+    except ValueError:
+        pass
+    try:
+        ascii_host = value.rstrip(".").encode("idna").decode("ascii").lower()
+    except UnicodeError:
+        return False
+    if not ascii_host or len(ascii_host) > 253:
+        return False
+    return all(
+        1 <= len(label) <= 63 and
+        re.fullmatch(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?", label) is not None
+        for label in ascii_host.split(".")
+    )
+
+
+def _decode_strict_urlsafe_base64(value: str) -> str:
+    token = value.strip().replace("-", "+").replace("_", "/")
+    token += "=" * ((4 - len(token) % 4) % 4)
+    return base64.b64decode(token, validate=True).decode("utf-8")
+
+
 def _normalize_uuid_credential(value: str) -> str:
     if re.fullmatch(
         r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}",
@@ -196,19 +224,30 @@ def _effective_sni(scheme: str, endpoint_host: str, security: str, explicit_sni:
 
 def _vmess_json_identity(line: str) -> tuple | None:
     try:
-        payload = _decode_urlsafe_base64(line.split("://", 1)[1].split("#", 1)[0])
+        payload = _decode_strict_urlsafe_base64(line.split("://", 1)[1].split("#", 1)[0])
         root = json.loads(payload)
         if not isinstance(root, dict):
             return None
-        host = _normalize_identity_host(str(root.get("add", "")))
-        if not host:
+        raw_host = str(root.get("add", "") or "").strip()
+        if not _is_valid_share_host(raw_host):
             return None
+        host = _normalize_identity_host(raw_host)
         port = int(root.get("port", 443) or 443)
+        if not 1 <= port <= 65535:
+            return None
+        credential_raw = str(root.get("id", "") or "")
+        if not credential_raw or (len(credential_raw.encode("utf-8")) >= 30 and
+                                  not re.fullmatch(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", credential_raw)):
+            return None
         security = str(root.get("tls", "") or "").strip().lower()
         sni_value = str(root.get("sni", "") or "").strip()
+        if sni_value and not _is_valid_share_host(sni_value):
+            return None
         sni = _effective_sni("vmess", host, security, sni_value)
-        credential = _normalize_uuid_credential(str(root.get("id", "") or ""))
+        credential = _normalize_uuid_credential(credential_raw)
         aid = int(root.get("aid", 0) or 0)
+        if aid < 0:
+            return None
         return host, port, sni, credential, "", "", "", "", "", aid
     except (ValueError, UnicodeError, json.JSONDecodeError):
         return None
@@ -227,19 +266,63 @@ def _decode_ss_base64(value: str) -> str:
 
 
 def _ss_invalid_reason(line: str) -> str:
-    """Return a safe diagnostic hint without echoing the credential-bearing URI."""
+    """Return a safe diagnostic hint without echoing credentials or the full URI."""
     try:
         rest = line.split("://", 1)[1].split("#", 1)[0]
         if "@" in rest:
-            user_part = rest.split("@", 1)[0]
-            _decode_ss_base64(user_part)
+            user_part, host_part = rest.split("@", 1)
+            try:
+                decoded_credential = _decode_ss_base64(user_part)
+            except UnicodeError:
+                if ":" not in user_part:
+                    return "Base64 credential contains invalid UTF-8"
+                decoded_credential = unquote(user_part)
+            except (ValueError, IndexError):
+                if ":" not in user_part:
+                    return "SIP002 user-info is neither valid Base64 nor cleartext method:password"
+                decoded_credential = unquote(user_part)
+            host_port = host_part.partition("?")[0]
         else:
-            _decode_ss_base64(rest)
+            decoded = _decode_ss_base64(rest)
+            decoded_credential_and_endpoint, _marker, _query = decoded.partition("/?")
+            if "@" not in decoded_credential_and_endpoint:
+                return "legacy payload must contain method:password@endpoint"
+            decoded_credential, host_port = decoded_credential_and_endpoint.rsplit("@", 1)
+
+        if ":" not in decoded_credential:
+            return "credential is missing the cipher:password separator"
+        cipher, password = decoded_credential.split(":", 1)
+        if not _is_valid_ss_method(cipher):
+            return "cipher token is invalid"
+        if not password:
+            return "password is empty"
+        if not host_port:
+            return "endpoint is empty"
+        if host_port.startswith("["):
+            close = host_port.find("]")
+            if close <= 1 or host_port[close + 1:close + 2] != ":":
+                return "bracketed IPv6 endpoint must use [address]:port"
+            host, port_text = host_port[1:close], host_port[close + 2:]
+            try:
+                if not isinstance(ipaddress.ip_address(host), ipaddress.IPv6Address):
+                    return "brackets are only valid for an IPv6 endpoint"
+            except ValueError:
+                return "bracketed endpoint is not a valid IPv6 address"
+        else:
+            host, separator, port_text = host_port.rpartition(":")
+            if not separator:
+                return "endpoint is missing :port"
+            if ":" in host:
+                return "IPv6 endpoint must be bracketed as [address]:port"
+        if not _is_valid_share_host(host) or host == "0.0.0.0":
+            return "endpoint host is empty, invalid, or unspecified"
+        if not port_text.isdigit() or not 1 <= int(port_text) <= 65535:
+            return "endpoint port must be an integer from 1 to 65535"
     except UnicodeError:
         return "Base64 payload contains invalid UTF-8"
     except (ValueError, IndexError):
-        pass
-    return "malformed cipher token, credentials, endpoint, or port"
+        return "payload is not valid Base64 or has malformed endpoint syntax"
+    return "malformed Shadowsocks share link"
 
 
 def _ss_identity(line: str) -> tuple | None:
@@ -284,6 +367,8 @@ def _ss_identity(line: str) -> tuple | None:
                 return None
         if not host or host == "0.0.0.0":
             return None
+        if not _is_valid_share_host(host):
+            return None
         host = _normalize_identity_host(host)
         port = int(port_text)
         if not 1 <= port <= 65535:
@@ -296,25 +381,48 @@ def _ss_identity(line: str) -> tuple | None:
 
 
 def _ssr_identity(line: str) -> tuple | None:
+    """Validate SSR's opaque host:port:protocol:method:obfs:password payload."""
     try:
-        decoded = _decode_urlsafe_base64(line.split("://", 1)[1].split("#", 1)[0])
+        encoded = line.split("://", 1)[1].split("#", 1)[0]
+        decoded = _decode_strict_urlsafe_base64(encoded)
         main, _marker, query = decoded.partition("/?")
         if main.startswith("["):
-            close = main.index("]")
+            close = main.find("]")
+            if close <= 1 or main[close + 1:close + 2] != ":":
+                return None
             host = main[1:close]
+            try:
+                address = ipaddress.ip_address(host)
+            except ValueError:
+                return None
+            if not isinstance(address, ipaddress.IPv6Address):
+                return None
             values = main[close + 2:].split(":")
         else:
             values = main.split(":")
+            if len(values) != 6:
+                return None
             host, values = values[0], values[1:]
-        if len(values) != 5:
+        if len(values) != 5 or not _is_valid_share_host(host):
             return None
-        port = int(values[0])
-        _protocol, method, obfs, encoded_password = values[1:]
-        obfs = obfs.strip().lower()
+        port_text, protocol, method, obfs, encoded_password = values
+        if not port_text.isdigit():
+            return None
+        port = int(port_text)
+        if not 1 <= port <= 65535:
+            return None
+        token_pattern = r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}"
+        if not all(re.fullmatch(token_pattern, item or "") for item in (protocol, method, obfs)):
+            return None
+        password = _decode_strict_urlsafe_base64(encoded_password)
+        if not password:
+            return None
+        obfs = obfs.lower()
         params = {key.lower(): value for key, value in parse_qsl(query, keep_blank_values=True)}
         obfs_parameter = params.get("obfsparam", "")
+        if obfs.startswith("tls") and obfs_parameter and not _is_valid_share_host(obfs_parameter):
+            return None
         sni = _normalize_identity_host(obfs_parameter) if obfs.startswith("tls") and obfs_parameter else ""
-        password = _decode_urlsafe_base64(encoded_password)
         credential = method.lower() + ":" + password
         return _normalize_identity_host(host), port, sni, credential, "", "", "", "", "", 0
     except (ValueError, UnicodeError, IndexError):
@@ -345,7 +453,7 @@ def semantic_subscription_identity(line: str) -> tuple | None:
 
     try:
         parsed = urlsplit(value)
-        if not parsed.hostname:
+        if not parsed.hostname or not _is_valid_share_host(parsed.hostname):
             return None
         host = _normalize_identity_host(parsed.hostname)
         params = {key.lower(): item for key, item in parse_qsl(parsed.query, keep_blank_values=True)}
@@ -378,6 +486,8 @@ def semantic_subscription_identity(line: str) -> tuple | None:
             credential += ":" + unquote(parsed.password)
         if scheme == "hysteria" and not credential:
             credential = params.get("auth", "")
+        if scheme == "vless" and (not credential or (len(credential.encode("utf-8")) >= 30 and not re.fullmatch(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", credential))):
+            return None
         credential = _normalize_uuid_credential(credential) if scheme in {"vless", "vmess"} else credential
 
         public_key = _normalize_reality_key(params.get("pbk", ""))
@@ -941,6 +1051,15 @@ def validate_tree(root: pathlib.Path, allow_legacy_oversized: bool = False) -> l
 
 def self_test() -> None:
     import tempfile
+
+    fixture_path = pathlib.Path(__file__).resolve().parents[1] / "tests" / "share-link-fixtures.json"
+    fixtures = json.loads(fixture_path.read_text(encoding="utf-8"))
+    for fixture in fixtures:
+        actual = semantic_subscription_identity(fixture["uri"]) is not None
+        if actual != bool(fixture["valid"]):
+            raise ValidationError(
+                f"shared fixture {fixture['name']}: expected valid={fixture['valid']}, got {actual}"
+            )
 
     good = [
         "vless://uuid@example.com:443?security=tls",

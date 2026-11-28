@@ -1048,6 +1048,17 @@ def self_test() -> None:
         raise ValidationError("self-test accepted invalid UTF-8 in a legacy SS payload")
     if _ss_identity("ss://aes-128-gcm:cleartext-password@example.net:70000") is not None:
         raise ValidationError("self-test accepted an out-of-range SS endpoint port")
+    if _ss_identity("ss://aes-128-gcm:secret@2001:4860:4860::8888:8388") is not None:
+        raise ValidationError("self-test accepted unbracketed IPv6 in SIP002 endpoint")
+    if _ss_identity("ss://" + base64.b64encode(
+            b"aes-128-gcm:secret@2001:4860:4860::8888:8388").decode("ascii")) is not None:
+        raise ValidationError("self-test accepted unbracketed IPv6 in legacy SS endpoint")
+    bracketed_ipv6_ss = (
+        "ss://" + base64.b64encode(b"aes-128-gcm:secret").decode("ascii")
+        + "@[2001:4860:4860::8888]:8388"
+    )
+    if _ss_identity(bracketed_ipv6_ss) is None:
+        raise ValidationError("self-test rejected a valid bracketed IPv6 SIP002 endpoint")
     with tempfile.TemporaryDirectory() as ss_utf8_tmp:
         ss_utf8_path = pathlib.Path(ss_utf8_tmp) / "invalid-ss-utf8.txt"
         ss_utf8_path.write_text(invalid_ss_utf8 + "\n", encoding="utf-8")

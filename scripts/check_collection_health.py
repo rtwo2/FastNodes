@@ -199,8 +199,8 @@ def self_test() -> None:
         report, errors = evaluate(root, baseline)
         assert not errors, errors
         assert report["outputs"]["everything.txt"]["lines"] == 20_000
-        (root / "ipv4_only.txt").write_text("v4\\n" * 100, encoding="utf-8")
-        (root / "ipv4_only_part2.txt").write_text("v4\\n" * 50, encoding="utf-8")
+        (root / "ipv4_only.txt").write_text("v4\n" * 100, encoding="utf-8")
+        (root / "ipv4_only_part2.txt").write_text("v4\n" * 50, encoding="utf-8")
         baseline["files"]["ipv4_only.txt"] = {"bytes": 200, "lines": 80}
         baseline["files"]["ipv4_only_part2.txt"] = {"bytes": 100, "lines": 40}
         split_report, split_errors = evaluate(root, baseline)

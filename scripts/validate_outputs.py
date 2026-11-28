@@ -219,6 +219,29 @@ def _is_valid_ss_method(method: str) -> bool:
     return re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", method) is not None
 
 
+def _decode_ss_base64(value: str) -> str:
+    """Mirror Convert.FromBase64String + strict UTF-8 for SS share payloads."""
+    token = value.strip().replace("-", "+").replace("_", "/")
+    token += "=" * ((4 - len(token) % 4) % 4)
+    return base64.b64decode(token, validate=True).decode("utf-8")
+
+
+def _ss_invalid_reason(line: str) -> str:
+    """Return a safe diagnostic hint without echoing the credential-bearing URI."""
+    try:
+        rest = line.split("://", 1)[1].split("#", 1)[0]
+        if "@" in rest:
+            user_part = rest.split("@", 1)[0]
+            _decode_ss_base64(user_part)
+        else:
+            _decode_ss_base64(rest)
+    except UnicodeError:
+        return "Base64 payload contains invalid UTF-8"
+    except (ValueError, IndexError):
+        pass
+    return "malformed cipher token, credentials, endpoint, or port"
+
+
 def _ss_identity(line: str) -> tuple | None:
     """Parse both SIP002 and legacy base64 Shadowsocks links."""
     try:
@@ -227,19 +250,21 @@ def _ss_identity(line: str) -> tuple | None:
             user_part, host_part = rest.split("@", 1)
             host_port, _separator, query = host_part.partition("?")
             try:
-                decoded_credential = _decode_urlsafe_base64(user_part)
+                decoded_credential = _decode_ss_base64(user_part)
             except (ValueError, UnicodeError):
+                # SIP002 also permits cleartext method:password user-info.
+                # Only fall back when the complete Base64/UTF-8 decode failed,
+                # matching the collector's decoder rather than laxly discarding
+                # punctuation from a malformed Base64 credential.
                 decoded_credential = unquote(user_part)
         else:
-            decoded = _decode_urlsafe_base64(rest)
+            decoded = _decode_ss_base64(rest)
             main, marker, query = decoded.partition("/?")
             if "@" not in main:
                 return None
             decoded_credential, host_port = main.split("@", 1)
             if not marker:
                 query = ""
-        if ":" not in decoded_credential:
-            decoded_credential = unquote(decoded_credential)
         if ":" not in decoded_credential:
             return None
         cipher, password = decoded_credential.split(":", 1)
@@ -257,8 +282,12 @@ def _ss_identity(line: str) -> tuple | None:
             host, separator, port_text = host_port.rpartition(":")
             if not separator or ":" in host:
                 return None
+        if not host or host == "0.0.0.0":
+            return None
         host = _normalize_identity_host(host)
         port = int(port_text)
+        if not 1 <= port <= 65535:
+            return None
         params = {key.lower(): value for key, value in parse_qsl(query, keep_blank_values=True)}
         sni = _normalize_identity_host(params.get("host", "")) if params.get("host") else ""
         return host, port, sni, credential, "", "", "", "", "", 0
@@ -519,7 +548,7 @@ def validate_lines(path: pathlib.Path) -> tuple[int, int]:
         if scheme in {"ss", "shadowsocks"} and _ss_identity(value) is None:
             raise ValidationError(
                 f"{path}: invalid Shadowsocks share link at line {line_number} "
-                "(malformed cipher token, credentials, endpoint, or port)"
+                f"({_ss_invalid_reason(value)})"
             )
 
     counts = Counter(lines)
@@ -982,6 +1011,43 @@ def self_test() -> None:
     ss_scheme_alias = ss_a.replace("ss://", "shadowsocks://", 1)
     if semantic_subscription_identity(ss_a) != semantic_subscription_identity(ss_scheme_alias):
         raise ValidationError("self-test failed to normalize the shadowsocks:// scheme alias")
+
+    ss_plaintext_userinfo = "ss://aes-128-gcm:cleartext-password@example.net:8388"
+    ss_plaintext_b64 = (
+        "ss://" + base64.b64encode(b"aes-128-gcm:cleartext-password").decode("ascii")
+        + "@example.net:8388"
+    )
+    if semantic_subscription_identity(ss_plaintext_userinfo) != semantic_subscription_identity(ss_plaintext_b64):
+        raise ValidationError("self-test failed to match the collector's cleartext SIP002 fallback")
+    ss_urlsafe = ss_a.replace("+", "-").replace("/", "_").rstrip("=")
+    if semantic_subscription_identity(ss_urlsafe) != semantic_subscription_identity(ss_a):
+        raise ValidationError("self-test failed to decode URL-safe unpadded SIP002 user-info")
+
+    invalid_ss_utf8_bytes = b"aes-128-gcm:secret\\xff"
+    invalid_ss_utf8 = (
+        "ss://" + base64.b64encode(invalid_ss_utf8_bytes).decode("ascii")
+        + "@invalid-utf8.example.net:8388"
+    )
+    if _ss_identity(invalid_ss_utf8) is not None:
+        raise ValidationError("self-test accepted invalid UTF-8 in a SIP002 credential")
+    invalid_legacy_ss_payload = (
+        b"aes-128-gcm:secret@invalid-utf8.example.net:8388\\xff"
+    )
+    invalid_legacy_ss = "ss://" + base64.b64encode(invalid_legacy_ss_payload).decode("ascii")
+    if _ss_identity(invalid_legacy_ss) is not None:
+        raise ValidationError("self-test accepted invalid UTF-8 in a legacy SS payload")
+    if _ss_identity("ss://aes-128-gcm:cleartext-password@example.net:70000") is not None:
+        raise ValidationError("self-test accepted an out-of-range SS endpoint port")
+    with tempfile.TemporaryDirectory() as ss_utf8_tmp:
+        ss_utf8_path = pathlib.Path(ss_utf8_tmp) / "invalid-ss-utf8.txt"
+        ss_utf8_path.write_text(invalid_ss_utf8 + "\\n", encoding="utf-8")
+        try:
+            validate_lines(ss_utf8_path)
+        except ValidationError as exc:
+            if "invalid UTF-8" not in str(exc):
+                raise
+        else:
+            raise ValidationError("self-test failed to reject invalid UTF-8 in generated SS output")
 
     # A JSON document encoded as the SIP002 userinfo is not a cipher: older
     # code split it at JSON's first colon and mistook the resulting fragments for

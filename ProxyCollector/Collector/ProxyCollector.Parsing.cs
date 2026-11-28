@@ -25,6 +25,11 @@ namespace ProxyCollector.Collector
 {
     public partial class ProxyCollector
     {
+        // Share-link payloads are UTF-8. Replacement decoding can turn corrupt
+        // credential bytes into strings the collector accepts but the independent
+        // output validator (correctly) rejects. Keep all URI payload decoders strict.
+        private static readonly UTF8Encoding StrictShareEncoding = new(false, true);
+
         internal static ParsedProxy? ParseProxyLine(string line)
         {
             var parsed = ParseProxyLineCore(line);
@@ -140,7 +145,7 @@ namespace ProxyCollector.Collector
                     string b64 = baseLink["vmess://".Length..];
                     b64 = b64.Replace('-', '+').Replace('_', '/');
                     int pad = b64.Length % 4; if (pad > 0) b64 += new string('=', 4 - pad);
-                    string json = Encoding.UTF8.GetString(Convert.FromBase64String(b64));
+                    string json = StrictShareEncoding.GetString(Convert.FromBase64String(b64));
                     using var doc = JsonDocument.Parse(json);
                     var r = doc.RootElement;
 
@@ -715,7 +720,7 @@ namespace ProxyCollector.Collector
         {
             s = s.Replace('-', '+').Replace('_', '/');
             int pad = s.Length % 4; if (pad > 0) s += new string('=', 4 - pad);
-            return Encoding.UTF8.GetString(Convert.FromBase64String(s));
+            return StrictShareEncoding.GetString(Convert.FromBase64String(s));
         }
 
         // Shadowsocks cipher names are protocol tokens, not arbitrary credential text.
@@ -753,7 +758,7 @@ namespace ProxyCollector.Collector
                     {
                         string b64 = userPart.Replace('-', '+').Replace('_', '/');   // tolerate URL-safe
                         int pad = b64.Length % 4; if (pad > 0) b64 += new string('=', 4 - pad);
-                        string decoded = Encoding.UTF8.GetString(Convert.FromBase64String(b64));
+                        string decoded = StrictShareEncoding.GetString(Convert.FromBase64String(b64));
                         int c = decoded.IndexOf(':');
                         if (c > 0) { method = decoded[..c]; password = decoded[(c + 1)..]; }
                     }
@@ -797,7 +802,7 @@ namespace ProxyCollector.Collector
                 // Fully-encoded legacy form — URL-safe tolerated here too
                 string legacyB64 = rest.Replace('-', '+').Replace('_', '/');
                 int legacyPad = legacyB64.Length % 4; if (legacyPad > 0) legacyB64 += new string('=', 4 - legacyPad);
-                string legacyDecoded = Encoding.UTF8.GetString(Convert.FromBase64String(legacyB64));
+                string legacyDecoded = StrictShareEncoding.GetString(Convert.FromBase64String(legacyB64));
 
                 int atIdx2 = legacyDecoded.LastIndexOf('@');
                 if (atIdx2 <= 0) return null;

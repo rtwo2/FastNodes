@@ -256,7 +256,7 @@ def _ss_identity(line: str) -> tuple | None:
                 # Only fall back when the complete Base64/UTF-8 decode failed,
                 # matching the collector's decoder rather than laxly discarding
                 # punctuation from a malformed Base64 credential.
-                decoded_credential = unquote(user_part)
+                decoded_credential = unquote(user_part) if ":" in user_part else ""
         else:
             decoded = _decode_ss_base64(rest)
             main, marker, query = decoded.partition("/?")
@@ -1019,8 +1019,18 @@ def self_test() -> None:
     )
     if semantic_subscription_identity(ss_plaintext_userinfo) != semantic_subscription_identity(ss_plaintext_b64):
         raise ValidationError("self-test failed to match the collector's cleartext SIP002 fallback")
-    ss_urlsafe = ss_a.replace("+", "-").replace("/", "_").rstrip("=")
-    if semantic_subscription_identity(ss_urlsafe) != semantic_subscription_identity(ss_a):
+    urlsafe_credential = "aes-128-gcm:😈".encode("utf-8")
+    standard_ss_special = (
+        "ss://" + base64.b64encode(urlsafe_credential).decode("ascii")
+        + "@same.example.net:8388"
+    )
+    urlsafe_ss_special = (
+        "ss://" + base64.urlsafe_b64encode(urlsafe_credential).decode("ascii").rstrip("=")
+        + "@same.example.net:8388"
+    )
+    if "+" not in standard_ss_special or "=" in urlsafe_ss_special.split("@", 1)[0]:
+        raise ValidationError("self-test fixture does not contain URL-safe and unpadded Base64")
+    if semantic_subscription_identity(urlsafe_ss_special) != semantic_subscription_identity(standard_ss_special):
         raise ValidationError("self-test failed to decode URL-safe unpadded SIP002 user-info")
 
     invalid_ss_utf8_bytes = b"aes-128-gcm:secret\xff"

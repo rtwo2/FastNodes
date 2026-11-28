@@ -105,6 +105,14 @@ internal static class Program
                 new[] { falseSecurityMinimal, falseSecurityTransportVariant, explicitSniVariant }).Count,
             "an explicit distinct SNI remains a separate public identity even when security=false");
 
+        var parsedFalseSecurityMinimal = CollectorType.ParseProxyLine(
+            $"vless://{falseSecurityUuid}@104.64.205.75:55089?path=%2FFREE");
+        var parsedFalseSecurityTransport = CollectorType.ParseProxyLine(
+            $"vless://{falseSecurityUuid}@104.64.205.75:55089?security=false&fp=chrome&type=ws&headerType=none&host=m.zoom.us&path=%2fFRE");
+        Checks.That(parsedFalseSecurityMinimal is not null && parsedFalseSecurityTransport is not null &&
+                    parsedFalseSecurityMinimal.SelectionProfileKey == parsedFalseSecurityTransport.SelectionProfileKey,
+            "historical verified-feed fallback uses the same false-security/no-implicit-SNI identity rule");
+
         Checks.Equal(0, CollectorType.CountRawLines(""),
             "empty source bodies contain zero raw lines");
         Checks.Equal(1, CollectorType.CountRawLines("one\n"),

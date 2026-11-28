@@ -1368,7 +1368,7 @@ def self_test() -> None:
         finally:
             (root / "everything_part4.txt").unlink(missing_ok=True)
 
-        rogue_link = "vless://rogue@example.net:443?security=tls"
+        rogue_link = "vless://rogue@not-in-everything.example.net:9443?security=tls"
         for rel in (
             "stable.txt", "verified.txt", "verified_tls.txt", "curated.txt",
             "protocols/vless.txt", "countries/DE.txt", "continents/Europe.txt"

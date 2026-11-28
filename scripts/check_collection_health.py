@@ -134,11 +134,29 @@ def evaluate(root: pathlib.Path, baseline: dict | None = None,
                                    if previous_parts else None)
             })
             continue
-        now, old = files.get(name), previous.get(name)
-        keys[name] = ({"present": False} if now is None else
-                      {"present": True, "lines": now.get("lines"), "bytes": now["bytes"],
-                       "previous_lines": old.get("lines") if old else None,
-                       "previous_bytes": old.get("bytes") if old else None})
+        now = files.get(name)
+        old = previous.get(name)
+        if now is None:
+            keys[name] = {"present": False}
+            continue
+        stem = pathlib.PurePosixPath(name).stem
+        part_pattern = re.compile(rf"{re.escape(stem)}_part[0-9]+\\.txt")
+        current_parts = {
+            key: row for key, row in files.items()
+            if key == name or part_pattern.fullmatch(key)
+        }
+        previous_parts = {
+            key: row for key, row in previous.items()
+            if key == name or part_pattern.fullmatch(key)
+        }
+        keys[name] = {
+            "present": True,
+            "lines": feed_line_count(files, name),
+            "bytes": sum(int(row.get("bytes", 0)) for row in current_parts.values()),
+            "previous_lines": feed_line_count(previous, name) if old else None,
+            "previous_bytes": (sum(int(row.get("bytes", 0)) for row in previous_parts.values())
+                               if old else None),
+        }
     # The master catalogue has a hard regression floor. Secondary feeds use
     # warnings because verification/stability populations can legitimately vary,
     # but large unexplained drops should be visible in every collection log.
@@ -181,6 +199,17 @@ def self_test() -> None:
         report, errors = evaluate(root, baseline)
         assert not errors, errors
         assert report["outputs"]["everything.txt"]["lines"] == 20_000
+        (root / "ipv4_only.txt").write_text("v4\\n" * 100, encoding="utf-8")
+        (root / "ipv4_only_part2.txt").write_text("v4\\n" * 50, encoding="utf-8")
+        baseline["files"]["ipv4_only.txt"] = {"bytes": 200, "lines": 80}
+        baseline["files"]["ipv4_only_part2.txt"] = {"bytes": 100, "lines": 40}
+        split_report, split_errors = evaluate(root, baseline)
+        assert not split_errors, split_errors
+        split_ipv4 = split_report["outputs"]["ipv4_only.txt"]
+        assert split_ipv4["lines"] == 150, split_ipv4
+        assert split_ipv4["previous_lines"] == 120, split_ipv4
+        assert split_ipv4["bytes"] == 300, split_ipv4
+        assert split_ipv4["previous_bytes"] == 300, split_ipv4
         (root / "ipv6_only.txt").write_text("v6\n" * 600, encoding="utf-8")
         category_report, category_errors = evaluate(root, baseline)
         assert not category_errors, category_errors

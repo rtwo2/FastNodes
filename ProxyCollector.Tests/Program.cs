@@ -108,11 +108,11 @@ internal static class Program
             "last-good fallback uses endpoint+port identity too");
         Checks.That(fallbackPriority[0].StartsWith("vless://first-auth@", StringComparison.Ordinal),
             "last-good fallback preserves source-list order and keeps the first matching endpoint");
-        var mieruRangeA = CollectorType.BuildEndpointPortKey(
+        var canonicalMieruRangeA = CollectorType.BuildEndpointPortKey(
             "mieru.example.net", "7000", "mierus://user:pass@mieru.example.net?port=7000-7010", "mieru");
-        var mieruRangeB = CollectorType.BuildEndpointPortKey(
+        var canonicalMieruRangeB = CollectorType.BuildEndpointPortKey(
             "mieru.example.net", "7000", "mierus://user:pass@mieru.example.net?port=7000-7020", "mieru");
-        Checks.That(mieruRangeA != mieruRangeB,
+        Checks.That(canonicalMieruRangeA != canonicalMieruRangeB,
             "a Mieru port range remains the port component of endpoint identity");
 
         Checks.Equal(0, CollectorType.CountRawLines(""),

@@ -62,6 +62,22 @@ internal static class Program
         Checks.Equal(1, CollectorType.SelectBestEndpointProfiles(new[] { dnsAliasA, dnsAliasB }).Count,
             "one advertised hostname cannot split into duplicate public profiles because DNS resolved to different IPs");
 
+        var staleEndpointMetadataA = new ProxyCollector.Collector.FinalProxy
+        {
+            Link = "ss://YWVzLTEyOC1nY206cHc=@www.gptclou dai.com:8388",
+            Proto = "ss", Host = "192.0.2.10", Port = "8388",
+            Credential = "aes-128-gcm:pw"
+        };
+        var staleEndpointMetadataB = new ProxyCollector.Collector.FinalProxy
+        {
+            Link = "ss://YWVzLTEyOC1nY206cHc=@www.gptclou dai.com:8388?dns=1.1.1.1",
+            Proto = "ss", Host = "192.0.2.11", Port = "8388",
+            Credential = "aes-128-gcm:pw"
+        };
+        Checks.Equal(1, CollectorType.SelectBestEndpointProfiles(
+                new[] { staleEndpointMetadataA, staleEndpointMetadataB }).Count,
+            "published URI host, not stale DNS-enriched FinalProxy.Host, defines public endpoint identity");
+
         const string falseSecurityUuid = "fb1ded22-6a97-43c5-a1af-c748b434a104";
         var falseSecurityMinimal = new ProxyCollector.Collector.FinalProxy
         {

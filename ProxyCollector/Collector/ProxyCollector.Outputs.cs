@@ -873,7 +873,8 @@ namespace ProxyCollector.Collector
             bool endpointIsEncoded =
                 (protocol == "vmess" && !payload.Contains('@')) ||
                 protocol == "ssr" ||
-                ((protocol is "ss" or "wireguard") && !payload.Contains('@'));
+                (protocol == "ss" && !payload.Contains('@')) ||
+                (protocol == "wireguard" && !payload.Contains('@') && !payload.Contains('?'));
 
             if (!endpointIsEncoded &&
                 Uri.TryCreate(p.Link, UriKind.Absolute, out var uri) &&

@@ -4554,7 +4554,7 @@ namespace ProxyCollector.Collector
             }
 
             bool protocolUsesTlsSecurity = protocol is "vless" or "vmess";
-            bool implicitTlsSni = (protocolUsesTlsSecurity && !string.IsNullOrEmpty(Security)) ||
+            bool implicitTlsSni = (protocolUsesTlsSecurity && ProxyCollector.IsSecurityTlsEnabled(Security)) ||
                 protocol is "trojan" or "hysteria" or "hysteria2" or "tuic" or "juicity" or "anytls" or "naive";
             string sniKey = !string.IsNullOrWhiteSpace(Sni)
                 ? ProxyCollector.NormalizeIdentityHost(Sni)
@@ -4599,7 +4599,7 @@ namespace ProxyCollector.Collector
                 ? pn.ToString(System.Globalization.CultureInfo.InvariantCulture)
                 : Port.Trim();
 
-            bool implicitTlsSni = !string.IsNullOrEmpty(Security) ||
+            bool implicitTlsSni = ProxyCollector.IsSecurityTlsEnabled(Security) ||
                 protocol is "trojan" or "hysteria" or "hysteria2" or "tuic" or "juicity" or "anytls" or "naive";
             string sniKey = !string.IsNullOrWhiteSpace(Sni)
                 ? ProxyCollector.NormalizeIdentityHost(Sni)

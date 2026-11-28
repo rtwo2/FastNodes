@@ -290,7 +290,7 @@ namespace ProxyCollector.Collector
                     // WireGuard public output follows endpoint + port + peer authentication:
                     // different private/public/PSK keys remain separate; only local
                     // interface preferences and routing metadata are ignored.
-                    string confIdentity = GetWireguardOutputIdentityKey(wgInfo);
+                    string confIdentity = GetWireguardEndpointPortKey(wgInfo);
                     if (seenConfIdentities.Add(confIdentity))
                     {
                         confCount++;
@@ -305,7 +305,7 @@ namespace ProxyCollector.Collector
 
                     // Keep the Clash YAML guard consistent with .conf: one entry per endpoint,
                     // port and private/public/PSK authentication (WireGuard has no SNI).
-                    string clashIdentity = GetWireguardOutputIdentityKey(wgInfo);
+                    string clashIdentity = GetWireguardEndpointPortKey(wgInfo);
                     if (seenClashIdentities.Add(clashIdentity))
                     {
                         clashProxies.Add(BuildWireguardClashProxy(node.Remark, wgInfo));
@@ -739,9 +739,6 @@ namespace ProxyCollector.Collector
             return Math.Min(outputCount, Math.Max(shareCap, balancedCap));
         }
 
-        internal static string GetFinalConnectionIdentityKey(FinalProxy proxy)
-            => GetCanonicalEndpointKey(proxy);
-
         internal static List<FinalProxy> DeduplicateFinalProxies(IEnumerable<FinalProxy> proxies)
         {
             var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -765,9 +762,6 @@ namespace ProxyCollector.Collector
         // never evidence-, credential-, SNI-, or protocol-based.
         internal static List<FinalProxy> SelectCurrentVerifiedProfiles(IEnumerable<FinalProxy> candidates)
             => SelectBestEndpointProfiles(candidates.Where(x => x.XrayVerified));
-
-        internal static string GetPublishedEndpointProfileKey(FinalProxy proxy)
-            => GetCanonicalEndpointKey(proxy);
 
         internal static List<FinalProxy> SelectBestEndpointProfiles(IEnumerable<FinalProxy> candidates)
         {
@@ -1147,14 +1141,6 @@ namespace ProxyCollector.Collector
             var exactCurrent = current
                 .GroupBy(x => x.NodeId, StringComparer.Ordinal)
                 .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
-            // A legacy identity can map to multiple current profiles after a stricter
-            // canonical split. Such matches are ambiguous and must not be double-counted.
-            var uniqueLegacyCurrent = current
-                .Where(x => !string.IsNullOrWhiteSpace(x.LegacyNodeId))
-                .GroupBy(x => x.LegacyNodeId, StringComparer.Ordinal)
-                .Where(g => g.Count() == 1)
-                .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
-
             var matches = new List<(FinalProxy Current, RankingBaselineEntry Previous)>();
             var matchedCurrentIds = new HashSet<string>(StringComparer.Ordinal);
             foreach (var previous in previousEntries
@@ -1165,8 +1151,6 @@ namespace ProxyCollector.Collector
                 FinalProxy? match = null;
                 if (exactCurrent.TryGetValue(previous.NodeId, out var exact))
                     match = exact;
-                else if (uniqueLegacyCurrent.TryGetValue(previous.NodeId, out var legacy))
-                    match = legacy;
 
                 if (match is not null && matchedCurrentIds.Add(match.NodeId))
                     matches.Add((match, previous));
@@ -1427,11 +1411,8 @@ namespace ProxyCollector.Collector
             });
         }
 
-        // Public WireGuard identity is endpoint + port + peer authentication
-        // (private key, peer public key and optional preshared key). Local interface
-        // address, AllowedIPs, DNS, MTU, keepalive and reserved metadata do not create
-        // another entry for the same authenticated peer.
-        internal static string GetWireguardOutputIdentityKey(WgInfo info)
+        // WireGuard exports follow the same global endpoint+port rule as every protocol.
+        internal static string GetWireguardEndpointPortKey(WgInfo info)
         {
             ArgumentNullException.ThrowIfNull(info);
             return BuildEndpointPortKey(info.Host, info.Port.ToString(CultureInfo.InvariantCulture));

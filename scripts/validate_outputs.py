@@ -974,10 +974,11 @@ def self_test() -> None:
     )
     if _ss_identity(json_as_ss) is not None or semantic_subscription_identity(json_as_ss) is not None:
         raise ValidationError("self-test accepted a JSON payload as a Shadowsocks credential")
-    if _ss_identity(cross_ss := (
+    legacy_ss_for_syntax = (
         "ss://" + base64.b64encode("aes-256-cfb:legacy-secret".encode()).decode("ascii")
         + "@legacy.example.net:8388"
-    )) is None:
+    )
+    if _ss_identity(legacy_ss_for_syntax) is None:
         raise ValidationError("self-test rejected a valid legacy Shadowsocks cipher token")
     with tempfile.TemporaryDirectory() as ss_tmp:
         ss_path = pathlib.Path(ss_tmp) / "malformed-ss.txt"

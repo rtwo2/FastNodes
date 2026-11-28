@@ -88,26 +88,8 @@ def render(csv_path: pathlib.Path) -> str:
         x["unique"] += number(r, "unique")
         x["failures"] += int((r.get("status") or "").strip() == "fetch-failed")
     lines += ["", "## Repository/host contribution", "", "| Unique | Parsed | Feeds | Fetch failures | Source group |", "|---:|---:|---:|---:|---|"]
-    group_rank = sorted(groups.items(), key=lambda kv: (-kv[1]["unique"], -kv[1]["parsed"], kv[0]))
-    for name, x in group_rank[:15]:
+    for name, x in sorted(groups.items(), key=lambda kv: (-kv[1]["unique"], -kv[1]["parsed"], kv[0]))[:15]:
         lines.append(f"| {x['unique']:,} | {x['parsed']:,} | {x['sources']:,} | {x['failures']:,} | {cell(name)} |")
-
-    positive_group_total = sum(x["unique"] for x in groups.values())
-    top_group_total = sum(x["unique"] for _, x in group_rank[:3])
-    largest_group_name, largest_group = group_rank[0] if group_rank else ("(none)", {"unique": 0})
-    largest_share = largest_group["unique"] / positive_group_total if positive_group_total else 0.0
-    top_three_share = top_group_total / positive_group_total if positive_group_total else 0.0
-    lines += ["", "## Source concentration", "",
-              "Concentration is based on first-contributor unique counts grouped by upstream repository/host. "
-              "It is a review signal, not proof that a feed is redundant or unhealthy; the counts are collected "
-              "before later DNS/IP alias collapse and filtering.", "",
-              f"- Largest group: **{cell(largest_group_name)}** — **{largest_share:.1%}** of attributed unique configurations",
-              f"- Top three groups combined: **{top_three_share:.1%}**"]
-    if largest_share > 0.25:
-        lines.append("- **Review warning:** one upstream group contributes more than 25% of attributed unique configurations; check whether its output dominates candidate diversity.")
-    if top_three_share > 0.55:
-        lines.append("- **Review warning:** the top three upstream groups contribute more than 55%; seek genuinely independent sources before expanding redundant mirrors.")
-
     bad = [r for r in rows if (r.get("status") or "").strip() in BAD]
     order = {"fetch-failed": 0, "empty-body": 1, "fetched-but-unparsed": 2,
              "provider-failed-or-unparsed": 3, "extracted-but-rejected": 4,
@@ -141,9 +123,6 @@ def self_test() -> None:
         assert "Sources listed: **3**" in report
         assert "github.com/alpha/repo" in report
         assert "Highest unique exact-configuration contribution" in report
-        assert "## Source concentration" in report
-        assert "Largest group:" in report and "**100.0%**" in report
-        assert "more than 25%" in report
         assert "fetch-failed" in report and "20" in report
         assert "Parsed sources adding no first-contributor nodes this run: **1**" in report
         assert "Slowest source fetch/provider processing" in report

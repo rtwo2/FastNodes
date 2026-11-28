@@ -1287,7 +1287,7 @@ Use the reported links to compare:
 
 The validator and collector must agree on the endpoint embedded in the actual link. In particular, do not treat an SSR, VMess JSON, or legacy Base64 payload as if its entire encoded string were the hostname.
 
-Add a regression test for the exact link format and for nearby cases such as URI-authority forms with stale parser metadata. Keep validation strict.
+Add a regression test for the exact link format and for nearby cases such as URI-authority forms with stale parser metadata. Keep validation strict. Shadowsocks, SSR, and opaque VMess failures now include a sanitized field-level hint; the diagnostic intentionally does not print the credential-bearing link.
 
 ## 18.10 Output branch publication fails with a lease error
 

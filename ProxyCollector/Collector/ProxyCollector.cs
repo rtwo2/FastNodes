@@ -1258,7 +1258,7 @@ namespace ProxyCollector.Collector
         // ====================== ENTRY POINT ======================
         public async Task StartAsync()
         {
-            const string version = "v6.22";
+            const string version = "v6.23";
             Banner(version);
             GroupStart("📦 GeoIP database + blacklist setup");
             await DownloadGeoIPDatabases(_http);

@@ -16,7 +16,7 @@ Collector source version: v6.23 · Cloudflare Worker source: v3.4
 ---
 
 > **Document status**  
-> This manual describes the implementation present at the baseline commit above. It is intended to be the single, detailed operational and technical guide for the repository. The README remains the quick-start page; this manual is the deeper reference. When code or workflow behavior changes, update the corresponding section here in the same pull request.
+> This manual describes the implementation on the current main line; the review for this edition began from the base commit above and includes the changes described in this PR. It is intended to be the single, detailed operational and technical guide for the repository. The README remains the quick-start page; this manual is the deeper reference. When code or workflow behavior changes, update the corresponding section here in the same pull request.
 
 ## Document control
 
@@ -1413,7 +1413,7 @@ The values below reflect the baseline revision documented on the cover. They are
 
 | Setting | Value / behavior |
 |---|---|
-| Collector source version | v6.22 |
+| Collector source version | v6.23 |
 | Worker source version | v3.4 |
 | Runtime target | .NET 10 |
 | Production runner | Ubuntu 24.04 |

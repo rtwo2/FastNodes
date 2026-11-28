@@ -380,60 +380,6 @@ def _ss_identity(line: str) -> tuple | None:
         return None
 
 
-def _ssr_invalid_reason(line: str) -> str:
-    try:
-        encoded = line.split("://", 1)[1].split("#", 1)[0]
-        decoded = _decode_strict_urlsafe_base64(encoded)
-        main, _marker, _query = decoded.partition("/?")
-        if main.startswith("["):
-            close = main.find("]")
-            if close <= 1 or main[close + 1:close + 2] != ":":
-                return "invalid bracketed IPv6 endpoint syntax"
-            values = main[close + 2:].split(":")
-        else:
-            values = main.split(":")
-            if len(values) != 6:
-                return "expected host:port:protocol:method:obfs:password fields"
-            values = values[1:]
-        if len(values) != 5:
-            return "incomplete SSR endpoint fields"
-        port, protocol, method, obfs, password = values
-        if not port.isdigit() or not 1 <= int(port) <= 65535:
-            return "endpoint port must be an integer from 1 to 65535"
-        if not protocol or not method or not obfs:
-            return "protocol, cipher/method, and obfuscation fields are required"
-        if not password:
-            return "password field is empty"
-        _decode_strict_urlsafe_base64(password)
-    except UnicodeError:
-        return "Base64 payload contains invalid UTF-8"
-    except (ValueError, IndexError):
-        return "invalid Base64 payload or malformed SSR fields"
-    return "invalid SSR host, method, obfuscation, or password"
-
-
-def _vmess_invalid_reason(line: str) -> str:
-    try:
-        payload = _decode_strict_urlsafe_base64(line.split("://", 1)[1].split("#", 1)[0])
-        root = json.loads(payload)
-        if not isinstance(root, dict):
-            return "VMess payload must decode to a JSON object"
-        if not str(root.get("add", "") or "").strip():
-            return "VMess JSON is missing the add/host field"
-        if not str(root.get("id", "") or ""):
-            return "VMess JSON is missing its authentication ID"
-        port = int(root.get("port", 443) or 443)
-        if not 1 <= port <= 65535:
-            return "VMess port must be an integer from 1 to 65535"
-    except UnicodeError:
-        return "Base64 payload contains invalid UTF-8"
-    except json.JSONDecodeError:
-        return "VMess payload is not valid JSON"
-    except (ValueError, IndexError):
-        return "invalid VMess Base64 payload or port"
-    return "invalid VMess host or authentication ID"
-
-
 def _ssr_identity(line: str) -> tuple | None:
     """Validate SSR's opaque host:port:protocol:method:obfs:password payload."""
     try:
@@ -713,16 +659,6 @@ def validate_lines(path: pathlib.Path) -> tuple[int, int]:
             raise ValidationError(
                 f"{path}: invalid Shadowsocks share link at line {line_number} "
                 f"({_ss_invalid_reason(value)})"
-            )
-        if scheme == "ssr" and _ssr_identity(value) is None:
-            raise ValidationError(
-                f"{path}: invalid ShadowsocksR share link at line {line_number} "
-                f"({_ssr_invalid_reason(value)})"
-            )
-        if scheme == "vmess" and "@" not in value.split("://", 1)[1].split("#", 1)[0] and _vmess_json_identity(value) is None:
-            raise ValidationError(
-                f"{path}: invalid VMess JSON share link at line {line_number} "
-                f"({_vmess_invalid_reason(value)})"
             )
 
     counts = Counter(lines)

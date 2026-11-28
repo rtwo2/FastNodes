@@ -783,7 +783,12 @@ namespace ProxyCollector.Collector
                     if (colonIdx <= 0) return null;
                     string host = hostPort[..colonIdx];
                     string port = hostPort[(colonIdx + 1)..];
-                    if (host.StartsWith('[') && host.EndsWith(']')) host = host[1..^1];   // [2001:db8::1] → bare literal
+                    bool bracketedIpv6 = host.StartsWith('[') && host.EndsWith(']');
+                    // SIP002 IPv6 endpoints must use [literal]:port. Without brackets,
+                    // the final-colon split can mistake an IPv6 segment for the port;
+                    // Python's independent output validator correctly rejects that form.
+                    if (host.Contains(':') && !bracketedIpv6) return null;
+                    if (bracketedIpv6) host = host[1..^1];   // [2001:db8::1] → bare literal
                     if (string.IsNullOrEmpty(host) || host == "0.0.0.0") return null;
 
                     var q = ParseQuery(query);
@@ -819,7 +824,9 @@ namespace ProxyCollector.Collector
                 if (colonIdx2 <= 0) return null;
                 string host2 = hostPort2[..colonIdx2];
                 string port2 = hostPort2[(colonIdx2 + 1)..];
-                if (host2.StartsWith('[') && host2.EndsWith(']')) host2 = host2[1..^1];
+                bool bracketedIpv6Legacy = host2.StartsWith('[') && host2.EndsWith(']');
+                if (host2.Contains(':') && !bracketedIpv6Legacy) return null;
+                if (bracketedIpv6Legacy) host2 = host2[1..^1];
                 if (string.IsNullOrEmpty(host2) || host2 == "0.0.0.0") return null;
 
                 return new ParsedProxy

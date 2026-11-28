@@ -2907,6 +2907,15 @@ internal static class Program
         Checks.Equal(CollectorType.GetTopEndpointProfileKey(finalVlessIdentity),
             CollectorType.GetTopEndpointProfileKey(finalVmessIdentity),
             "Base64 JSON VMess identities use the decoded published endpoint");
+        var finalUriVmessIdentity = new ProxyCollector.Collector.FinalProxy
+        {
+            Link = $"vmess://{vmessIdentityUuid}@opaque-vmess.example.net:443?security=tls",
+            Proto = "vmess", Host = "stale-vmess-metadata.example.org", Port = "443",
+            Credential = vmessIdentityUuid, Security = "tls"
+        };
+        Checks.Equal(CollectorType.GetTopEndpointProfileKey(finalVlessIdentity),
+            CollectorType.GetTopEndpointProfileKey(finalUriVmessIdentity),
+            "URI-form VMess links keep their published authority despite stale metadata");
 
         var nearbySingleSource = CollectorType.ParseProxyLine(
             "vless://123e4567-e89b-12d3-a456-426614174000@nearby.example.net:443?security=tls")!;

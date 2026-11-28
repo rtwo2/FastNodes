@@ -1058,6 +1058,15 @@ namespace ProxyCollector.Collector
             catch { return value.ToLowerInvariant(); }
         }
 
+        internal static bool IsSecurityTlsEnabled(string? security)
+        {
+            string value = (security ?? "").Trim();
+            return value.Length > 0 &&
+                !value.Equals("none", StringComparison.OrdinalIgnoreCase) &&
+                !value.Equals("false", StringComparison.OrdinalIgnoreCase) &&
+                !value.Equals("0", StringComparison.OrdinalIgnoreCase);
+        }
+
         internal static string NormalizeProto(string proto)
         {
             if (string.IsNullOrEmpty(proto)) return "unknown";

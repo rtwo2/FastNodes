@@ -851,18 +851,33 @@ namespace ProxyCollector.Collector
 
         internal static string GetTopEndpointProfileKey(FinalProxy p)
         {
-            // Public output identity must be based on the endpoint actually published
-            // in the URI, not a DNS-canonical alias cached during probing. One hostname
-            // can resolve to multiple addresses across sources/runs; allowing that
-            // transient DNS result to split a single advertised host caused semantic
-            // duplicates in country/continent feeds and disagreed with the output validator.
-            // The URI is the source of truth for public identity. FinalProxy.Host/Port
-            // can be enriched or rewritten during DNS, GeoIP, and alias processing; using
-            // those cached fields when present can split two identical published endpoints
-            // into separate groups. Always prefer the endpoint encoded in the actual link.
+            // Public output identity must describe the endpoint actually advertised by
+            // the link. Ordinary URI formats expose it in the URI authority; opaque
+            // Base64 formats must use the endpoint decoded by their protocol parser.
+            // Do not use the DNS-canonical alias field here: the public feed and validator
+            // compare the original advertised endpoint spelling, not a transient DNS result.
+            string protocol = NormalizeProto(p.Proto);
             string host = "";
             string port = "";
-            if (Uri.TryCreate(p.Link, UriKind.Absolute, out var uri) &&
+
+            // VMess JSON, SSR and some legacy SS/WireGuard share links encode the
+            // endpoint inside an opaque payload. Uri.Host then returns that Base64
+            // token, not the actual server. Their parser already decoded Host/Port
+            // from the published link, so use those fields. For ordinary authority
+            // URIs, the published URI remains authoritative over any stale metadata.
+            string payload = p.Link ?? "";
+            int schemeDelimiter = payload.IndexOf("://", StringComparison.Ordinal);
+            if (schemeDelimiter >= 0) payload = payload[(schemeDelimiter + 3)..];
+            int fragmentDelimiter = payload.IndexOf('#');
+            if (fragmentDelimiter >= 0) payload = payload[..fragmentDelimiter];
+            bool endpointIsEncoded =
+                (protocol == "vmess" && !payload.Contains('@')) ||
+                protocol == "ssr" ||
+                (protocol == "ss" && !payload.Contains('@')) ||
+                (protocol == "wireguard" && !payload.Contains('@') && !payload.Contains('?'));
+
+            if (!endpointIsEncoded &&
+                Uri.TryCreate(p.Link, UriKind.Absolute, out var uri) &&
                 !string.IsNullOrWhiteSpace(uri.Host))
             {
                 host = NormalizeIdentityHost(uri.Host);
@@ -873,8 +888,6 @@ namespace ProxyCollector.Collector
             if (port.Length == 0) port = (p.Port ?? "").Trim();
             if (int.TryParse(port, NumberStyles.Integer, CultureInfo.InvariantCulture, out int portNumber))
                 port = portNumber.ToString(CultureInfo.InvariantCulture);
-
-            string protocol = NormalizeProto(p.Proto);
             if (protocol == "mieru" && Uri.TryCreate(p.Link, UriKind.Absolute, out var mieruUri))
             {
                 var query = ParseQuery(mieruUri.Query);
@@ -894,11 +907,7 @@ namespace ProxyCollector.Collector
             // an implicit SNI equal to the endpoint host; the output validator uses
             // the same effective-SNI rule. Keep explicit SNI authoritative below.
             string security = (p.Security ?? "").Trim();
-            bool hasTlsSecurity = security.Length > 0 &&
-                !security.Equals("none", StringComparison.OrdinalIgnoreCase) &&
-                !security.Equals("false", StringComparison.OrdinalIgnoreCase) &&
-                !security.Equals("0", StringComparison.OrdinalIgnoreCase);
-            bool implicitTlsSni = (protocolUsesTlsSecurity && hasTlsSecurity) ||
+            bool implicitTlsSni = (protocolUsesTlsSecurity && IsSecurityTlsEnabled(security)) ||
                 protocol is "trojan" or "hysteria" or "hysteria2" or "tuic" or "juicity" or "anytls" or "naive";
             string sni = !string.IsNullOrWhiteSpace(p.Sni)
                 ? NormalizeIdentityHost(p.Sni)

@@ -78,6 +78,24 @@ internal static class Program
                 new[] { staleEndpointMetadataA, staleEndpointMetadataB }).Count,
             "published URI host, not stale DNS-enriched FinalProxy.Host, defines public endpoint identity");
 
+        const string wireguardAuthorityLink =
+            "wireguard://published-wg.example.net:51820?privatekey=private-key-material";
+        var wireguardAuthorityStaleMetadata = new ProxyCollector.Collector.FinalProxy
+        {
+            Link = wireguardAuthorityLink, Proto = "wireguard",
+            Host = "stale-wg-metadata.example.org", Port = "51820",
+            Credential = "private-key-material"
+        };
+        var wireguardAuthorityPublishedMetadata = new ProxyCollector.Collector.FinalProxy
+        {
+            Link = wireguardAuthorityLink, Proto = "wireguard",
+            Host = "published-wg.example.net", Port = "51820",
+            Credential = "private-key-material"
+        };
+        Checks.Equal(CollectorType.GetTopEndpointProfileKey(wireguardAuthorityPublishedMetadata),
+            CollectorType.GetTopEndpointProfileKey(wireguardAuthorityStaleMetadata),
+            "WireGuard authority URIs with query auth still use the published URI endpoint");
+
         const string falseSecurityUuid = "fb1ded22-6a97-43c5-a1af-c748b434a104";
         var falseSecurityMinimal = new ProxyCollector.Collector.FinalProxy
         {
@@ -104,6 +122,14 @@ internal static class Program
         Checks.Equal(2, CollectorType.SelectBestEndpointProfiles(
                 new[] { falseSecurityMinimal, falseSecurityTransportVariant, explicitSniVariant }).Count,
             "an explicit distinct SNI remains a separate public identity even when security=false");
+
+        var parsedFalseSecurityMinimal = CollectorType.ParseProxyLine(
+            $"vless://{falseSecurityUuid}@104.64.205.75:55089?path=%2FFREE");
+        var parsedFalseSecurityTransport = CollectorType.ParseProxyLine(
+            $"vless://{falseSecurityUuid}@104.64.205.75:55089?security=false&fp=chrome&type=ws&headerType=none&host=m.zoom.us&path=%2fFRE");
+        Checks.That(parsedFalseSecurityMinimal is not null && parsedFalseSecurityTransport is not null &&
+                    parsedFalseSecurityMinimal.SelectionProfileKey == parsedFalseSecurityTransport.SelectionProfileKey,
+            "historical verified-feed fallback uses the same false-security/no-implicit-SNI identity rule");
 
         Checks.Equal(0, CollectorType.CountRawLines(""),
             "empty source bodies contain zero raw lines");
@@ -2797,6 +2823,117 @@ internal static class Program
         Checks.That(ssProfileA is not null && ssDifferentCipher is not null &&
                     ssProfileA.SelectionProfileKey != ssDifferentCipher.SelectionProfileKey,
             "Shadowsocks cipher/password pairs remain distinct authentication profiles");
+
+        // The public identity deliberately omits protocol spelling: SS and SSR with
+        // the same endpoint, SNI and cipher/password pair describe the same service.
+        const string crossProtocolPassword = "QozzuzLs2W32";
+        const string crossProtocolHost = "211.75.79.233";
+        const string crossProtocolPort = "16505";
+        string ssCrossLink =
+            "ss://" + Convert.ToBase64String(Encoding.UTF8.GetBytes("aes-256-cfb:" + crossProtocolPassword)) +
+            "@" + crossProtocolHost + ":" + crossProtocolPort;
+        var parsedCrossSs = CollectorType.ParseProxyLine(ssCrossLink);
+        string encodedSsrPassword = Convert.ToBase64String(Encoding.UTF8.GetBytes(crossProtocolPassword))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        string ssrCrossPayload =
+            $"{crossProtocolHost}:{crossProtocolPort}:origin:aes-256-cfb:plain:{encodedSsrPassword}";
+        string ssrCrossLink = "ssr://" + Convert.ToBase64String(Encoding.UTF8.GetBytes(ssrCrossPayload))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        var parsedCrossSsr = CollectorType.ParseProxyLine(ssrCrossLink);
+        Checks.That(parsedCrossSs is not null && parsedCrossSsr is not null,
+            "equivalent Shadowsocks and ShadowsocksR encoded links parse before public selection");
+        var finalCrossSs = new ProxyCollector.Collector.FinalProxy
+        {
+            Link = parsedCrossSs!.BaseLink, Proto = parsedCrossSs.Protocol,
+            Host = parsedCrossSs.Host, Port = parsedCrossSs.Port,
+            Credential = parsedCrossSs.Credential, Sni = parsedCrossSs.Sni,
+            Security = parsedCrossSs.Security
+        };
+        var finalCrossSsr = new ProxyCollector.Collector.FinalProxy
+        {
+            Link = parsedCrossSsr!.BaseLink, Proto = parsedCrossSsr.Protocol,
+            Host = parsedCrossSsr.Host, Port = parsedCrossSsr.Port,
+            Credential = parsedCrossSsr.Credential, Sni = parsedCrossSsr.Sni,
+            Security = parsedCrossSsr.Security
+        };
+        Checks.Equal(1, CollectorType.SelectBestEndpointProfiles(
+                new[] { finalCrossSs, finalCrossSsr }).Count,
+            "SS and SSR Base64 endpoint payloads use decoded host/port and collapse when auth matches");
+
+        // Legacy SS links encode the complete method/password@host:port tuple.
+        string legacySsPayload = $"aes-256-cfb:{crossProtocolPassword}@{crossProtocolHost}:{crossProtocolPort}";
+        string legacySsLink = "ss://" + Convert.ToBase64String(Encoding.UTF8.GetBytes(legacySsPayload));
+        var parsedLegacySs = CollectorType.ParseProxyLine(legacySsLink);
+        Checks.That(parsedLegacySs is not null,
+            "fully Base64-encoded legacy Shadowsocks links decode their endpoint");
+        var finalLegacySs = new ProxyCollector.Collector.FinalProxy
+        {
+            Link = parsedLegacySs!.BaseLink, Proto = parsedLegacySs.Protocol,
+            Host = parsedLegacySs.Host, Port = parsedLegacySs.Port,
+            Credential = parsedLegacySs.Credential, Sni = parsedLegacySs.Sni,
+            Security = parsedLegacySs.Security
+        };
+        Checks.Equal(CollectorType.GetTopEndpointProfileKey(finalCrossSs),
+            CollectorType.GetTopEndpointProfileKey(finalLegacySs),
+            "legacy Base64 Shadowsocks payloads use decoded host/port rather than Uri.Host");
+
+        // TLS obfuscation alone does not invent SSR SNI; an explicit obfsparam does.
+        string ssrTlsNoSniPayload =
+            $"{crossProtocolHost}:{crossProtocolPort}:origin:aes-256-cfb:tls1.2_ticket_auth:{encodedSsrPassword}";
+        string ssrTlsNoSniLink = "ssr://" + Convert.ToBase64String(Encoding.UTF8.GetBytes(ssrTlsNoSniPayload))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        var parsedSsrTlsNoSni = CollectorType.ParseProxyLine(ssrTlsNoSniLink);
+        Checks.That(parsedSsrTlsNoSni is not null && parsedSsrTlsNoSni.Sni == "",
+            "SSR TLS obfuscation with no obfsparam does not invent an SNI");
+        var finalSsrTlsNoSni = new ProxyCollector.Collector.FinalProxy
+        {
+            Link = parsedSsrTlsNoSni!.BaseLink, Proto = parsedSsrTlsNoSni.Protocol,
+            Host = parsedSsrTlsNoSni.Host, Port = parsedSsrTlsNoSni.Port,
+            Credential = parsedSsrTlsNoSni.Credential, Sni = parsedSsrTlsNoSni.Sni,
+            Security = parsedSsrTlsNoSni.Security
+        };
+        Checks.Equal(CollectorType.GetTopEndpointProfileKey(finalCrossSs),
+            CollectorType.GetTopEndpointProfileKey(finalSsrTlsNoSni),
+            "SSR TLS obfuscation without explicit obfsparam keeps the same empty effective-SNI identity");
+
+        // VMess JSON shares are opaque URIs too. Their decoded add/port must be used
+        // instead of Uri.Host, which is merely the Base64 JSON payload.
+        const string vmessIdentityUuid = "123e4567-e89b-12d3-a456-426614174000";
+        string vmessIdentityJson = JsonSerializer.Serialize(new
+        {
+            add = "opaque-vmess.example.net", port = "443", id = vmessIdentityUuid,
+            aid = "0", net = "tcp", tls = "tls", sni = ""
+        });
+        string vmessIdentityLink = "vmess://" +
+            Convert.ToBase64String(Encoding.UTF8.GetBytes(vmessIdentityJson));
+        var parsedVmessIdentity = CollectorType.ParseProxyLine(vmessIdentityLink);
+        Checks.That(parsedVmessIdentity is not null,
+            "Base64 JSON VMess profiles expose their parsed endpoint");
+        var finalVmessIdentity = new ProxyCollector.Collector.FinalProxy
+        {
+            Link = parsedVmessIdentity!.BaseLink, Proto = "vmess",
+            Host = parsedVmessIdentity.Host, Port = parsedVmessIdentity.Port,
+            Credential = parsedVmessIdentity.Credential, Security = parsedVmessIdentity.Security,
+            Aid = parsedVmessIdentity.Aid
+        };
+        var finalVlessIdentity = new ProxyCollector.Collector.FinalProxy
+        {
+            Link = $"vless://{vmessIdentityUuid}@opaque-vmess.example.net:443?security=tls",
+            Proto = "vless", Host = "opaque-vmess.example.net", Port = "443",
+            Credential = vmessIdentityUuid, Security = "tls"
+        };
+        Checks.Equal(CollectorType.GetTopEndpointProfileKey(finalVlessIdentity),
+            CollectorType.GetTopEndpointProfileKey(finalVmessIdentity),
+            "Base64 JSON VMess identities use the decoded published endpoint");
+        var finalUriVmessIdentity = new ProxyCollector.Collector.FinalProxy
+        {
+            Link = $"vmess://{vmessIdentityUuid}@opaque-vmess.example.net:443?security=tls",
+            Proto = "vmess", Host = "stale-vmess-metadata.example.org", Port = "443",
+            Credential = vmessIdentityUuid, Security = "tls"
+        };
+        Checks.Equal(CollectorType.GetTopEndpointProfileKey(finalVlessIdentity),
+            CollectorType.GetTopEndpointProfileKey(finalUriVmessIdentity),
+            "URI-form VMess links keep their published authority despite stale metadata");
 
         var nearbySingleSource = CollectorType.ParseProxyLine(
             "vless://123e4567-e89b-12d3-a456-426614174000@nearby.example.net:443?security=tls")!;

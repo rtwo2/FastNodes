@@ -1077,6 +1077,26 @@ namespace ProxyCollector.Collector
                 !value.Equals("0", StringComparison.OrdinalIgnoreCase);
         }
 
+        // Resolve the SNI that participates in public endpoint identity. An explicit
+        // server name always wins. Only protocols whose TLS behavior is known to be
+        // enabled by their URI semantics receive an implicit endpoint-host fallback.
+        // Transport HTTP Host/authority, paths, and DNS aliases are not SNI.
+        internal static string ResolveEffectiveSni(
+            string? protocol, string? endpointHost, string? security, string? explicitSni)
+        {
+            string explicitValue = (explicitSni ?? "").Trim();
+            if (explicitValue.Length > 0)
+                return NormalizeIdentityHost(explicitValue);
+
+            string scheme = NormalizeProto(protocol ?? "");
+            bool implicitTls =
+                ((scheme is "vless" or "vmess") && IsSecurityTlsEnabled(security)) ||
+                scheme is "trojan" or "hysteria" or "hysteria2" or "tuic" or
+                    "juicity" or "anytls" or "naive";
+
+            return implicitTls ? NormalizeIdentityHost(endpointHost) : "";
+        }
+
         internal static string NormalizeProto(string proto)
         {
             if (string.IsNullOrEmpty(proto)) return "unknown";

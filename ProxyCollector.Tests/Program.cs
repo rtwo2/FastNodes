@@ -2901,6 +2901,28 @@ internal static class Program
                     ssProfileA.SelectionProfileKey != ssDifferentCipher.SelectionProfileKey,
             "Shadowsocks cipher/password pairs remain distinct authentication profiles");
 
+        // A Base64 credential must be valid UTF-8. Previously the collector used
+        // replacement fallback while the independent Python validator decoded
+        // strictly, allowing a run to generate a feed that it later rejected.
+        byte[] invalidSsCredentialBytes = Encoding.UTF8.GetBytes("aes-128-gcm:secret")
+            .Concat(new byte[] { 0xFF }).ToArray();
+        string invalidSsUtf8 = "ss://" + Convert.ToBase64String(invalidSsCredentialBytes) +
+            "@invalid-utf8.example.net:8388";
+        Checks.That(CollectorType.ParseProxyLine(invalidSsUtf8) is null,
+            "SIP002 SS credentials with invalid UTF-8 are rejected during collection");
+        string invalidLegacySsUtf8 = "ss://" + Convert.ToBase64String(
+            Encoding.UTF8.GetBytes("aes-128-gcm:secret@invalid-utf8.example.net:8388")
+                .Concat(new byte[] { 0xFF }).ToArray());
+        Checks.That(CollectorType.ParseProxyLine(invalidLegacySsUtf8) is null,
+            "legacy Base64 SS payloads with invalid UTF-8 are rejected during collection");
+        string validUnicodeSs = "ss://" + Convert.ToBase64String(
+            Encoding.UTF8.GetBytes("aes-128-gcm:pāssword")) + "@unicode.example.net:8388";
+        Checks.That(CollectorType.ParseProxyLine(validUnicodeSs) is not null,
+            "valid UTF-8 Unicode Shadowsocks passwords remain supported");
+        Checks.That(CollectorType.ParseProxyLine(
+                "ss://aes-128-gcm:cleartext-password@example.net:8388") is not null,
+            "the explicitly supported cleartext SIP002 user-info form remains supported");
+
         // The public identity deliberately omits protocol spelling: SS and SSR with
         // the same endpoint, SNI and cipher/password pair describe the same service.
         const string crossProtocolPassword = "QozzuzLs2W32";

@@ -2289,11 +2289,11 @@ internal static class Program
             "last-good fallback uses the same canonical host+port identity");
         Checks.That(sourceOrderedFallback[0].StartsWith("vless://first-auth@", StringComparison.Ordinal),
             "last-good fallback keeps the first source-priority entry for an endpoint+port");
-        var mieruRangeA = CollectorType.BuildEndpointPortKey(
+        var identityPortRangeA = CollectorType.BuildEndpointPortKey(
             "mieru.example.net", "7000", "mierus://user:pass@mieru.example.net?port=7000-7010", "mieru");
-        var mieruRangeB = CollectorType.BuildEndpointPortKey(
+        var identityPortRangeB = CollectorType.BuildEndpointPortKey(
             "mieru.example.net", "7000", "mierus://user:pass@mieru.example.net?port=7000-7020", "mieru");
-        Checks.That(mieruRangeA != mieruRangeB,
+        Checks.That(identityPortRangeA != identityPortRangeB,
             "the complete Mieru port range remains the port component of endpoint identity");
 
         byte[] invalidSsCredentialBytes = Encoding.UTF8.GetBytes("aes-128-gcm:secret")

@@ -3276,7 +3276,7 @@ namespace ProxyCollector.Collector
                     string b64 = p.BaseLink["vmess://".Length..];
                     b64 = b64.Replace('-', '+').Replace('_', '/');   // tolerate URL-safe base64
                     int pad = b64.Length % 4; if (pad > 0) b64 += new string('=', 4 - pad);
-                    var node = JsonNode.Parse(Encoding.UTF8.GetString(Convert.FromBase64String(b64)));
+                    var node = JsonNode.Parse(StrictShareEncoding.GetString(Convert.FromBase64String(b64)));
                     if (node != null)
                     {
                         node["ps"] = remark;
@@ -4553,12 +4553,8 @@ namespace ProxyCollector.Collector
                 }
             }
 
-            bool protocolUsesTlsSecurity = protocol is "vless" or "vmess";
-            bool implicitTlsSni = (protocolUsesTlsSecurity && ProxyCollector.IsSecurityTlsEnabled(Security)) ||
-                protocol is "trojan" or "hysteria" or "hysteria2" or "tuic" or "juicity" or "anytls" or "naive";
-            string sniKey = !string.IsNullOrWhiteSpace(Sni)
-                ? ProxyCollector.NormalizeIdentityHost(Sni)
-                : implicitTlsSni ? originalHostKey : "";
+            string sniKey = ProxyCollector.ResolveEffectiveSni(
+                protocol, originalHostKey, Security, Sni);
 
             string authenticationKey = BuildSelectionAuthenticationKey(
                 Protocol, Credential, Pbk, PresharedKey, Sid, Flow, ObfsPassword, Aid);

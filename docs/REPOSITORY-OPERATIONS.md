@@ -18,7 +18,7 @@ The published catalogue keeps one representative for each authenticated endpoint
 
 - Canonical endpoint host/IP (DNS aliases are collapsed only when resolution establishes an unambiguous single-address identity).
 - Port (including the full Mieru port-range binding).
-- Effective SNI. A different explicit SNI, or a different implicit TLS SNI caused by a different hostname, remains a separate entry.
+- Effective SNI, resolved protocol-by-protocol: explicit SNI wins; VLESS/VMess fall back to the endpoint hostname only when TLS is enabled; TLS-native protocols (Trojan, Hysteria/Hysteria2, TUIC, Juicity, AnyTLS, Naive) fall back to the endpoint hostname; non-TLS protocols do not gain an implicit SNI. SSR TLS obfuscation uses its parsed `obfsparam`. A different effective SNI remains a separate entry even when two hostnames resolve to the same IP.
 - Authentication material: case-sensitive passwords, username/password pairs, UUID/custom IDs, cipher/password pairs, WireGuard peer keys, REALITY key/short-ID, VMess alterId, VLESS flow and protocol obfuscation passwords.
 
 Different ports, effective SNI values or authentication credentials always remain separate. UUID-form IDs are case-insensitive; ordinary passwords and base64 keys remain case-sensitive. Protocol spelling and transport/path variants do not create another public entry when all four identity dimensions match. DNS, MTU, remarks, source labels and display metadata are ignored.

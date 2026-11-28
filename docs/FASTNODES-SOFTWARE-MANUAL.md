@@ -472,8 +472,8 @@ The collection pipeline can extract candidate share links from:
 - Clash/Mihomo YAML proxy lists.
 - Clash/Mihomo proxy-provider definitions.
 - VMess Base64-encoded JSON shares.
-- Shadowsocks Base64 user-info shares and URI-style shares.
-- SSR Base64-encoded shares.
+- Shadowsocks Base64 user-info shares and URI-style shares. Their Base64 payloads must decode as strict UTF-8; malformed credential bytes are rejected before publication.
+- SSR Base64-encoded shares, also decoded as strict UTF-8.
 - WireGuard URI shares and Base64-encoded configuration text.
 - Mieru simple-share and supported binary protobuf share formats.
 
@@ -560,13 +560,14 @@ For WireGuard exports, endpoint + port + private key + peer public key + optiona
 
 ## 8.4 Effective SNI rules
 
-SNI is the TLS server name, not necessarily the endpoint host and not necessarily the HTTP Host header used by a WebSocket transport.
+SNI is the TLS server name configured for the handshake. “Effective SNI” means the value after applying the protocol's explicit setting and documented fallback rules; it is not a synonym for the endpoint address or the HTTP Host header.
 
-- An explicit SNI value is authoritative.
-- For VLESS/VMess, implicit hostname SNI is enabled only when the parsed security setting actually enables TLS.
-- Explicit false values such as none, false, or 0 must not create an implicit TLS SNI.
-- Protocols that use TLS by definition, such as Trojan, Hysteria, Hysteria2, TUIC, Juicity, AnyTLS, and Naive, use the endpoint hostname as the implicit SNI when there is no explicit SNI.
-- If an explicit custom SNI differs from the endpoint host, the two values remain separate throughout the edge-probe contract.
+- An explicit SNI value is authoritative and is normalized for identity (case-insensitive DNS name, IDNA ASCII form, and no trailing dot).
+- For VLESS/VMess, the endpoint hostname is the implicit SNI only when the parsed security setting actually enables TLS. Empty, `none`, `false`, and `0` do not enable TLS and produce no implicit SNI.
+- Trojan, Hysteria, Hysteria2, TUIC, Juicity, AnyTLS, and Naive use the endpoint hostname as implicit SNI because TLS is intrinsic to those protocols.
+- Other protocols do not acquire an implicit SNI merely because an endpoint hostname or transport Host header exists. Protocol-specific explicit TLS names (for example SSR TLS obfuscation) are supplied by their parser.
+- The endpoint host and effective SNI are separate identity dimensions. If a hostname resolves to an IP, its implicit SNI remains the original hostname; a different explicit SNI remains a different public profile.
+- This is an identity rule, not a claim that every TLS library sends an SNI extension for IP literals.
 - VMess WebSocket Host and TLS SNI are separate settings.
 
 ## 8.5 Which candidate wins when identities match?

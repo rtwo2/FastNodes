@@ -179,6 +179,21 @@ def wireguard_uri_identity(line: str) -> tuple | None:
         return None
 
 
+def _effective_sni(scheme: str, endpoint_host: str, security: str, explicit_sni: str) -> str:
+    """Mirror the collector's protocol-aware effective TLS SNI resolution."""
+    explicit = (explicit_sni or "").strip()
+    if explicit:
+        return _normalize_identity_host(explicit)
+    scheme = {"hy2": "hysteria2", "mierus": "mieru"}.get(scheme.lower(), scheme.lower())
+    security = (security or "").strip().lower()
+    tls_enabled = bool(security) and security not in {"none", "false", "0"}
+    implicit_tls = (
+        (scheme in {"vless", "vmess"} and tls_enabled) or
+        scheme in {"trojan", "hysteria", "hysteria2", "tuic", "juicity", "anytls", "naive"}
+    )
+    return _normalize_identity_host(endpoint_host) if implicit_tls else ""
+
+
 def _vmess_json_identity(line: str) -> tuple | None:
     try:
         payload = _decode_urlsafe_base64(line.split("://", 1)[1].split("#", 1)[0])
@@ -191,9 +206,7 @@ def _vmess_json_identity(line: str) -> tuple | None:
         port = int(root.get("port", 443) or 443)
         security = str(root.get("tls", "") or "").strip().lower()
         sni_value = str(root.get("sni", "") or "").strip()
-        sni = _normalize_identity_host(sni_value) if sni_value else (
-            host if security not in {"", "none", "false", "0"} else ""
-        )
+        sni = _effective_sni("vmess", host, security, sni_value)
         credential = _normalize_uuid_credential(str(root.get("id", "") or ""))
         aid = int(root.get("aid", 0) or 0)
         return host, port, sni, credential, "", "", "", "", "", aid
@@ -206,6 +219,29 @@ def _is_valid_ss_method(method: str) -> bool:
     return re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", method) is not None
 
 
+def _decode_ss_base64(value: str) -> str:
+    """Mirror Convert.FromBase64String + strict UTF-8 for SS share payloads."""
+    token = value.strip().replace("-", "+").replace("_", "/")
+    token += "=" * ((4 - len(token) % 4) % 4)
+    return base64.b64decode(token, validate=True).decode("utf-8")
+
+
+def _ss_invalid_reason(line: str) -> str:
+    """Return a safe diagnostic hint without echoing the credential-bearing URI."""
+    try:
+        rest = line.split("://", 1)[1].split("#", 1)[0]
+        if "@" in rest:
+            user_part = rest.split("@", 1)[0]
+            _decode_ss_base64(user_part)
+        else:
+            _decode_ss_base64(rest)
+    except UnicodeError:
+        return "Base64 payload contains invalid UTF-8"
+    except (ValueError, IndexError):
+        pass
+    return "malformed cipher token, credentials, endpoint, or port"
+
+
 def _ss_identity(line: str) -> tuple | None:
     """Parse both SIP002 and legacy base64 Shadowsocks links."""
     try:
@@ -214,19 +250,21 @@ def _ss_identity(line: str) -> tuple | None:
             user_part, host_part = rest.split("@", 1)
             host_port, _separator, query = host_part.partition("?")
             try:
-                decoded_credential = _decode_urlsafe_base64(user_part)
+                decoded_credential = _decode_ss_base64(user_part)
             except (ValueError, UnicodeError):
-                decoded_credential = unquote(user_part)
+                # SIP002 also permits cleartext method:password user-info.
+                # Only fall back when the complete Base64/UTF-8 decode failed,
+                # matching the collector's decoder rather than laxly discarding
+                # punctuation from a malformed Base64 credential.
+                decoded_credential = unquote(user_part) if ":" in user_part else ""
         else:
-            decoded = _decode_urlsafe_base64(rest)
+            decoded = _decode_ss_base64(rest)
             main, marker, query = decoded.partition("/?")
             if "@" not in main:
                 return None
             decoded_credential, host_port = main.split("@", 1)
             if not marker:
                 query = ""
-        if ":" not in decoded_credential:
-            decoded_credential = unquote(decoded_credential)
         if ":" not in decoded_credential:
             return None
         cipher, password = decoded_credential.split(":", 1)
@@ -244,8 +282,12 @@ def _ss_identity(line: str) -> tuple | None:
             host, separator, port_text = host_port.rpartition(":")
             if not separator or ":" in host:
                 return None
+        if not host or host == "0.0.0.0":
+            return None
         host = _normalize_identity_host(host)
         port = int(port_text)
+        if not 1 <= port <= 65535:
+            return None
         params = {key.lower(): value for key, value in parse_qsl(query, keep_blank_values=True)}
         sni = _normalize_identity_host(params.get("host", "")) if params.get("host") else ""
         return host, port, sni, credential, "", "", "", "", "", 0
@@ -324,18 +366,12 @@ def semantic_subscription_identity(line: str) -> tuple | None:
             port = parsed.port or defaults.get(scheme, 443)
 
         sni_value = params.get("sni", "").strip()
-        if scheme in {"mieru"}:
+        if scheme == "mieru":
             sni = ""
         elif scheme == "ss":
             sni = _normalize_identity_host(params.get("host", "")) if params.get("host") else ""
         else:
-            security = params.get("security", "").strip().lower()
-            protocol_uses_tls_security = scheme in {"vless", "vmess"}
-            implicit_tls = (
-                (protocol_uses_tls_security and security not in {"", "none", "false", "0"}) or
-                scheme in {"trojan", "hysteria", "hysteria2", "tuic", "juicity", "anytls", "naive"}
-            )
-            sni = _normalize_identity_host(sni_value) if sni_value else (host if implicit_tls else "")
+            sni = _effective_sni(scheme, host, params.get("security", ""), sni_value)
 
         credential = unquote(parsed.username or "")
         if parsed.password is not None:
@@ -512,7 +548,7 @@ def validate_lines(path: pathlib.Path) -> tuple[int, int]:
         if scheme in {"ss", "shadowsocks"} and _ss_identity(value) is None:
             raise ValidationError(
                 f"{path}: invalid Shadowsocks share link at line {line_number} "
-                "(malformed cipher token, credentials, endpoint, or port)"
+                f"({_ss_invalid_reason(value)})"
             )
 
     counts = Counter(lines)
@@ -928,6 +964,17 @@ def self_test() -> None:
     if semantic_subscription_identity(wg_uri_a) == semantic_subscription_identity(wg_uri_other_port):
         raise ValidationError("self-test incorrectly collapsed different WireGuard ports")
 
+    if _effective_sni("vless", "endpoint.example.net", "false", "") != "":
+        raise ValidationError("self-test invented implicit SNI for VLESS security=false")
+    if _effective_sni("vmess", "endpoint.example.net", "0", "") != "":
+        raise ValidationError("self-test invented implicit SNI for VMess security=0")
+    if _effective_sni("trojan", "endpoint.example.net", "", "") != "endpoint.example.net":
+        raise ValidationError("self-test omitted TLS-native implicit SNI")
+    if _effective_sni("vless", "endpoint.example.net", "none", "FRONT.example.net.") != "front.example.net":
+        raise ValidationError("self-test did not prioritize and normalize explicit SNI")
+    if _effective_sni("socks5", "endpoint.example.net", "", "") != "":
+        raise ValidationError("self-test invented SNI for a non-TLS protocol")
+
     vless_a = "vless://same-secret@same.example.net:443?security=tls&type=ws&sni=front.example.net&path=%2Fedge&fp=chrome&dns=1.1.1.1&mtu=1280&name=source-a"
     vless_b = "trojan://same-secret@same.example.net:443?sni=front.example.net&mtu=1420&name=source-b&dns=8.8.8.8"
     if semantic_subscription_identity(vless_a) != semantic_subscription_identity(vless_b):
@@ -964,6 +1011,53 @@ def self_test() -> None:
     ss_scheme_alias = ss_a.replace("ss://", "shadowsocks://", 1)
     if semantic_subscription_identity(ss_a) != semantic_subscription_identity(ss_scheme_alias):
         raise ValidationError("self-test failed to normalize the shadowsocks:// scheme alias")
+
+    ss_plaintext_userinfo = "ss://aes-128-gcm:cleartext-password@example.net:8388"
+    ss_plaintext_b64 = (
+        "ss://" + base64.b64encode(b"aes-128-gcm:cleartext-password").decode("ascii")
+        + "@example.net:8388"
+    )
+    if semantic_subscription_identity(ss_plaintext_userinfo) != semantic_subscription_identity(ss_plaintext_b64):
+        raise ValidationError("self-test failed to match the collector's cleartext SIP002 fallback")
+    urlsafe_credential = "aes-128-gcm:😈".encode("utf-8")
+    standard_ss_special = (
+        "ss://" + base64.b64encode(urlsafe_credential).decode("ascii")
+        + "@same.example.net:8388"
+    )
+    urlsafe_ss_special = (
+        "ss://" + base64.urlsafe_b64encode(urlsafe_credential).decode("ascii").rstrip("=")
+        + "@same.example.net:8388"
+    )
+    if "+" not in standard_ss_special or "=" in urlsafe_ss_special.split("@", 1)[0]:
+        raise ValidationError("self-test fixture does not contain URL-safe and unpadded Base64")
+    if semantic_subscription_identity(urlsafe_ss_special) != semantic_subscription_identity(standard_ss_special):
+        raise ValidationError("self-test failed to decode URL-safe unpadded SIP002 user-info")
+
+    invalid_ss_utf8_bytes = b"aes-128-gcm:secret\xff"
+    invalid_ss_utf8 = (
+        "ss://" + base64.b64encode(invalid_ss_utf8_bytes).decode("ascii")
+        + "@invalid-utf8.example.net:8388"
+    )
+    if _ss_identity(invalid_ss_utf8) is not None:
+        raise ValidationError("self-test accepted invalid UTF-8 in a SIP002 credential")
+    invalid_legacy_ss_payload = (
+        b"aes-128-gcm:secret@invalid-utf8.example.net:8388\xff"
+    )
+    invalid_legacy_ss = "ss://" + base64.b64encode(invalid_legacy_ss_payload).decode("ascii")
+    if _ss_identity(invalid_legacy_ss) is not None:
+        raise ValidationError("self-test accepted invalid UTF-8 in a legacy SS payload")
+    if _ss_identity("ss://aes-128-gcm:cleartext-password@example.net:70000") is not None:
+        raise ValidationError("self-test accepted an out-of-range SS endpoint port")
+    with tempfile.TemporaryDirectory() as ss_utf8_tmp:
+        ss_utf8_path = pathlib.Path(ss_utf8_tmp) / "invalid-ss-utf8.txt"
+        ss_utf8_path.write_text(invalid_ss_utf8 + "\n", encoding="utf-8")
+        try:
+            validate_lines(ss_utf8_path)
+        except ValidationError as exc:
+            if "invalid UTF-8" not in str(exc):
+                raise
+        else:
+            raise ValidationError("self-test failed to reject invalid UTF-8 in generated SS output")
 
     # A JSON document encoded as the SIP002 userinfo is not a cipher: older
     # code split it at JSON's first colon and mistook the resulting fragments for

@@ -912,17 +912,9 @@ namespace ProxyCollector.Collector
                 }
             }
 
-            bool protocolUsesTlsSecurity = protocol is "vless" or "vmess";
-            // Some sources explicitly serialize security=false (or 0) instead of
-            // omitting the field. Those values do not enable TLS and must not invent
-            // an implicit SNI equal to the endpoint host; the output validator uses
-            // the same effective-SNI rule. Keep explicit SNI authoritative below.
-            string security = (p.Security ?? "").Trim();
-            bool implicitTlsSni = (protocolUsesTlsSecurity && IsSecurityTlsEnabled(security)) ||
-                protocol is "trojan" or "hysteria" or "hysteria2" or "tuic" or "juicity" or "anytls" or "naive";
-            string sni = !string.IsNullOrWhiteSpace(p.Sni)
-                ? NormalizeIdentityHost(p.Sni)
-                : implicitTlsSni ? host : "";
+            // Use the same protocol-aware resolver as parsed-profile identity so the
+            // ranking fallback cannot disagree with the published-link compactor.
+            string sni = ResolveEffectiveSni(protocol, host, p.Security, p.Sni);
 
             string authenticationKey = ParsedProxy.BuildSelectionAuthenticationKey(
                 p.Proto, p.Credential, p.Pbk, p.PresharedKey, p.Sid, p.Flow,

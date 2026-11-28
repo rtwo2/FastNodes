@@ -217,7 +217,8 @@ namespace ProxyCollector.Collector
                 catch { return null; }
             }
 
-            if (baseLink.StartsWith("ss://", StringComparison.OrdinalIgnoreCase))
+            if (baseLink.StartsWith("ss://", StringComparison.OrdinalIgnoreCase) ||
+                baseLink.StartsWith("shadowsocks://", StringComparison.OrdinalIgnoreCase))
                 return ParseShadowsocksLink(baseLink);
 
             if (baseLink.StartsWith("ssr://", StringComparison.OrdinalIgnoreCase))
@@ -736,7 +737,9 @@ namespace ProxyCollector.Collector
         {
             try
             {
-                string rest = baseLink["ss://".Length..];
+                int schemeDelimiter = baseLink.IndexOf("://", StringComparison.Ordinal);
+                if (schemeDelimiter < 0) return null;
+                string rest = baseLink[(schemeDelimiter + 3)..];
                 int atIdx = rest.IndexOf('@');
 
                 if (atIdx > 0)

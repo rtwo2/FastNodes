@@ -62,6 +62,32 @@ internal static class Program
         Checks.Equal(1, CollectorType.SelectBestEndpointProfiles(new[] { dnsAliasA, dnsAliasB }).Count,
             "one advertised hostname cannot split into duplicate public profiles because DNS resolved to different IPs");
 
+        const string ssSameAuthA =
+            "ss://" + "YWVzLTEyOC1nY206cGFzc3dvcmQ=" + "@www.gptcloudai.com:8388?dns=1.1.1.1#first";
+        const string ssSameAuthB =
+            "ss://" + "YWVzLTEyOC1nY206cGFzc3dvcmQ=" + "@www.gptcloudai.com:8388?dns=8.8.8.8#second";
+        const string ssDifferentAuth =
+            "ss://" + "YWVzLTEyOC1nY206b3RoZXI=" + "@www.gptcloudai.com:8388#different-password";
+        var ssPublishedA = new ProxyCollector.Collector.FinalProxy
+        {
+            Link = ssSameAuthA, Proto = "ss", Host = "www.gptcloudai.com", Port = "8388",
+            Credential = "stale-cached-credential-a"
+        };
+        var ssPublishedB = new ProxyCollector.Collector.FinalProxy
+        {
+            Link = ssSameAuthB, Proto = "ss", Host = "www.gptcloudai.com", Port = "8388",
+            Credential = "stale-cached-credential-b"
+        };
+        var ssPublishedDifferentAuth = new ProxyCollector.Collector.FinalProxy
+        {
+            Link = ssDifferentAuth, Proto = "ss", Host = "www.gptcloudai.com", Port = "8388",
+            Credential = "stale-cached-credential-a"
+        };
+        var ssPublishedCatalogue = CollectorType.SelectBestEndpointProfiles(
+            new[] { ssPublishedA, ssPublishedB, ssPublishedDifferentAuth });
+        Checks.Equal(2, ssPublishedCatalogue.Count,
+            "compact output identity is reparsed from the published SS URI, collapsing query/remark variants while preserving a different password");
+
         var staleEndpointMetadataA = new ProxyCollector.Collector.FinalProxy
         {
             Link = "ss://YWVzLTEyOC1nY206cHc=@www.gptcloudai.com:8388",

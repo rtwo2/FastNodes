@@ -497,9 +497,10 @@ def semantic_subscription_identity(line: str) -> tuple | None:
     if scheme == "wireguard":
         return wireguard_uri_identity(value)
     if scheme == "vmess" and "@" not in value.split("://", 1)[1].split("#", 1)[0]:
-        identity = _vmess_json_identity(value)
-        if identity is not None:
-            return identity
+        # Opaque Base64 JSON is not a URI authority. If strict VMess parsing
+        # fails, return None instead of letting the encoded token fall through
+        # to urlsplit() and be misread as a hostname.
+        return _vmess_json_identity(value)
     if scheme == "ss":
         return _ss_identity(value)
     if scheme == "ssr":

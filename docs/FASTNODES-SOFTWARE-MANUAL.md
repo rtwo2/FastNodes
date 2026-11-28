@@ -5,9 +5,9 @@
 
 **A complete guide to the collector, verification pipeline, subscriptions, ranking, and maintenance**
 
-Edition 1.1 · 29 November 2026  
-Implementation baseline: current main HEAD · review started from `b986e9b36baf8613436a407f8ceb969c62302227`  
-Collector source version: v6.23 · Cloudflare Worker source: v3.4
+Edition 1.2 · 29 November 2026  
+Implementation baseline: `4d1704e5a074bd5c7f4e44b535bb0c38a70fbb6c`  
+Collector source version: v6.24 · Cloudflare Worker source: v3.4
 
 [Repository](https://github.com/rtwo2/FastNodes) · [Subscriptions](https://github.com/rtwo2/FastNodes/tree/outputs/sub) · [Collection Actions](https://github.com/rtwo2/FastNodes/actions/workflows/collect.yml)
 
@@ -16,7 +16,7 @@ Collector source version: v6.23 · Cloudflare Worker source: v3.4
 ---
 
 > **Document status**  
-> This manual describes the implementation on the current main line; the review for this edition began from the base commit above and includes the changes described in this PR. It is intended to be the single, detailed operational and technical guide for the repository. The README remains the quick-start page; this manual is the deeper reference. When code or workflow behavior changes, update the corresponding section here in the same pull request.
+> This manual describes the proposed implementation in the canonical-host+port deduplication change, based on the main commit above. It is the detailed technical and operations reference; the README remains the quick-start page. The README remains the quick-start page; this manual is the deeper reference. When code or workflow behavior changes, update the corresponding section here in the same pull request.
 
 ## Document control
 
@@ -25,10 +25,10 @@ Collector source version: v6.23 · Cloudflare Worker source: v3.4
 | Project | FastNodes |
 | Repository | rtwo2/FastNodes |
 | Document | Software & Operations Manual |
-| Edition | 1.1 |
+| Edition | 1.2 |
 | Published format | Markdown source |
 | Last reviewed against source | 29 November 2026 |
-| Main baseline | Current main HEAD (review started from `b986e9b36baf8613436a407f8ceb969c62302227`) |
+| Main baseline | `4d1704e5a074bd5c7f4e44b535bb0c38a70fbb6c` |
 | Runtime | .NET 10 |
 | Primary automation | GitHub Actions |
 | Generated-data branch | outputs |
@@ -71,7 +71,7 @@ FastNodes is an automated public proxy-configuration aggregator. It collects con
 The project is designed around four principles:
 
 1. **Coverage:** gather useful configurations from many independent public sources and supported formats.
-2. **Identity correctness:** do not confuse two different connection profiles just because they share an IP address or domain; do not publish multiple cosmetic or transport representations of the same authenticated endpoint.
+2. **Simple endpoint identity:** publish one profile for each canonical advertised host/IP + port, keeping the first valid occurrence in the configured workflow source-list order.
 3. **Evidence honesty:** distinguish a complete proxy round-trip from a TCP connection, TLS handshake, source reputation, or historical presence.
 4. **Safe publication:** validate generated files and run final safety checks before replacing the public output snapshot.
 
@@ -229,7 +229,7 @@ https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/
 |---|---|
 | top.txt | Global ranked shortlist, with evidence lanes, IPv6 reservation, and diversity caps |
 | top_ipv6.txt | Independently ranked shortlist drawn from the IPv6-capable candidate pool |
-| everything.txt | Broad filtered catalogue, one selected representative per public endpoint identity |
+| everything.txt | Broad filtered catalogue, one first-source-priority representative per canonical host+port |
 | stable.txt | Selected representatives present in at least three consecutive collection runs |
 | curated.txt | Profiles marked by the configured source-tested signal, or profiles that are both stable and TLS-verified |
 | verified.txt | Current-run full Xray proxy round-trip successes only |
@@ -238,7 +238,7 @@ https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/
 
 ### Important distinctions
 
-**everything.txt is not an all-input dump.** It contains parsed, filtered, identity-selected profiles. Invalid, unsafe, unsupported, or collapsed representations do not appear as separate published nodes.
+**everything.txt is not an all-input dump.** It contains parsed and filtered profiles, keeping only the first valid workflow-source occurrence for each canonical host+port. Invalid, unsafe, unsupported, or repeated host+port entries do not appear as separate published nodes.
 
 **verified.txt is current-run only.** An old success is never copied into this file merely because it worked in a previous run.
 
@@ -339,12 +339,12 @@ At a high level, a full run follows this sequence:
 2. **Prepare the runtime.** Set up .NET 10 and install the pinned Xray binary used by the verification stages.
 3. **Run regression checks.** Execute output-validator self-tests, parser/IP-family regression tests, and network/Xray integration tests.
 4. **Fetch sources.** Retrieve configured source feeds concurrently, retry transient failures, expand supported nested providers, and spool extracted lines to disk.
-5. **Parse and deduplicate.** Convert input records into structured proxy profiles, reject invalid/placeholder entries, and aggregate source contribution.
+5. **Parse and deduplicate.** Convert input records into structured proxy profiles, reject invalid/placeholder entries, then keep the first valid canonical host+port occurrence in workflow source-list order.
 6. **Apply DNS and endpoint safety rules.** Check DNS resolver health, remove confirmed-dead names, reject detected Cloudflare/WARP and non-public destinations, and filter unsafe resolved addresses.
-7. **Resolve location and aliases.** Obtain address-family and GeoIP data, merge safe host/IP aliases, and preserve source metadata.
+7. **Resolve location.** Obtain address-family and GeoIP data for filtering and classification. DNS results do not merge hostnames with IP literals or otherwise change the dedup key.
 8. **Run active connectivity stages.** Apply TCP refusal checks, TLS handshakes, Xray full round-trip probes, and optional Cloudflare edge probes.
 9. **Update history.** Maintain presence and verification streaks in state/history.json.
-10. **Generate outputs.** Select one best representative per public connection identity, rank feeds, write categories and diagnostics, and stage the output directory.
+10. **Generate outputs.** Keep the source-priority winner for each canonical host+port, rank the unique endpoints, write categories and diagnostics, and stage the output directory.
 11. **Validate the snapshot.** Run collection-health checks, structural subscription validation, and the final Cloudflare/WARP audit.
 12. **Publish.** Only after the preceding gates succeed, replace the outputs branch snapshot using force-with-lease.
 
@@ -414,9 +414,9 @@ The per-source provider and line limits prevent a single large source from expan
 
 ## 6.5 Source order and attribution
 
-Extracted lines are replayed in the source-list order and in their original order within each source. This makes first-contributor attribution and source-health accounting deterministic.
+Extracted lines are replayed in the exact source-list order and in their original order within each source. This is the deduplication priority: after syntax and safety checks, the first valid candidate for a canonical host+port is the one retained.
 
-A duplicate from another source can increase the distinct-source consensus count and can upgrade the source-tested flag. Multiple files from the same upstream repository are treated as one source-diversity group for corroboration; ten files from one repository should not count as ten independent operators.
+A later duplicate may increase the selected node's distinct-source corroboration count, but it never replaces the selected link or transfers source-tested or verification evidence. Multiple files from the same upstream repository are treated as one source-diversity group for corroboration; ten files from one repository should not count as ten independent operators.
 
 ## 6.6 Reading source-health results
 
@@ -493,107 +493,51 @@ A profile that requires an optional proxy dialer is skipped rather than silently
 
 # 8. Parsing, normalization, and endpoint identity
 
-Deduplication is deliberately not a single "same IP means same node" rule. FastNodes uses different identity levels for raw parsed variants, DNS alias handling, and the compact public catalogue.
+FastNodes uses one deduplication key throughout parsing, history, output generation, and independent validation:
 
-## 8.1 Three identity layers
+**canonical advertised host/IP + port**
 
-### Layer A — parser/profile identity
+No other field participates in identity. Protocol name, transport, path, SNI, TLS settings, credentials, passwords, UUIDs, REALITY values, WireGuard keys, plugin options, display remarks, source, and verification score cannot split one endpoint+port into multiple published nodes.
 
-The parser's exact profile identity retains protocol-specific connection settings. It distinguishes materially different credentials and settings while allowing only fields that are known to be case-insensitive to normalize.
+## 8.1 Canonical host and port
 
-This identity is used during initial parsing, source aggregation, and history tracking. It prevents the collector from prematurely discarding profiles that may prove to be the best working representative later.
+- DNS hostnames are normalized to lowercase IDNA ASCII and have a trailing dot removed.
+- IP literals are normalized to their canonical address representation. IPv4-mapped IPv6 literals normalize to the corresponding IPv4 address.
+- A hostname and an IP literal remain different keys even when DNS currently resolves the hostname to that IP. DNS is not used to merge identities.
+- Numeric ports are normalized and must be in the range 1–65535.
+- Mieru's advertised port binding is retained as the port component. Ranges such as 7000-7010 and 7000-7020 are different port bindings.
+- Protocol-specific decoders extract host and port from opaque formats such as VMess JSON, SSR, legacy Shadowsocks, and WireGuard. The encoded Base64 token itself is never treated as the hostname.
 
-### Layer B — DNS alias identity
+## 8.2 First source wins
 
-During endpoint processing, hostnames and IP literals can be compared using their resolved A/AAAA address sets.
+The configured Sources list in the collection workflow defines priority. Fetching is concurrent for performance, but the collector replays results in the exact source-list order and preserves line order within each source.
 
-- An IP literal is normalized to its canonical address representation.
-- A hostname with one unambiguous resolved address can be associated with that address.
-- Multi-address hostnames are represented by their complete normalized address set; partial overlap alone is not sufficient.
-- Unresolved names remain distinct unresolved identities.
-- Different ports, credentials, or effective SNI values remain different connection variants.
+For each candidate, syntax and safety checks run first. The first valid parsed candidate for a canonical host+port pair is retained. Every later candidate with that same pair is discarded, even when it has a different protocol, credential, password, SNI, transport, path, WireGuard key, or stronger test result.
 
-When aliases collapse, source-count and source-tested metadata are merged. The hostname representation is preferred over a bare IP literal when the collector has both, because a hostname can survive an IP rotation.
+Later duplicates may increase the selected node's distinct-source corroboration count for reporting. They do not replace its link, configuration, source attribution, source-tested flag, or verification evidence. A failed or untested first winner is not replaced by a lower-priority duplicate. This deliberately favors deterministic source-list priority over trying every variant of one endpoint.
 
-### Layer C — public endpoint identity
+Different ports remain separate entries. Different hostname spellings remain separate unless their normalized text is the same; DNS resolution does not collapse hostname/IP aliases.
 
-Compact public feeds select one representative per:
+## 8.3 Where the rule is enforced
 
-**advertised endpoint host + port + effective SNI + authentication identity**
+The same host+port key is used by:
 
-The public-output selector reads endpoint authority from ordinary URI formats. For opaque Base64 formats, such as VMess JSON, SSR, and legacy SS/WireGuard share payloads, it uses the host and port decoded by the protocol parser. It must not mistake the encoded payload itself for a hostname.
+- Initial source parsing and the TCP-refusal filter.
+- Presence history and the node identifier used by ranking calibration.
+- The master catalogue, verified/stable/curated feeds, top and top-IPv6 selectors, and last-good fallback.
+- The Cloudflare edge candidate pool.
+- WireGuard .conf and Clash/Mihomo YAML exports.
+- The independent Python output validator, including opaque URI formats and WireGuard YAML/.conf files.
 
-Mieru's full port binding is preserved in the identity. A range such as 7000–7010 is not equivalent to 7000–7020.
+DNS remains active for address safety, GeoIP, and IPv4/IPv6 feed classification. It is not a deduplication mechanism.
 
-## 8.2 The practical deduplication rules
+## 8.4 History behavior when this rule is introduced
 
-| Difference between two profiles | Public-catalogue behavior |
-|---|---|
-| Same endpoint, same port, same effective SNI, same authentication | Keep one best representative |
-| Different port | Keep both |
-| Different explicit or effective SNI | Keep both |
-| Different password or credential | Keep both |
-| Different UUID/custom ID | Keep both |
-| Different Shadowsocks/SSR cipher-password identity | Keep both |
-| Different WireGuard peer authentication keys or preshared key | Keep both |
-| Different REALITY public key or short ID | Keep both |
-| Only protocol spelling differs, while all public identity dimensions match | One representative |
-| Only transport/path or display metadata differs, while all public identity dimensions match | One representative |
-| Different source URL but same upstream repository | Do not count as independent repository corroboration |
+Older history and ranking baselines used profile-specific hashes, so they cannot be safely mapped to a single host+port hash without guessing which old entry should inherit the new history. The collector does not migrate those ambiguous IDs. New host+port history starts at its first observed run; old profile-specific records age out through the existing missed-run grace period. Stability and verification streaks rebuild under the new key.
 
-This is why two entries with the same IP address are not automatically duplicates. Port, SNI, and authentication credentials are real parts of the connection identity.
+## 8.5 Why a dedup bug can fail validation
 
-## 8.3 Authentication identity
-
-The authentication identity is protocol-aware. Depending on the protocol, it can include:
-
-- A UUID or custom user ID.
-- Username/password or password.
-- Shadowsocks/SSR cipher and password.
-- WireGuard private key, peer public key, and optional preshared key.
-- REALITY public key and short ID.
-- VLESS flow.
-- VMess alterId.
-- Protocol-specific obfuscation password or secret.
-
-UUID-form identifiers are normalized case-insensitively. Ordinary passwords and Base64 key material remain case-sensitive. REALITY and WireGuard key encodings are normalized only where the parser can prove equivalent key bytes.
-
-For WireGuard exports, endpoint + port + private key + peer public key + optional preshared key define the public peer identity. Local interface address, AllowedIPs, DNS, MTU, keepalive, and other local preferences do not create another authenticated peer.
-
-## 8.4 Effective SNI rules
-
-SNI is the TLS server name configured for the handshake. “Effective SNI” means the value after applying the protocol's explicit setting and documented fallback rules; it is not a synonym for the endpoint address or the HTTP Host header.
-
-- An explicit SNI value is authoritative and is normalized for identity (case-insensitive DNS name, IDNA ASCII form, and no trailing dot).
-- For VLESS/VMess, the endpoint hostname is the implicit SNI only when the parsed security setting actually enables TLS. Empty, `none`, `false`, and `0` do not enable TLS and produce no implicit SNI.
-- Trojan, Hysteria, Hysteria2, TUIC, Juicity, AnyTLS, and Naive use the endpoint hostname as implicit SNI because TLS is intrinsic to those protocols.
-- Other protocols do not acquire an implicit SNI merely because an endpoint hostname or transport Host header exists. Protocol-specific explicit TLS names (for example SSR TLS obfuscation) are supplied by their parser.
-- The endpoint host and effective SNI are separate identity dimensions. If a hostname resolves to an IP, its implicit SNI remains the original hostname; a different explicit SNI remains a different public profile.
-- This is an identity rule, not a claim that every TLS library sends an SNI extension for IP literals.
-- VMess WebSocket Host and TLS SNI are separate settings.
-
-## 8.5 Which candidate wins when identities match?
-
-The public representative selector uses deterministic evidence ordering. In broad terms:
-
-1. Current full Xray round-trip success.
-2. Current TLS or edge connectivity success.
-3. Recognized source-tested signal.
-4. Stability across runs.
-5. Verification streaks.
-6. Top-selection score.
-7. Distinct-source corroboration.
-8. Deterministic link ordering as the final tie-breaker.
-
-The selection is not "first URL wins." Source order is used for reproducible attribution during the parse stage, but the compact public catalogue is chosen after available evidence has been gathered.
-
-The winning link keeps its own test evidence. A success from a different password or credential is never transferred to the winner.
-
-## 8.6 Why a dedup bug can fail validation
-
-The Python output validator independently reconstructs public endpoint identity from the generated links. It can detect duplicates even if collector-side metadata disagrees with the link.
-
-This is intentional. The validator should remain strict. When a duplicate is found, the correct fix is to align the parser/output identity with the actual advertised link format, not weaken the validator or delete the offending line after generation.
+The Python output validator independently reconstructs the same canonical host+port key from each generated link. It rejects duplicate pairs even when their protocols, SNI, credentials, or other settings differ. For opaque Base64 formats it decodes the real endpoint first. Keep the validator strict and add a regression fixture for any format that fails to expose its endpoint correctly.
 
 ---
 
@@ -701,7 +645,7 @@ A negative result from a remote runner is often inconclusive for the subscriber.
 
 The TLS stage selects TCP/TLS-capable candidates and attempts a handshake using the effective SNI. UDP/QUIC profiles are not eligible for this stage.
 
-The current implementation uses a bounded stage budget and per-probe timeout. Repeated endpoint/SNI combinations are deduplicated so that the same handshake is not needlessly repeated for every credential variant.
+The current implementation uses a bounded stage budget and per-probe timeout. Repeated canonical endpoint+port combinations are deduplicated so that the same handshake is not needlessly repeated for every credential variant.
 
 The dedicated partial TLS probe intentionally does not validate certificate identity. A successful handshake is useful connectivity evidence, but it is not the same as a fully authenticated TLS connection or a working proxy.
 
@@ -725,7 +669,7 @@ Only a successful current-run Xray round-trip qualifies for verified.txt.
 
 ## 10.4 Cloudflare edge verification
 
-The optional edge stage uses a separately deployed Cloudflare Worker as a second network vantage.
+The optional edge stage uses a separately deployed Cloudflare Worker as a second network vantage. Its candidate pool uses the same canonical host+port key; only the first source-priority profile is probed, and that profile's SNI is used for the TLS request.
 
 - It is skipped when WORKER_URL or WORKER_AUTH is not configured.
 - The collector samples at most 750 endpoints per run, split evenly between previously TLS-verified candidates and candidates Azure did not TLS-verify. This is a promotion-only sample, not a claim that every TLS candidate was checked.
@@ -845,7 +789,7 @@ Persistent state is restored from the outputs branch and written under state/.
 
 ## 12.1 Presence history
 
-The collector tracks exact profile history in state/history.json.
+The collector tracks canonical host+port presence history in state/history.json.
 
 - A profile becomes stable after at least three consecutive collection runs.
 - A missing run resets its presence streak.
@@ -868,11 +812,9 @@ A stable profile is not necessarily reachable now. Stability means repeated pres
 
 ## 12.3 History migration and identity changes
 
-History keys are hashes of the profile identity rather than raw credentials/configuration text.
+History keys are hashes of the canonical host+port pair, not of protocol or credentials.
 
-When identity rules change between releases, the collector can migrate selected prior identity formats. It does so only when a previous-to-current mapping is one-to-one. Ambiguous history is not copied onto multiple new profiles.
-
-This protects distinct credentials from inheriting each other's stability or verification streaks.
+The previous release used profile-specific hashes. There is no safe one-to-one mapping from every old credential/protocol profile to the new shared host+port key, so the collector deliberately does not guess. New endpoint histories start from the first run after this change; older profile-specific records age out through the existing missed-run grace period. Stability and verification streaks rebuild under the new key.
 
 ## 12.4 Verified snapshot rotation
 
@@ -904,19 +846,11 @@ The collector generates:
 
 The .conf files are suitable for compatible WireGuard applications. The YAML output is intended for compatible Clash/Mihomo-style clients.
 
-## 13.2 WireGuard identity
+## 13.2 WireGuard deduplication and validation
 
-The export identity is endpoint + port + peer authentication:
+WireGuard uses the same canonical host+port key as every other protocol. Only the first valid source-priority candidate for an endpoint+port produces a .conf file and a Clash/Mihomo YAML entry. A different private key, peer public key, preshared key, interface address, AllowedIPs, DNS, MTU, keepalive, or reserved field does not create another published entry for that endpoint+port.
 
-- Interface private key.
-- Peer public key.
-- Optional preshared key.
-
-Different peer keys remain separate even when endpoint and port match.
-
-Local interface address, AllowedIPs, DNS, MTU, persistent keepalive, and other local interface preferences are not additional authenticated-peer identities. Where supported and supplied by the source, these settings are preserved in generated exports.
-
-The exporter validates IP lists, DNS values, endpoint syntax, MTU range, keys, and the expected Interface/Peer structure. A multi-peer profile is not silently truncated into a different one-peer configuration.
+The export retains the settings from the selected first profile. The exporter still validates IP lists, DNS values, endpoint syntax, MTU range, keys, and the expected Interface/Peer structure. Deduplication does not relax structural or key validation.
 
 ## 13.3 AmneziaWG reserved bytes
 
@@ -924,7 +858,7 @@ The Clash-compatible YAML export preserves the supported AmneziaWG reserved byte
 
 ## 13.4 File naming
 
-Individual .conf files receive a stable numbered prefix and a sanitized remark. Unsafe filename characters are removed, and the endpoint delimiter is made readable. The filename is descriptive metadata; it is not part of the node's authentication identity.
+Individual .conf files receive a stable numbered prefix and a sanitized remark. Unsafe filename characters are removed, and the endpoint delimiter is made readable. The filename is descriptive metadata; it is not part of the host+port key.
 
 ---
 
@@ -1276,18 +1210,11 @@ Check:
 
 If a target fails TCP before TLS, it is not tested by the TLS portion. If SNI confirmation is missing or mismatched for a custom-SNI target, it remains not tested. Do not weaken the SNI acceptance rule to inflate verification counts.
 
-## 18.9 A duplicate-identity validator failure appears
+## 18.9 A duplicate host+port validator failure appears
 
-Use the reported links to compare:
+Compare the canonical advertised host and port extracted from each link. For opaque Base64 formats, inspect the decoded endpoint fields rather than treating the encoded payload as a hostname. Differences in protocol, transport, SNI, password, UUID, WireGuard keys, or other settings do not make a second host+port entry valid.
 
-- advertised host and port;
-- decoded host and port for opaque Base64 formats;
-- effective SNI;
-- protocol-specific authentication identity.
-
-The validator and collector must agree on the endpoint embedded in the actual link. In particular, do not treat an SSR, VMess JSON, or legacy Base64 payload as if its entire encoded string were the hostname.
-
-Add a regression test for the exact link format and for nearby cases such as URI-authority forms with stale parser metadata. Keep validation strict. Shadowsocks, SSR, and opaque VMess failures now include a sanitized field-level hint; the diagnostic intentionally does not print the credential-bearing link.
+Check that the earliest valid occurrence in the workflow source list is the one retained. Add a shared parser/validator fixture for any URI spelling or opaque format that extracts the host or port incorrectly. Keep validation strict; diagnostics must never print credential-bearing links.
 
 ## 18.10 Output branch publication fails with a lease error
 
@@ -1350,12 +1277,12 @@ The manual is part of the repository documentation and should evolve with the im
 
 ## 21.1 Before changing deduplication
 
-- Confirm the exact parser/profile identity.
-- Confirm public endpoint identity still includes endpoint, port, effective SNI, and authentication.
-- Check URI-authority and opaque Base64 endpoint extraction.
-- Check WireGuard PSK identity.
-- Check UUID normalization versus case-sensitive passwords and keys.
-- Add a regression test for the specific format and cross-format duplicates.
+- Confirm every parser exposes the same canonical advertised host/IP and port.
+- Confirm the exact workflow source-list order and original line order determine the first valid winner.
+- Confirm protocol, credentials, SNI, transport, path, keys, and metadata do not split the host+port key.
+- Confirm different ports remain distinct and DNS answers do not merge hostnames with IP literals.
+- Check URI-authority and opaque Base64 endpoint extraction, including WireGuard YAML and .conf exports.
+- Add shared C#/Python regression fixtures for the affected format and cross-protocol duplicates.
 - Keep the independent output validator aligned and strict.
 
 ## 21.2 Before changing ranking
@@ -1413,7 +1340,7 @@ The values below reflect the baseline revision documented on the cover. They are
 
 | Setting | Value / behavior |
 |---|---|
-| Collector source version | v6.23 |
+| Collector source version | v6.24 |
 | Worker source version | v3.4 |
 | Runtime target | .NET 10 |
 | Production runner | Ubuntu 24.04 |

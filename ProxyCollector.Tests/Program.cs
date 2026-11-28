@@ -78,6 +78,24 @@ internal static class Program
                 new[] { staleEndpointMetadataA, staleEndpointMetadataB }).Count,
             "published URI host, not stale DNS-enriched FinalProxy.Host, defines public endpoint identity");
 
+        const string wireguardAuthorityLink =
+            "wireguard://published-wg.example.net:51820?privatekey=private-key-material";
+        var wireguardAuthorityStaleMetadata = new ProxyCollector.Collector.FinalProxy
+        {
+            Link = wireguardAuthorityLink, Proto = "wireguard",
+            Host = "stale-wg-metadata.example.org", Port = "51820",
+            Credential = "private-key-material"
+        };
+        var wireguardAuthorityPublishedMetadata = new ProxyCollector.Collector.FinalProxy
+        {
+            Link = wireguardAuthorityLink, Proto = "wireguard",
+            Host = "published-wg.example.net", Port = "51820",
+            Credential = "private-key-material"
+        };
+        Checks.Equal(CollectorType.GetTopEndpointProfileKey(wireguardAuthorityPublishedMetadata),
+            CollectorType.GetTopEndpointProfileKey(wireguardAuthorityStaleMetadata),
+            "WireGuard authority URIs with query auth still use the published URI endpoint");
+
         const string falseSecurityUuid = "fb1ded22-6a97-43c5-a1af-c748b434a104";
         var falseSecurityMinimal = new ProxyCollector.Collector.FinalProxy
         {

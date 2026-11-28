@@ -16,7 +16,7 @@
 
 **Pick a feed&nbsp; → &nbsp;Copy its URL&nbsp; → &nbsp;Import&nbsp; → &nbsp;Enjoy**
 
-[Get started](#-get-started) · [Featured feeds](#-the-good-stuff) · [Verification](#-what-does-verified-mean) · [All subscriptions](#-the-full-collection) · [How it works](#-under-the-hood)
+[Get started](#-get-started) · [Featured feeds](#-the-good-stuff) · [Verification](#-what-does-verified-mean) · [All subscriptions](#-the-full-collection) · [How it works](#-under-the-hood) · [Full software manual](https://github.com/rtwo2/FastNodes/blob/main/docs/FASTNODES-SOFTWARE-MANUAL.md)
 
 </div>
 

@@ -1632,6 +1632,25 @@ internal static class Program
         var legacyEmptySs = Convert.ToBase64String(Encoding.UTF8.GetBytes("aes-128-gcm:@example.net:8388"));
         Checks.That(CollectorType.ParseProxyLine($"ss://{legacyEmptySs}") is null,
             "legacy encoded Shadowsocks links with an empty password are rejected");
+
+        Checks.That(CollectorType.IsValidShadowsocksMethod("aes-256-cfb") &&
+                    CollectorType.IsValidShadowsocksMethod("2022-blake3-aes-256-gcm"),
+            "Shadowsocks cipher-token validation preserves legacy and modern method names independently of Xray probe support");
+        Checks.That(!CollectorType.IsValidShadowsocksMethod("{\"add\"") &&
+                    !CollectorType.IsValidShadowsocksMethod("aes-128-gcm:extra"),
+            "Shadowsocks cipher-token validation rejects JSON fragments and embedded separators");
+
+        const string jsonMasqueradingAsSsCredential =
+            "{\"add\":\"www.gptcloudai.com\",\"aid\":\"0\",\"alpn\":\"\",\"fp\":\"\",\"host\":\"\",\"id\":\"e70a5b70-f63c-4450-af8b-94990\"}";
+        string jsonCredentialBase64 = Convert.ToBase64String(
+            Encoding.UTF8.GetBytes(jsonMasqueradingAsSsCredential));
+        Checks.That(CollectorType.ParseProxyLine(
+                $"ss://{jsonCredentialBase64}@www.gptcloudai.com:8388") is null,
+            "Base64 VMess/JSON payloads cannot masquerade as Shadowsocks SIP002 cipher/password credentials");
+        string legacyJsonMasqueradingSs = Convert.ToBase64String(Encoding.UTF8.GetBytes(
+            jsonMasqueradingAsSsCredential + "@www.gptcloudai.com:8388"));
+        Checks.That(CollectorType.ParseProxyLine($"ss://{legacyJsonMasqueradingSs}") is null,
+            "Base64 JSON payloads cannot masquerade as legacy fully encoded Shadowsocks profiles");
         Checks.That(ss is not null, "Shadowsocks SIP002 IPv6 link parses");
         Checks.Equal("2001:4860:4860::8888", ss!.Host, "Shadowsocks IPv6 host");
         Checks.Equal("8388", ss.Port, "Shadowsocks port");

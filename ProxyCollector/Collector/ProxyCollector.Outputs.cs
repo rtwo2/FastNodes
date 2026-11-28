@@ -870,7 +870,9 @@ namespace ProxyCollector.Collector
             if (schemeDelimiter >= 0) payload = payload[(schemeDelimiter + 3)..];
             int fragmentDelimiter = payload.IndexOf('#');
             if (fragmentDelimiter >= 0) payload = payload[..fragmentDelimiter];
-            bool endpointIsEncoded = protocol is "vmess" or "ssr" ||
+            bool endpointIsEncoded =
+                (protocol == "vmess" && !payload.Contains('@')) ||
+                protocol == "ssr" ||
                 ((protocol is "ss" or "wireguard") && !payload.Contains('@'));
 
             if (!endpointIsEncoded &&

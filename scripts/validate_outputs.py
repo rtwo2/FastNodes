@@ -982,7 +982,7 @@ def self_test() -> None:
         raise ValidationError("self-test rejected a valid legacy Shadowsocks cipher token")
     with tempfile.TemporaryDirectory() as ss_tmp:
         ss_path = pathlib.Path(ss_tmp) / "malformed-ss.txt"
-        ss_path.write_text(json_as_ss + "\\n", encoding="utf-8")
+        ss_path.write_text(json_as_ss + "\n", encoding="utf-8")
         try:
             validate_lines(ss_path)
         except ValidationError as exc:

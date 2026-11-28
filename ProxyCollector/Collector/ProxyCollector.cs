@@ -4553,12 +4553,8 @@ namespace ProxyCollector.Collector
                 }
             }
 
-            bool protocolUsesTlsSecurity = protocol is "vless" or "vmess";
-            bool implicitTlsSni = (protocolUsesTlsSecurity && ProxyCollector.IsSecurityTlsEnabled(Security)) ||
-                protocol is "trojan" or "hysteria" or "hysteria2" or "tuic" or "juicity" or "anytls" or "naive";
-            string sniKey = !string.IsNullOrWhiteSpace(Sni)
-                ? ProxyCollector.NormalizeIdentityHost(Sni)
-                : implicitTlsSni ? originalHostKey : "";
+            string sniKey = ProxyCollector.ResolveEffectiveSni(
+                protocol, originalHostKey, Security, Sni);
 
             string authenticationKey = BuildSelectionAuthenticationKey(
                 Protocol, Credential, Pbk, PresharedKey, Sid, Flow, ObfsPassword, Aid);

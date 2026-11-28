@@ -1323,29 +1323,6 @@ jobs:
             --output sub/diagnostics/ranking-calibration-notes.md \
             --min-sample 50
 
-      - name: Drop malformed VLESS lines before validating outputs
-        if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-
-          # Reject the malformed authority shape "vless://user @host:port".
-          # Keep this narrowly scoped: valid links and YAML/config entries are untouched.
-          bad = re.compile(r"^vless://\S+\s+@", re.IGNORECASE)
-          removed = 0
-          for path in Path("sub").rglob("*.txt"):
-              original = path.read_text(encoding="utf-8-sig")
-              lines = original.splitlines(keepends=True)
-              kept = [line for line in lines if not bad.match(line.rstrip("\r\n"))]
-              removed += len(lines) - len(kept)
-              if len(lines) != len(kept):
-                  path.write_text("".join(kept), encoding="utf-8")
-          print(f"Removed {removed} malformed VLESS line(s) before output validation.")
-          PY
-
       - name: Check collection regression and output-size ceilings
         if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}
         run: python3 scripts/check_collection_health.py check --root sub --baseline /tmp/fastnodes-output-baseline.json --report /tmp/fastnodes-output-health.json

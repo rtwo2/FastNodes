@@ -2173,6 +2173,31 @@ internal static class Program
         Checks.That(aliasMetadataKept.IranTested,
             "alias collapse preserves source-tested evidence from either spelling");
 
+        Checks.Equal("front.example.net",
+            CollectorType.ResolveEffectiveSni("vless", "endpoint.example.net", "none", "FRONT.example.net."),
+            "an explicit SNI is authoritative and normalized even when implicit TLS is disabled");
+        Checks.Equal("endpoint.example.net",
+            CollectorType.ResolveEffectiveSni("vless", "ENDPOINT.example.net", "tls", ""),
+            "VLESS with TLS enabled falls back to its endpoint hostname");
+        Checks.Equal("",
+            CollectorType.ResolveEffectiveSni("vless", "endpoint.example.net", "false", ""),
+            "VLESS security=false does not invent an implicit SNI");
+        Checks.Equal("",
+            CollectorType.ResolveEffectiveSni("vmess", "endpoint.example.net", "0", ""),
+            "VMess security=0 does not invent an implicit SNI");
+        foreach (string tlsNativeProtocol in new[]
+                 { "trojan", "hysteria", "hysteria2", "tuic", "juicity", "anytls", "naive" })
+            Checks.Equal("endpoint.example.net",
+                CollectorType.ResolveEffectiveSni(tlsNativeProtocol, "endpoint.example.net", "", ""),
+                $"{tlsNativeProtocol} uses its endpoint hostname as implicit TLS SNI");
+        foreach (string nonTlsProtocol in new[] { "socks5", "wireguard", "mieru", "brook", "snell" })
+            Checks.Equal("",
+                CollectorType.ResolveEffectiveSni(nonTlsProtocol, "endpoint.example.net", "", ""),
+                $"{nonTlsProtocol} does not gain an implicit TLS SNI from its endpoint");
+        Checks.Equal("",
+            CollectorType.ResolveEffectiveSni("vless", "endpoint.example.net", "none", ""),
+            "a transport Host header or endpoint hostname alone is not SNI when TLS is disabled");
+
         var implicitSniA = CollectorType.ParseProxyLine(
             "vless://123e4567-e89b-12d3-a456-426614174000@one.example.net:443?security=tls")!;
         var implicitSniB = CollectorType.ParseProxyLine(

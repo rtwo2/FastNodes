@@ -5,9 +5,9 @@
 
 **A complete guide to the collector, verification pipeline, subscriptions, ranking, and maintenance**
 
-Edition 1.0 · 28 November 2026  
-Implementation baseline: main · commit 406042a155295d9f6420271d41d9186762f0189b  
-Collector source version: v6.22 · Cloudflare Worker source: v3.4
+Edition 1.1 · 29 November 2026  
+Implementation baseline: current main HEAD · review started from `b986e9b36baf8613436a407f8ceb969c62302227`  
+Collector source version: v6.23 · Cloudflare Worker source: v3.4
 
 [Repository](https://github.com/rtwo2/FastNodes) · [Subscriptions](https://github.com/rtwo2/FastNodes/tree/outputs/sub) · [Collection Actions](https://github.com/rtwo2/FastNodes/actions/workflows/collect.yml)
 
@@ -25,10 +25,10 @@ Collector source version: v6.22 · Cloudflare Worker source: v3.4
 | Project | FastNodes |
 | Repository | rtwo2/FastNodes |
 | Document | Software & Operations Manual |
-| Edition | 1.0 |
+| Edition | 1.1 |
 | Published format | Markdown source |
-| Last reviewed against source | 28 November 2026 |
-| Main baseline | 406042a155295d9f6420271d41d9186762f0189b |
+| Last reviewed against source | 29 November 2026 |
+| Main baseline | Current main HEAD (review started from `b986e9b36baf8613436a407f8ceb969c62302227`) |
 | Runtime | .NET 10 |
 | Primary automation | GitHub Actions |
 | Generated-data branch | outputs |
@@ -432,6 +432,8 @@ A duplicate from another source can increase the distinct-source consensus count
 
 A source that returns zero usable nodes is not necessarily a network failure. It may be empty, unsupported, provider-only, or full of malformed profiles. The diagnostics separate these cases so source-list maintenance is evidence-based.
 
+The report also shows repository/host concentration. A single group above 25% or the top three above 55% is flagged for review, not automatic removal. First-contributor attribution is affected by source ordering and upstream overlap; use the 14-run source-health history and compare multiple collections before removing a feed. The output-health JSON records prior/current counts and retention fractions for `stable.txt`, `curated.txt`, and other key feeds. Large stable/curated contractions require checking streak-history migration, identity changes, TLS qualification, and trusted-source evidence before changing selection policy.
+
 ---
 
 # 7. Supported protocols and input formats
@@ -726,10 +728,12 @@ Only a successful current-run Xray round-trip qualifies for verified.txt.
 The optional edge stage uses a separately deployed Cloudflare Worker as a second network vantage.
 
 - It is skipped when WORKER_URL or WORKER_AUTH is not configured.
-- The collector has a maximum edge pool of 5,000 endpoints.
+- The collector samples at most 750 endpoints per run, split evenly between previously TLS-verified candidates and candidates Azure did not TLS-verify. This is a promotion-only sample, not a claim that every TLS candidate was checked.
 - Requests are batched in groups of up to 25.
 - The Worker source runs at most four probes concurrently.
 - The Worker uses a four-second network timeout after a probe acquires a concurrency slot.
+- The collector makes at most three attempts for HTTP 408, 429, 5xx, or transport timeouts. Backoff is bounded and jittered; a Retry-After value is honored, and a value beyond the short retry budget defers the batch instead of retrying early.
+- The six-minute stage budget remains a hard stop. Unfinished candidates stay not-tested and are never dropped.
 - The endpoint host and TLS SNI are carried as separate values.
 - Detected Cloudflare-fronted endpoints are skipped because a Worker-to-Cloudflare connection cannot provide a useful origin verdict.
 
@@ -1129,6 +1133,8 @@ Set XRAY_BIN to a local Xray executable, then run:
     dotnet run --configuration Release --project ProxyCollector.IntegrationTests
 
 The CI workflow downloads a pinned Xray Core archive, verifies its SHA-256 digest, extracts the executable, and supplies XRAY_BIN to the integration-test process.
+
+The shared `tests/share-link-fixtures.json` corpus is consumed by both the C# parser regression program and the Python output-validator self-test. A fixture is valid only when both validators accept it; invalid cases cover malformed credentials, unbracketed IPv6, invalid ports, incomplete SSR, and VMess JSON missing its required ID.
 
 ## 17.5 Run Python self-tests
 

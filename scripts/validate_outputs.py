@@ -961,6 +961,10 @@ def self_test() -> None:
     if semantic_subscription_identity(ss_a) == semantic_subscription_identity(ss_other_password):
         raise ValidationError("self-test incorrectly collapsed different Shadowsocks passwords")
 
+    ss_scheme_alias = ss_a.replace("ss://", "shadowsocks://", 1)
+    if semantic_subscription_identity(ss_a) != semantic_subscription_identity(ss_scheme_alias):
+        raise ValidationError("self-test failed to normalize the shadowsocks:// scheme alias")
+
     # A JSON document encoded as the SIP002 userinfo is not a cipher: older
     # code split it at JSON's first colon and mistook the resulting fragments for
     # a method/password pair. Reject it, including in final-file validation.

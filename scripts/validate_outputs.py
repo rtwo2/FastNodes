@@ -1128,7 +1128,7 @@ def self_test() -> None:
 
     good = [
         "vless://uuid@example.com:443?security=tls",
-        "vmess://eyJhZGQiOiIxOTIuMC4yLjEifQ==",
+        "vmess://eyJ2IjogIjIiLCAicHMiOiAiZml4dHVyZSIsICJhZGQiOiAiZXhhbXBsZS5uZXQiLCAicG9ydCI6ICI0NDMiLCAiaWQiOiAiZTQ1MTQ4MDEtMGQ1YS00MmJhLTg2OWYtMzliZDYwNWFlZjllIiwgImFpZCI6ICIwIiwgIm5ldCI6ICJ0Y3AiLCAidHlwZSI6ICJub25lIiwgImhvc3QiOiAiIiwgInBhdGgiOiAiIiwgInRscyI6ICJ0bHMiLCAic25pIjogImZyb250LmV4YW1wbGUubmV0In0",
         "ss://method:password@example.net:8388",
         "wireguard://example.net:51820",
         "vless://uuid@[2001:db8::1]:443?security=tls",

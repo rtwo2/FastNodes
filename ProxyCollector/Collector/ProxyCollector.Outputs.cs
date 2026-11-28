@@ -277,9 +277,8 @@ namespace ProxyCollector.Collector
                 Directory.CreateDirectory(wgDir);
 
                 var clashProxies = new List<Dictionary<string, object?>>();
-                var seenConfIdentities = new HashSet<string>(StringComparer.Ordinal);
-                var seenClashIdentities = new HashSet<string>(StringComparer.Ordinal);
-                int parsed = 0, confCount = 0, confDuplicates = 0, clashDuplicates = 0;
+                var seenEndpointPorts = new HashSet<string>(StringComparer.Ordinal);
+                int parsed = 0, confCount = 0, duplicates = 0;
 
                 foreach (var node in wgNodes)
                 {
@@ -287,33 +286,20 @@ namespace ProxyCollector.Collector
                     if (wgInfo == null) continue;
                     parsed++;
 
-                    // WireGuard public output follows endpoint + port + peer authentication:
-                    // different private/public/PSK keys remain separate; only local
-                    // interface preferences and routing metadata are ignored.
-                    string confIdentity = GetWireguardEndpointPortKey(wgInfo);
-                    if (seenConfIdentities.Add(confIdentity))
+                    // The same endpoint+port identity controls both WireGuard exports.
+                    // Keep only the first entry, just like every other protocol.
+                    string endpointPort = GetWireguardEndpointPortKey(wgInfo);
+                    if (!seenEndpointPorts.Add(endpointPort))
                     {
-                        confCount++;
-                        string fileName = BuildWireguardConfFileName(confCount, node.Remark);
-                        await File.WriteAllTextAsync(
-                            Path.Combine(wgDir, fileName), BuildWireguardConf(wgInfo));
-                    }
-                    else
-                    {
-                        confDuplicates++;
+                        duplicates++;
+                        continue;
                     }
 
-                    // Keep the Clash YAML guard consistent with .conf: one entry per endpoint,
-                    // port and private/public/PSK authentication (WireGuard has no SNI).
-                    string clashIdentity = GetWireguardEndpointPortKey(wgInfo);
-                    if (seenClashIdentities.Add(clashIdentity))
-                    {
-                        clashProxies.Add(BuildWireguardClashProxy(node.Remark, wgInfo));
-                    }
-                    else
-                    {
-                        clashDuplicates++;
-                    }
+                    confCount++;
+                    string fileName = BuildWireguardConfFileName(confCount, node.Remark);
+                    await File.WriteAllTextAsync(
+                        Path.Combine(wgDir, fileName), BuildWireguardConf(wgInfo));
+                    clashProxies.Add(BuildWireguardClashProxy(node.Remark, wgInfo));
                 }
 
                 string wireguardProtocolDirectory = Path.Combine(sub, "protocols");
@@ -338,8 +324,7 @@ namespace ProxyCollector.Collector
                 }
 
                 LogSuccess($"Saved wireguard: {parsed}/{wgNodes.Count} parsed; " +
-                           $"{confCount} unique .conf files ({confDuplicates} duplicate configs collapsed), " +
-                           $"{clashProxies.Count} unique Clash YAML nodes ({clashDuplicates} duplicate profiles collapsed).");
+                           $"{confCount} endpoint+port .conf files and Clash nodes; {duplicates} repeated endpoint/port entry(ies) discarded.");
             }
 
             // Diagnostics are part of the same staged tree, so published subscriptions

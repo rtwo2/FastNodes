@@ -179,7 +179,6 @@ namespace ProxyCollector.Collector
                         Protocol = "vmess", Host = host, Port = port,
                         Credential = uuid, Network = net, Security = tls,
                         Sni = sni, Path = path, Aid = aid, BaseLink = baseLink,
-                        ConnectionOptionsKey = BuildJsonIdentityKey(r, excludeNormalizedFields: true),
                     };
                 }
                 catch { /* fall through to URI-form attempt below */ }
@@ -212,10 +211,6 @@ namespace ProxyCollector.Collector
                         Sni = sni, Path = q.GetValueOrDefault("path", ""),
                         Aid = int.TryParse(q.GetValueOrDefault("aid", "0"), out var a) ? a : 0,
                         BaseLink = baseLink,
-                        ConnectionOptionsKey = BuildProxyUriOptionsKey(uri.Query, host, net, sec, sni,
-                            q.GetValueOrDefault("headerType", "none"),
-                            "security", "type", "sni", "path", "aid"),
-                        LegacyConnectionOptionsKey = BuildQueryIdentityKey(uri.Query)
                     };
                 }
                 catch { return null; }
@@ -337,12 +332,6 @@ namespace ProxyCollector.Collector
                     Flow       = flow,
                     ObfsPassword = obfsPwd,
                     BaseLink   = baseLink,
-                    ConnectionOptionsKey = wireguardInfo != null
-                        ? GetWireguardConfigurationIdentityKey(wireguardInfo)
-                        : BuildProxyUriOptionsKey(uri.Query, h, net, sec, sni,
-                            q.GetValueOrDefault("headerType", "none"),
-                            identityExcludedOptions),
-                    LegacyConnectionOptionsKey = BuildQueryIdentityKey(uri.Query)
                 };
             }
             catch { return null; }
@@ -616,8 +605,6 @@ namespace ProxyCollector.Collector
                     // The profile is a display label; TCP/UDP transport is already
                     // represented in Network, while the port binding remains in the
                     // query so distinct ranges cannot collapse.
-                    ConnectionOptionsKey = BuildCanonicalQueryIdentityKey(uri.Query, "profile", "protocol"),
-                    LegacyConnectionOptionsKey = BuildQueryIdentityKey(uri.Query)
                 };
             }
             catch { return null; }
@@ -704,9 +691,6 @@ namespace ProxyCollector.Collector
                     Network = protocol, Security = obfs,
                     Sni = effectiveSni, Path = extra,
                     BaseLink = baseLink,
-                    ConnectionOptionsKey = BuildCanonicalQueryIdentityKey(query,
-                        "remarks", "remarks_base64", "obfsparam", "protoparam"),
-                    LegacyConnectionOptionsKey = BuildQueryIdentityKey(query, "remarks", "remarks_base64")
                 };
             }
             catch { return null; }
@@ -798,8 +782,6 @@ namespace ProxyCollector.Collector
                         Network = "tcp", Security = "",
                         Sni = q.GetValueOrDefault("host", ""), Path = "",
                         BaseLink = baseLink,
-                        ConnectionOptionsKey = BuildCanonicalQueryIdentityKey(query, "host"),
-                        LegacyConnectionOptionsKey = BuildQueryIdentityKey(query)
                     };
                 }
 
@@ -838,228 +820,13 @@ namespace ProxyCollector.Collector
                     Protocol = "ss", Host = host2, Port = port2,
                     Credential = $"{method2}:{password2}",
                     Network = "tcp", Security = "", Sni = "", Path = "",
-                    BaseLink = baseLink, ConnectionOptionsKey = "", LegacyConnectionOptionsKey = ""
+                    BaseLink = baseLink
                 };
             }
             catch { return null; }
         }
 
-        // These options change only the local client interface or display metadata;
-        // they do not identify a different remote proxy service. They are intentionally
-        // omitted from current exact and compact identities, but are left in the original
-        // share link so the selected representative keeps its source settings.
-        private static readonly HashSet<string> NonIdentityQueryOptions = new(StringComparer.OrdinalIgnoreCase)
-        {
-            "dns", "mtu",
-            "name", "tag", "remark", "remarks", "remarks_base64", "ps", "group",
-            "country", "city", "region", "flag", "emoji", "display-name", "displayname"
-        };
-
-        private static string BuildQueryIdentityKey(string query, params string[] excludedKeys)
-            // Preserve the pre-canonicalization behavior for the history migration key.
-            => BuildQueryIdentityKeyCore(query, null, null, null, null, null,
-                normalizeDefaults: false, decodeQueryForm: false, excludedKeys: excludedKeys);
-
-        // Canonicalize URI options that are explicitly set to the protocol's default.
-        // This is intentionally conservative: meaningful non-default values such as a
-        // different WebSocket Host, HTTP obfuscation host, or allowInsecure=true remain
-        // part of identity.
-        private static string BuildProxyUriOptionsKey(
-            string query, string endpointHost, string network, string security, string sni, string headerType,
-            params string[] excludedKeys)
-            => BuildQueryIdentityKeyCore(query, endpointHost, network, security, sni, headerType,
-                normalizeDefaults: true, decodeQueryForm: true, excludedKeys: excludedKeys);
-
-        private static string BuildCanonicalQueryIdentityKey(string query, params string[] excludedKeys)
-            => BuildQueryIdentityKeyCore(query, null, null, null, null, null,
-                normalizeDefaults: true, decodeQueryForm: true, excludedKeys: excludedKeys);
-
-        private static string BuildQueryIdentityKeyCore(
-            string query, string? endpointHost, string? network, string? security, string? sni,
-            string? headerType, bool normalizeDefaults, bool decodeQueryForm, string[] excludedKeys)
-        {
-            if (string.IsNullOrEmpty(query)) return "";
-            var excluded = new HashSet<string>(excludedKeys, StringComparer.OrdinalIgnoreCase);
-            var queryParameters = query.TrimStart('?')
-                .Split('&', StringSplitOptions.RemoveEmptyEntries)
-                .Select(pair =>
-                {
-                    int equals = pair.IndexOf('=');
-                    string rawKey = equals < 0 ? pair : pair[..equals];
-                    string rawValue = equals < 0 ? "" : pair[(equals + 1)..];
-                    return new
-                    {
-                        Key = UnescapeQueryComponent(rawKey, decodeQueryForm).ToLowerInvariant(),
-                        Value = UnescapeQueryComponent(rawValue, decodeQueryForm)
-                    };
-                })
-                .ToArray();
-            bool tcpWithoutHttpHeader = normalizeDefaults &&
-                string.Equals(network, "tcp", StringComparison.OrdinalIgnoreCase) &&
-                (string.IsNullOrWhiteSpace(headerType) ||
-                 string.Equals(headerType, "none", StringComparison.OrdinalIgnoreCase));
-            bool normalizesDefaultHost = normalizeDefaults &&
-                (string.Equals(network, "ws", StringComparison.OrdinalIgnoreCase) ||
-                 string.Equals(network, "httpupgrade", StringComparison.OrdinalIgnoreCase) ||
-                 tcpWithoutHttpHeader);
-            string normalizedEndpoint = string.IsNullOrWhiteSpace(endpointHost)
-                ? ""
-                : ProxyCollector.NormalizeIdentityHost(endpointHost);
-            string normalizedHostFallback = normalizedEndpoint;
-            // HTTPUpgrade falls back to TLS serverName before the endpoint address;
-            // WebSocket falls back directly to address. Keep that distinction.
-            if (string.Equals(network, "httpupgrade", StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(security, "tls", StringComparison.OrdinalIgnoreCase) &&
-                !string.IsNullOrWhiteSpace(sni))
-                normalizedHostFallback = ProxyCollector.NormalizeIdentityHost(sni);
-            // Do not discard an explicit host when a separate custom-header option
-            // could also specify Host; Xray gives the explicit host precedence.
-            bool hasCustomHeaders = normalizeDefaults && queryParameters.Any(item =>
-                item.Key.Equals("header", StringComparison.OrdinalIgnoreCase) ||
-                item.Key.Equals("headers", StringComparison.OrdinalIgnoreCase));
-            // Preserve repeated parameters and their order within each key. ParseQuery's
-            // dictionary is convenient for known fields, but keeps only the last duplicate
-            // value; different plugins/transports may assign meaning to repeated options.
-            // Sorting by key removes irrelevant ordering differences between separate names
-            // while retaining the original order of repeated values for the same name.
-            var canonical = queryParameters
-                .Where(item => !excluded.Contains(item.Key))
-                .Where(item =>
-                {
-                    // Keep the historical identity schema untouched for the one-run
-                    // ranking-history migration, but remove known client-local and
-                    // display-only options from every current identity.
-                    if (normalizeDefaults && NonIdentityQueryOptions.Contains(item.Key))
-                        return false;
-
-                    // An omitted VLESS encryption option and encryption=none are the
-                    // same protocol default. Non-default encryption values remain.
-                    if (normalizeDefaults && item.Key == "encryption" &&
-                        (string.IsNullOrWhiteSpace(item.Value) ||
-                         item.Value.Equals("none", StringComparison.OrdinalIgnoreCase)))
-                        return false;
-
-                    // Xray's default for certificate validation is secure: explicit false
-                    // and an omitted flag are the same client behavior.
-                    if (normalizeDefaults && (item.Key is "allowinsecure" or "insecure") &&
-                        (item.Value.Equals("0", StringComparison.OrdinalIgnoreCase) ||
-                         item.Value.Equals("false", StringComparison.OrdinalIgnoreCase)))
-                        return false;
-
-                    // A raw TCP transport with headerType=none never consumes Host.
-                    if (item.Key == "host" && tcpWithoutHttpHeader && !hasCustomHeaders)
-                        return false;
-
-                    // An explicit Host equal to the transport's effective fallback is
-                    // redundant. HTTPUpgrade may fall back to TLS serverName; WebSocket
-                    // falls back to address.
-                    if (item.Key == "host" && normalizesDefaultHost && !tcpWithoutHttpHeader &&
-                        !hasCustomHeaders && normalizedHostFallback.Length > 0 &&
-                        string.Equals(
-                            ProxyCollector.NormalizeIdentityHost(item.Value),
-                            normalizedHostFallback,
-                            StringComparison.Ordinal))
-                        return false;
-
-                    // TCP's header type defaults to "none".
-                    if (item.Key == "headertype" && tcpWithoutHttpHeader &&
-                        item.Value.Equals("none", StringComparison.OrdinalIgnoreCase))
-                        return false;
-
-                    return true;
-                })
-                .OrderBy(item => item.Key, StringComparer.Ordinal)
-                .Select(item => new[] { item.Key, item.Value })
-                .ToArray();
-            return JsonSerializer.Serialize(canonical);
-        }
-
-        // Go net/url.QueryUnescape (used by Xray's URI query parsing) treats '+' as
-        // a space. System.Uri.UnescapeDataString does not, so use this for actual query
-        // parsing and canonical profile identity. Legacy history keys deliberately keep
-        // the old decoding mode to preserve one-run migration compatibility.
-        private static string UnescapeQueryComponent(string value, bool decodeQueryForm = true)
-            => Uri.UnescapeDataString(decodeQueryForm
-                ? value.Replace("+", " ", StringComparison.Ordinal)
-                : value);
-
-        private static string BuildJsonIdentityKey(JsonElement root, bool excludeNormalizedFields = false)
-        {
-            if (root.ValueKind != JsonValueKind.Object) return "";
-            // VMess "ps" is display-only. Fields represented in ParsedProxy separately
-            // are excluded from the option fingerprint; unknown/plugin fields are kept.
-            string[] normalizedFields =
-            {
-                "v", "add", "port", "id", "aid", "net", "tls", "sni", "path"
-            };
-            string[] localAndDisplayFields =
-            {
-                "dns", "mtu", "name", "tag", "remark", "remarks", "group",
-                "country", "city", "region", "flag", "emoji", "display-name", "displayname"
-            };
-            var canonical = root.EnumerateObject()
-                .Where(property =>
-                    !property.Name.Equals("ps", StringComparison.OrdinalIgnoreCase) &&
-                    (!excludeNormalizedFields ||
-                     (!normalizedFields.Contains(property.Name, StringComparer.OrdinalIgnoreCase) &&
-                      !localAndDisplayFields.Contains(property.Name, StringComparer.OrdinalIgnoreCase) &&
-                      !IsExplicitFalseJsonOption(property))))
-                .OrderBy(property => property.Name, StringComparer.OrdinalIgnoreCase)
-                .ThenBy(property => property.Name, StringComparer.Ordinal)
-                .Select(property => new
-                {
-                    Name = property.Name.ToLowerInvariant(),
-                    Value = CanonicalizeJsonIdentityValue(property.Value)
-                })
-                .ToArray();
-            return JsonSerializer.Serialize(canonical);
-        }
-
-        // VMess extra/plugin objects may be serialized with different property order
-        // by different converters. Canonicalize object keys recursively so formatting
-        // order cannot create another service profile; preserve array order and values.
-        private static object? CanonicalizeJsonIdentityValue(JsonElement value)
-        {
-            switch (value.ValueKind)
-            {
-                case JsonValueKind.Object:
-                    var properties = new SortedDictionary<string, object?>(StringComparer.Ordinal);
-                    foreach (var property in value.EnumerateObject())
-                        properties[property.Name] = CanonicalizeJsonIdentityValue(property.Value);
-                    return properties;
-                case JsonValueKind.Array:
-                    return value.EnumerateArray()
-                        .Select(CanonicalizeJsonIdentityValue)
-                        .ToArray();
-                case JsonValueKind.String:
-                    return value.GetString();
-                case JsonValueKind.True:
-                    return true;
-                case JsonValueKind.False:
-                    return false;
-                case JsonValueKind.Null:
-                case JsonValueKind.Undefined:
-                    return null;
-                default:
-                    return value.Clone();
-            }
-        }
-
-        private static bool IsExplicitFalseJsonOption(JsonProperty property)
-        {
-            if (!property.Name.Equals("allowInsecure", StringComparison.OrdinalIgnoreCase) &&
-                !property.Name.Equals("insecure", StringComparison.OrdinalIgnoreCase))
-                return false;
-
-            return property.Value.ValueKind == JsonValueKind.False ||
-                (property.Value.ValueKind == JsonValueKind.String &&
-                 property.Value.GetString() is { } text &&
-                 (text.Equals("false", StringComparison.OrdinalIgnoreCase) || text == "0")) ||
-                (property.Value.ValueKind == JsonValueKind.Number &&
-                 property.Value.TryGetInt32(out int number) && number == 0);
-        }
-
-        private static string NormalizeUriHost(string host)
+                private static string NormalizeUriHost(string host)
         {
             // Uri.Host can include brackets around IPv6 literals. ParsedProxy stores
             // the bare address consistently for resolver, GeoIP and family checks.

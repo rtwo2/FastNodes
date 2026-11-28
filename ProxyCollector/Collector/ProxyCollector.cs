@@ -1605,7 +1605,6 @@ namespace ProxyCollector.Collector
                     Sni = p.Sni, Network = p.Network, Security = p.Security,
                     Path = p.Path, Flow = p.Flow, Pbk = p.Pbk, Sid = p.Sid,
                     ObfsPassword = p.ObfsPassword, Aid = p.Aid,
-                    ConnectionOptionsKey = p.ConnectionOptionsKey,
                     IranTested = p.IranTested, IsStable = p.IsStable,
                     TlsTested = p.TlsTested, TlsVerified = p.TlsVerified,
                     XrayTested = p.XrayTested, XrayVerified = p.XrayVerified,
@@ -4354,7 +4353,6 @@ namespace ProxyCollector.Collector
         public string  Sid              { get; set; } = "";
         public string  ObfsPassword     { get; set; } = "";
         public int     Aid              { get; set; }
-        public string  ConnectionOptionsKey { get; set; } = "";
         public string  CountryCode      { get; set; } = "XX";
         public string  Continent        { get; set; } = "Unknown";
         public string  Remark           { get; set; } = "";

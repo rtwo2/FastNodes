@@ -2086,33 +2086,28 @@ internal static class Program
             new ProxyCollector.Collector.FinalProxy
             {
                 Link = "vless://credential-a@shared.example.net:443?security=reality&type=tcp&flow=xtls-rprx-vision&sni=cdn.example.net",
-                Host = "shared.example.net", Port = "443", Proto = "vless", Credential = "credential-a", Sni = "cdn.example.net",
-                Network = "tcp", Security = "reality", Flow = "xtls-rprx-vision",
+                Host = "shared.example.net", Port = "443", Proto = "vless",
                 XrayVerified = true, Score = 80, SourceGroup = "repo-a", HostGroup = "shared.example.net"
             },
             new ProxyCollector.Collector.FinalProxy
             {
                 Link = "vless://credential-a@shared.example.net:443?security=reality&type=tcp&flow=xtls-rprx-vision&sni=cdn.example.net",
-                Host = "shared.example.net", Port = "443", Proto = "vless", Credential = "credential-a", Sni = "cdn.example.net",
-                Network = "tcp", Security = "reality", Flow = "xtls-rprx-vision",
+                Host = "shared.example.net", Port = "443", Proto = "vless",
                 XrayVerified = true, Score = 120, SourceGroup = "repo-b", HostGroup = "shared.example.net"
             },
             new ProxyCollector.Collector.FinalProxy
             {
                 Link = "vless://credential-c@shared.example.net:443?security=reality&type=tcp&flow=xtls-rprx-vision&sni=other.example.net",
-                Host = "shared.example.net", Port = "443", Proto = "vless", Credential = "credential-c", Sni = "other.example.net",
-                Network = "tcp", Security = "reality", Flow = "xtls-rprx-vision",
+                Host = "shared.example.net", Port = "443", Proto = "vless",
                 XrayVerified = true, Score = 100, SourceGroup = "repo-c", HostGroup = "shared.example.net"
             }
         };
         var deduplicatedProfiles = CollectorType.SelectTopWithIpv6Diversity(
             duplicateProfiles, new HashSet<string>(StringComparer.Ordinal), maxCount: 10, ipv6SharePercent: 0);
-        Checks.Equal(2, deduplicatedProfiles.Count,
-            "top selection collapses transport variants with the same authentication at the same connection profile");
-        Checks.That(deduplicatedProfiles.Any(x => x.Link.Contains("credential-a", StringComparison.Ordinal) && x.Score == 120),
-            "duplicate profile keeps the strongest-evidence representative of the same authentication");
-        Checks.That(deduplicatedProfiles.Any(x => x.Link.Contains("credential-c", StringComparison.Ordinal)),
-            "same endpoint with a different SNI is preserved as a distinct virtual-host profile");
+        Checks.Equal(1, deduplicatedProfiles.Count,
+            "top selection collapses every SNI, credential and score variant at the same host+port");
+        Checks.Equal(duplicateProfiles[0].Link, deduplicatedProfiles.Single().Link,
+            "top selection preserves the first input candidate instead of replacing it by a stronger duplicate");
 
         var freshNativeCandidate = new ProxyCollector.Collector.FinalProxy
         {
@@ -2207,10 +2202,8 @@ internal static class Program
         };
         var currentVerifiedProfiles = CollectorType.SelectCurrentVerifiedProfiles(
             new[] { failedVerifiedCandidate, currentVerifiedCandidateA, currentVerifiedCandidateB });
-        Checks.Equal(1, currentVerifiedProfiles.Count,
-            "verified feed selects current Xray successes and collapses same-auth variants only");
-        Checks.Equal(2, currentVerifiedProfiles[0].XrayStreak,
-            "verified feed keeps the first current Xray-successful endpoint/port candidate");
+        Checks.Equal(0, currentVerifiedProfiles.Count,
+            "a failed first-source endpoint winner is not replaced by later successful duplicates");
 
         var stratifiedIpv6Links = stratifiedCandidates.Select(x => x.Link)
             .ToHashSet(StringComparer.Ordinal);

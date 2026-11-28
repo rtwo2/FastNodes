@@ -1023,7 +1023,7 @@ def self_test() -> None:
     if semantic_subscription_identity(ss_urlsafe) != semantic_subscription_identity(ss_a):
         raise ValidationError("self-test failed to decode URL-safe unpadded SIP002 user-info")
 
-    invalid_ss_utf8_bytes = b"aes-128-gcm:secret\\xff"
+    invalid_ss_utf8_bytes = b"aes-128-gcm:secret\xff"
     invalid_ss_utf8 = (
         "ss://" + base64.b64encode(invalid_ss_utf8_bytes).decode("ascii")
         + "@invalid-utf8.example.net:8388"
@@ -1031,7 +1031,7 @@ def self_test() -> None:
     if _ss_identity(invalid_ss_utf8) is not None:
         raise ValidationError("self-test accepted invalid UTF-8 in a SIP002 credential")
     invalid_legacy_ss_payload = (
-        b"aes-128-gcm:secret@invalid-utf8.example.net:8388\\xff"
+        b"aes-128-gcm:secret@invalid-utf8.example.net:8388\xff"
     )
     invalid_legacy_ss = "ss://" + base64.b64encode(invalid_legacy_ss_payload).decode("ascii")
     if _ss_identity(invalid_legacy_ss) is not None:
@@ -1040,7 +1040,7 @@ def self_test() -> None:
         raise ValidationError("self-test accepted an out-of-range SS endpoint port")
     with tempfile.TemporaryDirectory() as ss_utf8_tmp:
         ss_utf8_path = pathlib.Path(ss_utf8_tmp) / "invalid-ss-utf8.txt"
-        ss_utf8_path.write_text(invalid_ss_utf8 + "\\n", encoding="utf-8")
+        ss_utf8_path.write_text(invalid_ss_utf8 + "\n", encoding="utf-8")
         try:
             validate_lines(ss_utf8_path)
         except ValidationError as exc:

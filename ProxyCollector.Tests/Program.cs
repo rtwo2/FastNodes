@@ -2834,6 +2834,42 @@ internal static class Program
                 new[] { finalCrossSs, finalCrossSsr }).Count,
             "SS and SSR Base64 endpoint payloads use decoded host/port and collapse when auth matches");
 
+        // Legacy SS links encode the complete method/password@host:port tuple.
+        string legacySsPayload = $"aes-256-cfb:{crossProtocolPassword}@{crossProtocolHost}:{crossProtocolPort}";
+        string legacySsLink = "ss://" + Convert.ToBase64String(Encoding.UTF8.GetBytes(legacySsPayload));
+        var parsedLegacySs = CollectorType.ParseProxyLine(legacySsLink);
+        Checks.That(parsedLegacySs is not null,
+            "fully Base64-encoded legacy Shadowsocks links decode their endpoint");
+        var finalLegacySs = new ProxyCollector.Collector.FinalProxy
+        {
+            Link = parsedLegacySs!.BaseLink, Proto = parsedLegacySs.Protocol,
+            Host = parsedLegacySs.Host, Port = parsedLegacySs.Port,
+            Credential = parsedLegacySs.Credential, Sni = parsedLegacySs.Sni,
+            Security = parsedLegacySs.Security
+        };
+        Checks.Equal(CollectorType.GetTopEndpointProfileKey(finalCrossSs),
+            CollectorType.GetTopEndpointProfileKey(finalLegacySs),
+            "legacy Base64 Shadowsocks payloads use decoded host/port rather than Uri.Host");
+
+        // TLS obfuscation alone does not invent SSR SNI; an explicit obfsparam does.
+        string ssrTlsNoSniPayload =
+            $"{crossProtocolHost}:{crossProtocolPort}:origin:aes-256-cfb:tls1.2_ticket_auth:{encodedSsrPassword}";
+        string ssrTlsNoSniLink = "ssr://" + Convert.ToBase64String(Encoding.UTF8.GetBytes(ssrTlsNoSniPayload))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        var parsedSsrTlsNoSni = CollectorType.ParseProxyLine(ssrTlsNoSniLink);
+        Checks.That(parsedSsrTlsNoSni is not null && parsedSsrTlsNoSni.Sni == "",
+            "SSR TLS obfuscation with no obfsparam does not invent an SNI");
+        var finalSsrTlsNoSni = new ProxyCollector.Collector.FinalProxy
+        {
+            Link = parsedSsrTlsNoSni!.BaseLink, Proto = parsedSsrTlsNoSni.Protocol,
+            Host = parsedSsrTlsNoSni.Host, Port = parsedSsrTlsNoSni.Port,
+            Credential = parsedSsrTlsNoSni.Credential, Sni = parsedSsrTlsNoSni.Sni,
+            Security = parsedSsrTlsNoSni.Security
+        };
+        Checks.Equal(CollectorType.GetTopEndpointProfileKey(finalCrossSs),
+            CollectorType.GetTopEndpointProfileKey(finalSsrTlsNoSni),
+            "SSR TLS obfuscation without explicit obfsparam keeps the same empty effective-SNI identity");
+
         // VMess JSON shares are opaque URIs too. Their decoded add/port must be used
         // instead of Uri.Host, which is merely the Base64 JSON payload.
         const string vmessIdentityUuid = "123e4567-e89b-12d3-a456-426614174000";

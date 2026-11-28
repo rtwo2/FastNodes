@@ -1928,13 +1928,13 @@ internal static class Program
             new ProxyCollector.Collector.FinalProxy
             {
                 Link = "vless://dual-auth@dual.example.net:443", Host = "dual.example.net",
-                Port = "443", Proto = "vless", SelectionProfileKey = "dual-stack-service",
+                Port = "443", Proto = "vless",
                 XrayVerified = true, Score = 100
             },
             new ProxyCollector.Collector.FinalProxy
             {
                 Link = "vless://dual-auth@dual.example.net:443#ipv6", Host = "dual.example.net",
-                Port = "443", Proto = "vless", SelectionProfileKey = "dual-stack-service",
+                Port = "443", Proto = "vless",
                 XrayVerified = true, Score = 80
             }
         };
@@ -1951,13 +1951,13 @@ internal static class Program
                 new ProxyCollector.Collector.FinalProxy
                 {
                     Link = "vless://same-auth@evidence.example.net:443", Host = "evidence.example.net",
-                    Port = "443", Proto = "vless", SelectionProfileKey = "same-auth-profile",
+                    Port = "443", Proto = "vless",
                     XrayVerified = true, Score = 50
                 },
                 new ProxyCollector.Collector.FinalProxy
                 {
                     Link = "vless://same-auth@evidence.example.net:443#ipv6", Host = "evidence.example.net",
-                    Port = "443", Proto = "vless", SelectionProfileKey = "same-auth-profile",
+                    Port = "443", Proto = "vless",
                     XrayVerified = false, TlsVerified = true, Score = 500
                 }
             },
@@ -2190,19 +2190,19 @@ internal static class Program
         var failedVerifiedCandidate = new ProxyCollector.Collector.FinalProxy
         {
             Link = "vless://verified-auth@verified.example.net:443", Host = "verified.example.net",
-            Port = "443", Proto = "vless", SelectionProfileKey = "verified-profile",
+            Port = "443", Proto = "vless",
             XrayTested = true, XrayVerified = false
         };
         var currentVerifiedCandidateA = new ProxyCollector.Collector.FinalProxy
         {
             Link = "vless://verified-auth@verified.example.net:443", Host = "verified.example.net",
-            Port = "443", Proto = "vless", Credential = "verified-auth", SelectionProfileKey = "verified-profile",
+            Port = "443", Proto = "vless", Credential = "verified-auth",
             XrayTested = true, XrayVerified = true, XrayStreak = 2, Score = 80
         };
         var currentVerifiedCandidateB = new ProxyCollector.Collector.FinalProxy
         {
             Link = "vless://verified-auth@verified.example.net:443#stronger", Host = "verified.example.net",
-            Port = "443", Proto = "vless", Credential = "verified-auth", SelectionProfileKey = "verified-profile",
+            Port = "443", Proto = "vless", Credential = "verified-auth",
             XrayTested = true, XrayVerified = true, XrayStreak = 5, Score = 90
         };
         var currentVerifiedProfiles = CollectorType.SelectCurrentVerifiedProfiles(

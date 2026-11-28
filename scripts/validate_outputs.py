@@ -81,45 +81,6 @@ def _decode_strict_urlsafe_base64(value: str) -> str:
     return base64.b64decode(token, validate=True).decode("utf-8")
 
 
-def _normalize_uuid_credential(value: str) -> str:
-    if re.fullmatch(
-        r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}",
-        value,
-    ):
-        return value.lower()
-    return value
-
-
-def _normalize_wireguard_key(value: str) -> str:
-    raw = (value or "").strip()
-    if not raw:
-        return ""
-    try:
-        token = raw.replace("-", "+").replace("_", "/")
-        token += "=" * ((4 - len(token) % 4) % 4)
-        decoded = base64.b64decode(token, validate=True)
-        if len(decoded) == 32:
-            return base64.b64encode(decoded).decode("ascii")
-    except (ValueError, base64.binascii.Error):
-        pass
-    return raw
-
-
-def _normalize_reality_key(value: str) -> str:
-    raw = (value or "").strip()
-    if not raw:
-        return ""
-    try:
-        token = raw.replace("-", "+").replace("_", "/")
-        token += "=" * ((4 - len(token) % 4) % 4)
-        decoded = base64.b64decode(token, validate=True)
-        if len(decoded) == 32:
-            return base64.urlsafe_b64encode(decoded).decode("ascii").rstrip("=")
-    except (ValueError, base64.binascii.Error):
-        pass
-    return raw
-
-
 def _wireguard_conf_identity(decoded: str) -> tuple | None:
     """Return the one canonical WireGuard identity: normalized endpoint + port."""
     section = ""
@@ -176,21 +137,6 @@ def wireguard_uri_identity(line: str) -> tuple | None:
         return _normalize_identity_host(parsed.hostname), port
     except (ValueError, UnicodeError):
         return None
-
-
-def _effective_sni(scheme: str, endpoint_host: str, security: str, explicit_sni: str) -> str:
-    """Mirror the collector's protocol-aware effective TLS SNI resolution."""
-    explicit = (explicit_sni or "").strip()
-    if explicit:
-        return _normalize_identity_host(explicit)
-    scheme = {"hy2": "hysteria2", "mierus": "mieru"}.get(scheme.lower(), scheme.lower())
-    security = (security or "").strip().lower()
-    tls_enabled = bool(security) and security not in {"none", "false", "0"}
-    implicit_tls = (
-        (scheme in {"vless", "vmess"} and tls_enabled) or
-        scheme in {"trojan", "hysteria", "hysteria2", "tuic", "juicity", "anytls", "naive"}
-    )
-    return _normalize_identity_host(endpoint_host) if implicit_tls else ""
 
 
 def _vmess_json_identity(line: str) -> tuple | None:
@@ -473,10 +419,10 @@ def semantic_subscription_identity(line: str) -> tuple | None:
                 "brook": 9999, "snell": 61825,
                 "wireguard": 51820,
             }
-            port = parsed.port or defaults.get(scheme, 443)
+            port = parsed.port if parsed.port is not None else defaults.get(scheme, 443)
         if isinstance(port, int) and not 1 <= port <= 65535:
             return None
-        return host, str(port)
+        return host, port
     except (ValueError, UnicodeError):
         return None
 
@@ -1034,22 +980,11 @@ def self_test() -> None:
     if semantic_subscription_identity(wg_uri_a) != semantic_subscription_identity(wg_uri_b):
         raise ValidationError("self-test failed to collapse WireGuard local-preference variants")
     wg_uri_different_key = "wireguard://another-private@wg.example.net:51820?pk=server&ip=10.0.0.2%2F32"
-    if semantic_subscription_identity(wg_uri_a) == semantic_subscription_identity(wg_uri_different_key):
-        raise ValidationError("self-test incorrectly collapsed WireGuard private-key alternatives")
+    if semantic_subscription_identity(wg_uri_a) != semantic_subscription_identity(wg_uri_different_key):
+        raise ValidationError("self-test did not collapse WireGuard nodes with different keys at the same endpoint/port")
     wg_uri_other_port = "wireguard://private@wg.example.net:51821?pk=server&ip=10.0.0.2%2F32"
     if semantic_subscription_identity(wg_uri_a) == semantic_subscription_identity(wg_uri_other_port):
         raise ValidationError("self-test incorrectly collapsed different WireGuard ports")
-
-    if _effective_sni("vless", "endpoint.example.net", "false", "") != "":
-        raise ValidationError("self-test invented implicit SNI for VLESS security=false")
-    if _effective_sni("vmess", "endpoint.example.net", "0", "") != "":
-        raise ValidationError("self-test invented implicit SNI for VMess security=0")
-    if _effective_sni("trojan", "endpoint.example.net", "", "") != "endpoint.example.net":
-        raise ValidationError("self-test omitted TLS-native implicit SNI")
-    if _effective_sni("vless", "endpoint.example.net", "none", "FRONT.example.net.") != "front.example.net":
-        raise ValidationError("self-test did not prioritize and normalize explicit SNI")
-    if _effective_sni("socks5", "endpoint.example.net", "", "") != "":
-        raise ValidationError("self-test invented SNI for a non-TLS protocol")
 
     vless_a = "vless://same-secret@same.example.net:443?security=tls&type=ws&sni=front.example.net&path=%2Fedge&fp=chrome&dns=1.1.1.1&mtu=1280&name=source-a"
     vless_b = "trojan://same-secret@same.example.net:443?sni=front.example.net&mtu=1420&name=source-b&dns=8.8.8.8"
@@ -1059,30 +994,30 @@ def self_test() -> None:
         duplicate_path = pathlib.Path(duplicate_tmp) / "duplicate.txt"
         duplicate_path.write_text(vless_a + "\n" + vless_b + "\n", encoding="utf-8")
         examples = duplicate_examples(duplicate_path)
-        if not examples or "same endpoint/SNI/auth identity" not in examples[0]:
+        if not examples or "same canonical host/port" not in examples[0]:
             raise ValidationError("self-test failed to explain semantic duplicate output entries")
     vless_other_port = vless_b.replace(":443", ":8443")
     if semantic_subscription_identity(vless_a) == semantic_subscription_identity(vless_other_port):
         raise ValidationError("self-test incorrectly collapsed different endpoint ports")
     vless_other_sni = vless_b.replace("front.example.net", "other-front.example.net")
-    if semantic_subscription_identity(vless_a) == semantic_subscription_identity(vless_other_sni):
-        raise ValidationError("self-test incorrectly collapsed different SNI values")
+    if semantic_subscription_identity(vless_a) != semantic_subscription_identity(vless_other_sni):
+        raise ValidationError("self-test did not collapse different SNI values at the same host and port")
     vless_other_password = vless_b.replace("same-secret", "different-secret")
-    if semantic_subscription_identity(vless_a) == semantic_subscription_identity(vless_other_password):
-        raise ValidationError("self-test incorrectly collapsed different authentication credentials")
+    if semantic_subscription_identity(vless_a) != semantic_subscription_identity(vless_other_password):
+        raise ValidationError("self-test did not collapse different credentials at the same host and port")
 
     custom_id_a = "vless://CustomId@custom.example.net:443?security=tls"
     custom_id_b = "vless://customid@custom.example.net:443?security=tls"
-    if semantic_subscription_identity(custom_id_a) == semantic_subscription_identity(custom_id_b):
-        raise ValidationError("self-test incorrectly case-folded a custom VLESS authentication ID")
+    if semantic_subscription_identity(custom_id_a) != semantic_subscription_identity(custom_id_b):
+        raise ValidationError("self-test did not collapse custom VLESS IDs at the same host and port")
 
     ss_a = "ss://YWVzLTEyOC1nY206cHc=@same.example.net:8388?dns=1.1.1.1&mtu=1280"
     ss_b = "ss://YWVzLTEyOC1nY206cHc=@same.example.net:8388?mtu=1420&dns=8.8.8.8"
     if semantic_subscription_identity(ss_a) != semantic_subscription_identity(ss_b):
         raise ValidationError("self-test failed to collapse same-password Shadowsocks local-preference variants")
     ss_other_password = "ss://YWVzLTEyOC1nY206b3RoZXI=@same.example.net:8388"
-    if semantic_subscription_identity(ss_a) == semantic_subscription_identity(ss_other_password):
-        raise ValidationError("self-test incorrectly collapsed different Shadowsocks passwords")
+    if semantic_subscription_identity(ss_a) != semantic_subscription_identity(ss_other_password):
+        raise ValidationError("self-test did not collapse different Shadowsocks passwords at the same host and port")
 
     ss_scheme_alias = ss_a.replace("ss://", "shadowsocks://", 1)
     if semantic_subscription_identity(ss_a) != semantic_subscription_identity(ss_scheme_alias):
@@ -1190,12 +1125,12 @@ def self_test() -> None:
         cross_ssr_payload.encode()
     ).decode("ascii").rstrip("=")
     if semantic_subscription_identity(cross_ss) != semantic_subscription_identity(cross_ssr):
-        raise ValidationError("self-test failed to collapse equivalent SS and SSR endpoint/auth identities")
+        raise ValidationError("self-test failed to collapse SS and SSR links with the same canonical host+port")
     with tempfile.TemporaryDirectory() as cross_tmp:
         cross_path = pathlib.Path(cross_tmp) / "cross-protocol-duplicate.txt"
         cross_path.write_text(cross_ss + "\n" + cross_ssr + "\n", encoding="utf-8")
         examples = duplicate_examples(cross_path)
-        if not any("same endpoint/SNI/auth identity" in item for item in examples):
+        if not any("same canonical host/port" in item for item in examples):
             raise ValidationError("self-test failed to detect a duplicate shared by SS and SSR")
 
     mieru_a = "mierus://user:pass@same.example.net?profile=home&port=6666&protocol=UDP&mtu=1280&dns=1.1.1.1"
@@ -1203,8 +1138,8 @@ def self_test() -> None:
     if semantic_subscription_identity(mieru_a) != semantic_subscription_identity(mieru_b):
         raise ValidationError("self-test failed to collapse same-auth Mieru endpoint variants")
     mieru_other_password = "mierus://user:other@same.example.net?profile=home&port=6666&protocol=UDP"
-    if semantic_subscription_identity(mieru_a) == semantic_subscription_identity(mieru_other_password):
-        raise ValidationError("self-test incorrectly collapsed different Mieru passwords")
+    if semantic_subscription_identity(mieru_a) != semantic_subscription_identity(mieru_other_password):
+        raise ValidationError("self-test did not collapse different Mieru passwords at the same endpoint and port")
 
     ssr_password = base64.urlsafe_b64encode(b"secret").decode("ascii").rstrip("=")
     ssr_tls_a = "ssr://" + base64.urlsafe_b64encode(
@@ -1213,8 +1148,8 @@ def self_test() -> None:
     ssr_tls_b = "ssr://" + base64.urlsafe_b64encode(
         f"same.example.net:8388:origin:aes-128-gcm:tls1.2_ticket_auth:{ssr_password}/?obfsparam=other-front.example.net".encode()
     ).decode("ascii").rstrip("=")
-    if semantic_subscription_identity(ssr_tls_a) == semantic_subscription_identity(ssr_tls_b):
-        raise ValidationError("self-test incorrectly collapsed SSR TLS obfs links with different SNI")
+    if semantic_subscription_identity(ssr_tls_a) != semantic_subscription_identity(ssr_tls_b):
+        raise ValidationError("self-test did not collapse SSR links with different SNI at the same endpoint and port")
     for line in (
         "https://example.com/subscription",
         "not a proxy URI",
@@ -1289,10 +1224,10 @@ def self_test() -> None:
         try:
             validate_lines(duplicate_yaml_path)
         except ValidationError as exc:
-            if "duplicates authenticated endpoint entry" not in str(exc):
+            if "duplicates canonical host/port entry" not in str(exc):
                 raise
         else:
-            raise ValidationError("self-test failed to reject duplicate authenticated WireGuard Clash YAML peers")
+            raise ValidationError("self-test failed to reject duplicate WireGuard host/port entries")
         finally:
             duplicate_yaml_path.unlink(missing_ok=True)
 
@@ -1311,14 +1246,14 @@ def self_test() -> None:
         try:
             validate_wireguard_confs(root)
         except ValidationError as exc:
-            if "duplicate WireGuard tunnel config" not in str(exc):
+            if "duplicate canonical host/port" not in str(exc):
                 raise
         else:
             raise ValidationError("self-test failed to reject a duplicate WireGuard endpoint/port even when auth and local settings differ")
         finally:
             duplicate_path.unlink(missing_ok=True)
 
-        # Under authenticated endpoint dedup, a different client-side interface
+        # Under host+port-only dedup, a different client-side interface
         # address alone does not create another public node when peer keys match.
         different_address = valid_conf.replace(
             "Address = 10.0.0.2/32, fd00::2/128",
@@ -1329,7 +1264,7 @@ def self_test() -> None:
         try:
             validate_wireguard_confs(root)
         except ValidationError as exc:
-            if "duplicate WireGuard tunnel config" not in str(exc):
+            if "duplicate canonical host/port" not in str(exc):
                 raise
         else:
             raise ValidationError(
@@ -1338,8 +1273,8 @@ def self_test() -> None:
         finally:
             different_address_path.unlink(missing_ok=True)
 
-        # A different private key is a different authenticated WireGuard peer and
-        # must remain a separate downloadable configuration at the same endpoint.
+        # A different private key does not create another node at the same endpoint and
+        # port, so it must be rejected as a duplicate downloadable configuration.
         different_key = valid_conf.replace(
             f"PrivateKey = {valid_key_1}",
             "PrivateKey = " + base64.b64encode(bytes([7]) * 32).decode("ascii")
@@ -1347,10 +1282,14 @@ def self_test() -> None:
         different_key_path = wg_dir / "different-auth.conf"
         different_key_path.write_text(different_key, encoding="utf-8")
         try:
-            if validate_wireguard_confs(root) != 2:
-                raise ValidationError(
-                    "self-test incorrectly collapsed different WireGuard authentication keys"
-                )
+            validate_wireguard_confs(root)
+        except ValidationError as exc:
+            if "duplicate canonical host/port" not in str(exc):
+                raise
+        else:
+            raise ValidationError(
+                "self-test failed to reject different WireGuard keys at the same endpoint/port"
+            )
         finally:
             different_key_path.unlink(missing_ok=True)
 

@@ -856,15 +856,21 @@ namespace ProxyCollector.Collector
             // can resolve to multiple addresses across sources/runs; allowing that
             // transient DNS result to split a single advertised host caused semantic
             // duplicates in country/continent feeds and disagreed with the output validator.
-            string host = NormalizeIdentityHost(p.Host);
-            string port = (p.Port ?? "").Trim();
-            if ((host.Length == 0 || port.Length == 0) &&
-                Uri.TryCreate(p.Link, UriKind.Absolute, out var uri))
+            // The URI is the source of truth for public identity. FinalProxy.Host/Port
+            // can be enriched or rewritten during DNS, GeoIP, and alias processing; using
+            // those cached fields when present can split two identical published endpoints
+            // into separate groups. Always prefer the endpoint encoded in the actual link.
+            string host = "";
+            string port = "";
+            if (Uri.TryCreate(p.Link, UriKind.Absolute, out var uri) &&
+                !string.IsNullOrWhiteSpace(uri.Host))
             {
-                if (host.Length == 0) host = NormalizeIdentityHost(uri.Host);
-                if (port.Length == 0 && !uri.IsDefaultPort)
+                host = NormalizeIdentityHost(uri.Host);
+                if (!uri.IsDefaultPort && uri.Port > 0)
                     port = uri.Port.ToString(CultureInfo.InvariantCulture);
             }
+            if (host.Length == 0) host = NormalizeIdentityHost(p.Host);
+            if (port.Length == 0) port = (p.Port ?? "").Trim();
             if (int.TryParse(port, NumberStyles.Integer, CultureInfo.InvariantCulture, out int portNumber))
                 port = portNumber.ToString(CultureInfo.InvariantCulture);
 

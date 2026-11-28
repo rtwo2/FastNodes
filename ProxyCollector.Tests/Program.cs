@@ -1655,6 +1655,13 @@ internal static class Program
         Checks.Equal("2001:4860:4860::8888", ss!.Host, "Shadowsocks IPv6 host");
         Checks.Equal("8388", ss.Port, "Shadowsocks port");
         Checks.Equal("aes-128-gcm:CaseSensitive", ss.Credential, "Shadowsocks credentials");
+        Checks.That(CollectorType.ParseProxyLine(
+            $"ss://{ssUser}@2001:4860:4860::8888:8388#unbracketed") is null,
+            "SIP002 IPv6 endpoints without brackets are rejected instead of misreading an IPv6 segment as the port");
+        string legacyIpv6Payload = Convert.ToBase64String(Encoding.UTF8.GetBytes(
+            "aes-128-gcm:legacy-password@2001:4860:4860::8888:8388"));
+        Checks.That(CollectorType.ParseProxyLine($"ss://{legacyIpv6Payload}") is null,
+            "legacy Shadowsocks IPv6 endpoints without brackets are rejected");
 
         var ssSchemeAlias = CollectorType.ParseProxyLine(
             $"shadowsocks://{ssUser}@[2001:4860:4860::8888]:8388#ss-alias");

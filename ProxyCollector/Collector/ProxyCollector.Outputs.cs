@@ -883,7 +883,16 @@ namespace ProxyCollector.Collector
             }
 
             bool protocolUsesTlsSecurity = protocol is "vless" or "vmess";
-            bool implicitTlsSni = (protocolUsesTlsSecurity && !string.IsNullOrWhiteSpace(p.Security)) ||
+            // Some sources explicitly serialize security=false (or 0) instead of
+            // omitting the field. Those values do not enable TLS and must not invent
+            // an implicit SNI equal to the endpoint host; the output validator uses
+            // the same effective-SNI rule. Keep explicit SNI authoritative below.
+            string security = (p.Security ?? "").Trim();
+            bool hasTlsSecurity = security.Length > 0 &&
+                !security.Equals("none", StringComparison.OrdinalIgnoreCase) &&
+                !security.Equals("false", StringComparison.OrdinalIgnoreCase) &&
+                !security.Equals("0", StringComparison.OrdinalIgnoreCase);
+            bool implicitTlsSni = (protocolUsesTlsSecurity && hasTlsSecurity) ||
                 protocol is "trojan" or "hysteria" or "hysteria2" or "tuic" or "juicity" or "anytls" or "naive";
             string sni = !string.IsNullOrWhiteSpace(p.Sni)
                 ? NormalizeIdentityHost(p.Sni)

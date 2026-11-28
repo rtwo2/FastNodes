@@ -62,6 +62,33 @@ internal static class Program
         Checks.Equal(1, CollectorType.SelectBestEndpointProfiles(new[] { dnsAliasA, dnsAliasB }).Count,
             "one advertised hostname cannot split into duplicate public profiles because DNS resolved to different IPs");
 
+        const string falseSecurityUuid = "fb1ded22-6a97-43c5-a1af-c748b434a104";
+        var falseSecurityMinimal = new ProxyCollector.Collector.FinalProxy
+        {
+            Link = $"vless://{falseSecurityUuid}@104.64.205.75:55089?path=%2FFREE",
+            Proto = "vless", Host = "104.64.205.75", Port = "55089",
+            Credential = falseSecurityUuid, Security = ""
+        };
+        var falseSecurityTransportVariant = new ProxyCollector.Collector.FinalProxy
+        {
+            Link = $"vless://{falseSecurityUuid}@104.64.205.75:55089?security=false&fp=chrome&type=ws&headerType=none&host=m.zoom.us&path=%2fFRE",
+            Proto = "vless", Host = "104.64.205.75", Port = "55089",
+            Credential = falseSecurityUuid, Security = "false", Network = "ws"
+        };
+        Checks.Equal(1, CollectorType.SelectBestEndpointProfiles(
+                new[] { falseSecurityMinimal, falseSecurityTransportVariant }).Count,
+            "security=false and a transport Host header do not invent an implicit SNI or split one public endpoint/auth identity");
+
+        var explicitSniVariant = new ProxyCollector.Collector.FinalProxy
+        {
+            Link = $"vless://{falseSecurityUuid}@104.64.205.75:55089?security=false&sni=edge.example.net",
+            Proto = "vless", Host = "104.64.205.75", Port = "55089",
+            Credential = falseSecurityUuid, Security = "false", Sni = "edge.example.net"
+        };
+        Checks.Equal(2, CollectorType.SelectBestEndpointProfiles(
+                new[] { falseSecurityMinimal, falseSecurityTransportVariant, explicitSniVariant }).Count,
+            "an explicit distinct SNI remains a separate public identity even when security=false");
+
         Checks.Equal(0, CollectorType.CountRawLines(""),
             "empty source bodies contain zero raw lines");
         Checks.Equal(1, CollectorType.CountRawLines("one\n"),

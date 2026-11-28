@@ -208,7 +208,7 @@ def self_test() -> None:
         split_ipv4 = split_report["outputs"]["ipv4_only.txt"]
         assert split_ipv4["lines"] == 150, split_ipv4
         assert split_ipv4["previous_lines"] == 120, split_ipv4
-        assert split_ipv4["bytes"] == 300, split_ipv4
+        assert split_ipv4["bytes"] == 450, split_ipv4
         assert split_ipv4["previous_bytes"] == 300, split_ipv4
         (root / "ipv6_only.txt").write_text("v6\n" * 600, encoding="utf-8")
         category_report, category_errors = evaluate(root, baseline)

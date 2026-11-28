@@ -472,8 +472,8 @@ The collection pipeline can extract candidate share links from:
 - Clash/Mihomo YAML proxy lists.
 - Clash/Mihomo proxy-provider definitions.
 - VMess Base64-encoded JSON shares.
-- Shadowsocks Base64 user-info shares and URI-style shares.
-- SSR Base64-encoded shares.
+- Shadowsocks Base64 user-info shares and URI-style shares. Their Base64 payloads must decode as strict UTF-8; malformed credential bytes are rejected before publication.
+- SSR Base64-encoded shares, also decoded as strict UTF-8.
 - WireGuard URI shares and Base64-encoded configuration text.
 - Mieru simple-share and supported binary protobuf share formats.
 

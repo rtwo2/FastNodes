@@ -47,134 +47,73 @@ internal static class Program
         Checks.Equal("hysteria", CollectorType.NormalizeProto("hysteria"),
             "Hysteria v1 is not incorrectly merged with Hysteria2");
 
-        var hy2Alias = new ProxyCollector.Collector.FinalProxy
+        var firstEndpoint = new ProxyCollector.Collector.FinalProxy
         {
-            Link = "hy2://shared-auth@alias.example.net:443", Proto = "hy2",
-            Host = "alias.example.net", Port = "443", Credential = "shared-auth", Network = "udp", Security = "tls"
+            Link = "vless://first-secret@Node.Example.NET.:443?security=tls&sni=front-one.example.net",
+            Proto = "vless", Host = "Node.Example.NET.", Port = "443", Score = 1
         };
-        var hysteria2Canonical = new ProxyCollector.Collector.FinalProxy
+        var lowerPriorityVariant = new ProxyCollector.Collector.FinalProxy
         {
-            Link = "hysteria2://shared-auth@alias.example.net:443", Proto = "hysteria2",
-            Host = "alias.example.net", Port = "443", Credential = "shared-auth", Network = "udp", Security = "tls"
+            Link = "trojan://different-secret@node.example.net:443?sni=front-two.example.net",
+            Proto = "trojan", Host = "node.example.net", Port = "443", XrayVerified = true, Score = 999
         };
-        var hysteriaV1 = new ProxyCollector.Collector.FinalProxy
+        var anotherPort = new ProxyCollector.Collector.FinalProxy
         {
-            Link = "hysteria://user-c@alias.example.net:443", Proto = "hysteria",
-            Host = "alias.example.net", Port = "443", Credential = "user-c", Network = "udp", Security = "tls"
+            Link = "ss://different@node.example.net:8443", Proto = "ss",
+            Host = "node.example.net", Port = "8443"
         };
-        Checks.Equal(2, CollectorType.SelectBestEndpointProfiles(
-                new[] { hy2Alias, hysteria2Canonical, hysteriaV1 }).Count,
-            "Hysteria2 spelling aliases with the same auth collapse; Hysteria v1 with different auth remains separate");
+        var firstWinsCatalogue = CollectorType.SelectBestEndpointProfiles(
+            new[] { firstEndpoint, lowerPriorityVariant, anotherPort });
+        Checks.Equal(2, firstWinsCatalogue.Count,
+            "canonical hostname and numeric port are the only public-feed identity");
+        Checks.That(firstWinsCatalogue.Any(x => x.Link == firstEndpoint.Link) &&
+                    !firstWinsCatalogue.Any(x => x.Link == lowerPriorityVariant.Link),
+            "the first source-priority candidate wins despite stronger verification and score on a later duplicate");
+        var firstWinsMaster = CollectorType.DeduplicateFinalProxies(
+            new[] { firstEndpoint, lowerPriorityVariant, anotherPort });
+        Checks.Equal(2, firstWinsMaster.Count,
+            "the final safety guard uses the same canonical host+port key");
+        Checks.That(firstWinsMaster.Any(x => x.Link == firstEndpoint.Link) &&
+                    !firstWinsMaster.Any(x => x.Link == lowerPriorityVariant.Link),
+            "the final guard never replaces the first endpoint representative");
 
-        var dnsAliasA = new ProxyCollector.Collector.FinalProxy
+        var parsedVless = CollectorType.ParseProxyLine(
+            "vless://credential-a@Same.Example.NET.:443?security=tls&sni=first.example.net");
+        var parsedTrojan = CollectorType.ParseProxyLine(
+            "trojan://credential-b@same.example.net:443?sni=other.example.net");
+        var parsedDifferentPort = CollectorType.ParseProxyLine(
+            "trojan://credential-a@same.example.net:8443?sni=first.example.net");
+        Checks.That(parsedVless is not null && parsedTrojan is not null && parsedDifferentPort is not null,
+            "canonical host+port identity fixtures parse");
+        Checks.Equal(parsedVless!.EndpointPortKey, parsedTrojan!.EndpointPortKey,
+            "protocol, credentials and SNI do not change host+port identity");
+        Checks.That(parsedVless.EndpointPortKey != parsedDifferentPort!.EndpointPortKey,
+            "a different port is a different endpoint identity");
+        Checks.Equal(CollectorType.BuildEndpointPortKey("EXAMPLE.NET.", "0443"),
+            CollectorType.BuildEndpointPortKey("example.net", "443"),
+            "host casing, trailing dot and numeric port formatting normalize canonically");
+        Checks.Equal(CollectorType.BuildEndpointPortKey("::ffff:192.0.2.1", "443"),
+            CollectorType.BuildEndpointPortKey("192.0.2.1", "443"),
+            "IPv4-mapped IPv6 literals normalize to canonical IPv4");
+        Checks.That(CollectorType.BuildEndpointPortKey("node.example.net", "443") !=
+                    CollectorType.BuildEndpointPortKey("192.0.2.1", "443"),
+            "DNS does not silently merge a hostname and an IP literal into one identity");
+        var fallbackPriority = CollectorType.DeduplicateFallbackLinks(new[]
         {
-            Link = "vless://same-auth@multi.example.net:443", Proto = "vless",
-            Host = "multi.example.net", Port = "443", Credential = "same-auth",
-            Security = "tls", SelectionProfileKey = "resolved-ip-a"
-        };
-        var dnsAliasB = new ProxyCollector.Collector.FinalProxy
-        {
-            Link = "vless://same-auth@multi.example.net:443?type=ws", Proto = "vless",
-            Host = "multi.example.net", Port = "443", Credential = "same-auth",
-            Security = "tls", SelectionProfileKey = "resolved-ip-b"
-        };
-        Checks.Equal(1, CollectorType.SelectBestEndpointProfiles(new[] { dnsAliasA, dnsAliasB }).Count,
-            "one advertised hostname cannot split into duplicate public profiles because DNS resolved to different IPs");
-
-        const string ssSameAuthA =
-            "ss://" + "YWVzLTEyOC1nY206cGFzc3dvcmQ=" + "@www.gptcloudai.com:8388?dns=1.1.1.1#first";
-        const string ssSameAuthB =
-            "ss://" + "YWVzLTEyOC1nY206cGFzc3dvcmQ=" + "@www.gptcloudai.com:8388?dns=8.8.8.8#second";
-        const string ssDifferentAuth =
-            "ss://" + "YWVzLTEyOC1nY206b3RoZXI=" + "@www.gptcloudai.com:8388#different-password";
-        var ssPublishedA = new ProxyCollector.Collector.FinalProxy
-        {
-            Link = ssSameAuthA, Proto = "ss", Host = "www.gptcloudai.com", Port = "8388",
-            Credential = "stale-cached-credential-a"
-        };
-        var ssPublishedB = new ProxyCollector.Collector.FinalProxy
-        {
-            Link = ssSameAuthB, Proto = "ss", Host = "www.gptcloudai.com", Port = "8388",
-            Credential = "stale-cached-credential-b"
-        };
-        var ssPublishedDifferentAuth = new ProxyCollector.Collector.FinalProxy
-        {
-            Link = ssDifferentAuth, Proto = "ss", Host = "www.gptcloudai.com", Port = "8388",
-            Credential = "stale-cached-credential-a"
-        };
-        var ssPublishedCatalogue = CollectorType.SelectBestEndpointProfiles(
-            new[] { ssPublishedA, ssPublishedB, ssPublishedDifferentAuth });
-        Checks.Equal(2, ssPublishedCatalogue.Count,
-            "compact output identity is reparsed from the published SS URI, collapsing query/remark variants while preserving a different password");
-
-        var staleEndpointMetadataA = new ProxyCollector.Collector.FinalProxy
-        {
-            Link = "ss://YWVzLTEyOC1nY206cHc=@www.gptcloudai.com:8388",
-            Proto = "ss", Host = "192.0.2.10", Port = "8388",
-            Credential = "aes-128-gcm:pw"
-        };
-        var staleEndpointMetadataB = new ProxyCollector.Collector.FinalProxy
-        {
-            Link = "ss://YWVzLTEyOC1nY206cHc=@www.gptcloudai.com:8388?dns=1.1.1.1",
-            Proto = "ss", Host = "192.0.2.11", Port = "8388",
-            Credential = "aes-128-gcm:pw"
-        };
-        Checks.Equal(1, CollectorType.SelectBestEndpointProfiles(
-                new[] { staleEndpointMetadataA, staleEndpointMetadataB }).Count,
-            "published URI host, not stale DNS-enriched FinalProxy.Host, defines public endpoint identity");
-
-        const string wireguardAuthorityLink =
-            "wireguard://published-wg.example.net:51820?privatekey=private-key-material";
-        var wireguardAuthorityStaleMetadata = new ProxyCollector.Collector.FinalProxy
-        {
-            Link = wireguardAuthorityLink, Proto = "wireguard",
-            Host = "stale-wg-metadata.example.org", Port = "51820",
-            Credential = "private-key-material"
-        };
-        var wireguardAuthorityPublishedMetadata = new ProxyCollector.Collector.FinalProxy
-        {
-            Link = wireguardAuthorityLink, Proto = "wireguard",
-            Host = "published-wg.example.net", Port = "51820",
-            Credential = "private-key-material"
-        };
-        Checks.Equal(CollectorType.GetTopEndpointProfileKey(wireguardAuthorityPublishedMetadata),
-            CollectorType.GetTopEndpointProfileKey(wireguardAuthorityStaleMetadata),
-            "WireGuard authority URIs with query auth still use the published URI endpoint");
-
-        const string falseSecurityUuid = "fb1ded22-6a97-43c5-a1af-c748b434a104";
-        var falseSecurityMinimal = new ProxyCollector.Collector.FinalProxy
-        {
-            Link = $"vless://{falseSecurityUuid}@104.64.205.75:55089?path=%2FFREE",
-            Proto = "vless", Host = "104.64.205.75", Port = "55089",
-            Credential = falseSecurityUuid, Security = ""
-        };
-        var falseSecurityTransportVariant = new ProxyCollector.Collector.FinalProxy
-        {
-            Link = $"vless://{falseSecurityUuid}@104.64.205.75:55089?security=false&fp=chrome&type=ws&headerType=none&host=m.zoom.us&path=%2fFRE",
-            Proto = "vless", Host = "104.64.205.75", Port = "55089",
-            Credential = falseSecurityUuid, Security = "false", Network = "ws"
-        };
-        Checks.Equal(1, CollectorType.SelectBestEndpointProfiles(
-                new[] { falseSecurityMinimal, falseSecurityTransportVariant }).Count,
-            "security=false and a transport Host header do not invent an implicit SNI or split one public endpoint/auth identity");
-
-        var explicitSniVariant = new ProxyCollector.Collector.FinalProxy
-        {
-            Link = $"vless://{falseSecurityUuid}@104.64.205.75:55089?security=false&sni=edge.example.net",
-            Proto = "vless", Host = "104.64.205.75", Port = "55089",
-            Credential = falseSecurityUuid, Security = "false", Sni = "edge.example.net"
-        };
-        Checks.Equal(2, CollectorType.SelectBestEndpointProfiles(
-                new[] { falseSecurityMinimal, falseSecurityTransportVariant, explicitSniVariant }).Count,
-            "an explicit distinct SNI remains a separate public identity even when security=false");
-
-        var parsedFalseSecurityMinimal = CollectorType.ParseProxyLine(
-            $"vless://{falseSecurityUuid}@104.64.205.75:55089?path=%2FFREE");
-        var parsedFalseSecurityTransport = CollectorType.ParseProxyLine(
-            $"vless://{falseSecurityUuid}@104.64.205.75:55089?security=false&fp=chrome&type=ws&headerType=none&host=m.zoom.us&path=%2fFRE");
-        Checks.That(parsedFalseSecurityMinimal is not null && parsedFalseSecurityTransport is not null &&
-                    parsedFalseSecurityMinimal.SelectionProfileKey == parsedFalseSecurityTransport.SelectionProfileKey,
-            "historical verified-feed fallback uses the same false-security/no-implicit-SNI identity rule");
+            "vless://first-auth@fallback.example.net:443?sni=one.example.net",
+            "trojan://second-auth@FALLBACK.example.net:443?sni=two.example.net",
+            "vless://other-port@fallback.example.net:8443"
+        });
+        Checks.Equal(2, fallbackPriority.Count,
+            "last-good fallback uses endpoint+port identity too");
+        Checks.That(fallbackPriority[0].StartsWith("vless://first-auth@", StringComparison.Ordinal),
+            "last-good fallback preserves source-list order and keeps the first matching endpoint");
+        var mieruRangeA = CollectorType.BuildEndpointPortKey(
+            "mieru.example.net", "7000", "mierus://user:pass@mieru.example.net?port=7000-7010", "mieru");
+        var mieruRangeB = CollectorType.BuildEndpointPortKey(
+            "mieru.example.net", "7000", "mierus://user:pass@mieru.example.net?port=7000-7020", "mieru");
+        Checks.That(mieruRangeA != mieruRangeB,
+            "a Mieru port range remains the port component of endpoint identity");
 
         Checks.Equal(0, CollectorType.CountRawLines(""),
             "empty source bodies contain zero raw lines");
@@ -248,43 +187,32 @@ internal static class Program
         Checks.Equal(4, returnedAfterGap.VerifiedStreak, "a missed presence run preserves independent TLS verification history");
         Checks.Equal(5, returnedAfterGap.XrayStreak, "a missed presence run preserves independent Xray verification history");
 
-        var migratedNode = new ProxyCollector.Collector.ParsedProxy
+        var endpointHistoryNode = new ProxyCollector.Collector.ParsedProxy
         {
             Protocol = "vless", Host = "migration.example.net", Port = "443",
             Credential = "migration-user", Network = "tcp", Security = "tls"
         };
-        string previousHistoryKey = Convert.ToHexString(
-            SHA256.HashData(Encoding.UTF8.GetBytes(migratedNode.PreviousDeduplicationKey)), 0, 8);
-        var migratedHistory = new Dictionary<string, ProxyCollector.Collector.NodeHistory>(StringComparer.Ordinal)
+        string endpointHistoryKey = Convert.ToHexString(
+            SHA256.HashData(Encoding.UTF8.GetBytes(endpointHistoryNode.EndpointPortKey)), 0, 8);
+        var endpointHistory = new Dictionary<string, ProxyCollector.Collector.NodeHistory>(StringComparer.Ordinal)
         {
-            [previousHistoryKey] = new ProxyCollector.Collector.NodeHistory { Streak = 4 }
+            [endpointHistoryKey] = new ProxyCollector.Collector.NodeHistory { Streak = 4 }
         };
-        CollectorType.UpdateStreaks(migratedHistory, new List<ProxyCollector.Collector.ParsedProxy> { migratedNode });
-        Checks.Equal(5, migratedNode.Streak,
-            "presence streak migrates from the immediately previous JSON identity schema");
-
-        var oldWireGuardHistoryNode = new ProxyCollector.Collector.ParsedProxy
+        CollectorType.UpdateStreaks(endpointHistory,
+            new List<ProxyCollector.Collector.ParsedProxy> { endpointHistoryNode });
+        Checks.Equal(5, endpointHistoryNode.Streak,
+            "presence history is keyed only by canonical host+port");
+        var endpointDuplicate = new ProxyCollector.Collector.ParsedProxy
         {
-            Protocol = "wireguard", Host = "wg-migration.example.net", Port = "51820",
-            Network = "udp", PresharedKey = "old-psk-a"
+            Protocol = "trojan", Host = "MIGRATION.EXAMPLE.NET.", Port = "443",
+            Credential = "different-password"
         };
-        string ambiguousPreviousKey = Convert.ToHexString(
-            SHA256.HashData(Encoding.UTF8.GetBytes(oldWireGuardHistoryNode.PreviousDeduplicationKey)), 0, 8);
-        var ambiguousHistory = new Dictionary<string, ProxyCollector.Collector.NodeHistory>(StringComparer.Ordinal)
-        {
-            [ambiguousPreviousKey] = new ProxyCollector.Collector.NodeHistory { Streak = 9 }
-        };
-        var wireGuardPskB = new ProxyCollector.Collector.ParsedProxy
-        {
-            Protocol = "wireguard", Host = "wg-migration.example.net", Port = "51820",
-            Network = "udp", PresharedKey = "old-psk-b"
-        };
-        CollectorType.UpdateStreaks(ambiguousHistory,
-            new List<ProxyCollector.Collector.ParsedProxy> { oldWireGuardHistoryNode, wireGuardPskB });
-        Checks.Equal(1, oldWireGuardHistoryNode.Streak,
-            "ambiguous old history is not copied onto the first distinct PSK profile");
-        Checks.Equal(1, wireGuardPskB.Streak,
-            "ambiguous old history is not copied onto another distinct PSK profile");
+        CollectorType.UpdateStreaks(endpointHistory,
+            new List<ProxyCollector.Collector.ParsedProxy> { endpointHistoryNode, endpointDuplicate });
+        Checks.Equal(6, endpointHistoryNode.Streak,
+            "the first host+port entry owns presence history for that run");
+        Checks.Equal(0, endpointDuplicate.Streak,
+            "later duplicate profiles do not receive a separate history identity");
 
         var interleavedFamilies = HappyEyeballsConnector.OrderAddresses(new[]
         {
@@ -2290,25 +2218,9 @@ internal static class Program
                 System.Net.Sockets.AddressFamily.InterNetworkV6),
             "IPv4-only host is not included in IPv6-capable outputs");
 
-        var singleAliasAddress = System.Net.IPAddress.Parse("192.0.2.1");
-        string singleAliasKey = CollectorType.BuildAliasCanonicalHost(
-            "single.example.net", new[] { singleAliasAddress });
-        string literalAliasKey = CollectorType.BuildAliasCanonicalHost(
-            "192.0.2.1", new[] { singleAliasAddress });
-        Checks.Equal(literalAliasKey, singleAliasKey,
-            "a single-address hostname and its IP literal remain eligible for alias collapse");
-        var dualStackAliasAddresses = new[]
-        {
-            System.Net.IPAddress.Parse("192.0.2.1"),
-            System.Net.IPAddress.Parse("2001:db8::1")
-        };
-        string dualStackAliasKey = CollectorType.BuildAliasCanonicalHost(
-            "dual.example.net", dualStackAliasAddresses);
-        Checks.That(dualStackAliasKey != literalAliasKey,
-            "a multi-homed hostname is not collapsed into a literal that matches only one of its addresses");
-        Checks.Equal(dualStackAliasKey, CollectorType.BuildAliasCanonicalHost(
-                "another-dual.example.net", dualStackAliasAddresses.Reverse()),
-            "multi-homed alias identity is stable regardless of DNS answer ordering");
+        Checks.That(CollectorType.BuildEndpointPortKey("single.example.net", "443") !=
+                    CollectorType.BuildEndpointPortKey("192.0.2.1", "443"),
+            "hostname and literal-IP spellings stay distinct without DNS-based identity merging");
 
         var mappedV4 = System.Net.IPAddress.Parse("::ffff:65.109.219.162");
         Checks.That(CollectorType.HasAddressFamily(new[] { mappedV4 },

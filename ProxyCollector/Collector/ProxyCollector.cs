@@ -2963,7 +2963,13 @@ namespace ProxyCollector.Collector
             {
                 string key = HistKey(p.EndpointPortKey);
                 // Defensive first-wins handling for direct callers with repeated entries.
-                if (!seenNow.Add(key)) continue;
+                // A later duplicate does not own presence/stability state for this run.
+                if (!seenNow.Add(key))
+                {
+                    p.Streak = 0;
+                    p.IsStable = false;
+                    continue;
+                }
                 if (!history.TryGetValue(key, out var h))
                     h = history[key] = new NodeHistory { Streak = 0, Misses = 0 };
 

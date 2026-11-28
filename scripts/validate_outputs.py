@@ -957,7 +957,7 @@ def self_test() -> None:
         raise ValidationError("self-test failed to collapse equivalent SS and SSR endpoint/auth identities")
     with tempfile.TemporaryDirectory() as cross_tmp:
         cross_path = pathlib.Path(cross_tmp) / "cross-protocol-duplicate.txt"
-        cross_path.write_text(cross_ss + "\\n" + cross_ssr + "\\n", encoding="utf-8")
+        cross_path.write_text(cross_ss + "\n" + cross_ssr + "\n", encoding="utf-8")
         examples = duplicate_examples(cross_path)
         if not any("same endpoint/SNI/auth identity" in item for item in examples):
             raise ValidationError("self-test failed to detect a duplicate shared by SS and SSR")

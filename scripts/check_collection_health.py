@@ -164,10 +164,35 @@ def evaluate(root: pathlib.Path, baseline: dict | None = None,
         old_feed = feed_line_count(previous, name)
         new_feed = feed_line_count(files, name)
         if old_feed >= 100 and new_feed < math.ceil(old_feed * CATEGORY_WARNING_RETAINED):
+            review = {
+                "stable.txt": "inspect consecutive-run streak history, identity migration, and source-family coverage",
+                "curated.txt": "inspect the stable/TLS-qualified population and trusted-source labels",
+            }.get(name, "review profile selection and source-family coverage")
             warnings.append(
                 f"{name} dropped sharply: {old_feed:,} -> {new_feed:,} lines "
-                f"({new_feed / old_feed:.1%} retained; review profile selection and source-family coverage)"
+                f"({new_feed / old_feed:.1%} retained; {review})"
             )
+            if name in {"stable.txt", "curated.txt"} and new_feed < old_feed * 0.60:
+                warnings.append(
+                    f"QUALITY REVIEW: {name} lost more than 40% of its prior entries; "
+                    "compare history/streak migration and eligibility counts before changing selection policy"
+                )
+
+    tracked_feeds = ("everything.txt", "stable.txt", "curated.txt", "verified.txt",
+                     "verified_tls.txt", "top_ipv6.txt", "ipv4_only.txt", "ipv6_only.txt")
+    feed_contraction = {}
+    for name in tracked_feeds:
+        previous_count = feed_line_count(previous, name)
+        current_count = feed_line_count(files, name)
+        present = name in files or any(
+            re.fullmatch(rf"{re.escape(pathlib.PurePosixPath(name).stem)}_part[0-9]+\.txt", key)
+            for key in files
+        )
+        feed_contraction[name] = {
+            "previous_lines": previous_count if previous_count else None,
+            "current_lines": current_count if present else 0,
+            "retention_fraction": round(current_count / previous_count, 4) if previous_count else None,
+        }
 
     report = {
         "schema_version": 1, "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -177,7 +202,8 @@ def evaluate(root: pathlib.Path, baseline: dict | None = None,
                    "category_regression_warning_retained_fraction": CATEGORY_WARNING_RETAINED},
         "current": {"total_files": current["total_files"], "total_bytes": current["total_bytes"],
                     "total_mib": round(current["total_bytes"] / MIB, 2), "largest_files": largest},
-        "outputs": keys, "largest_growth_by_bytes": growth, "largest_shrink_by_bytes": shrink,
+        "outputs": keys, "feed_contraction": feed_contraction,
+        "largest_growth_by_bytes": growth, "largest_shrink_by_bytes": shrink,
         "warnings": warnings, "errors": errors
     }
     return report, errors
@@ -191,14 +217,21 @@ def self_test() -> None:
         (root / "everything_part2.txt").write_text("n\n" * 8_000, encoding="utf-8")
         (root / "top.txt").write_text("n\n" * 100, encoding="utf-8")
         (root / "verified.txt").write_text("n\n" * 100, encoding="utf-8")
+        (root / "stable.txt").write_text("s\n" * 100, encoding="utf-8")
+        (root / "curated.txt").write_text("c\n" * 40, encoding="utf-8")
         (root / "ipv6_only.txt").write_text("v6\n" * 1_000, encoding="utf-8")
         snap = inspect_tree(root)
         baseline = {"captured_at": "test", "total_bytes": snap["total_bytes"], "files": dict(snap["files"])}
         baseline["files"]["everything.txt"] = {"bytes": snap["files"]["everything.txt"]["bytes"] * 2, "lines": 15_000}
         baseline["files"]["everything_part2.txt"] = {"bytes": snap["files"]["everything_part2.txt"]["bytes"] * 2, "lines": 10_000}
+        baseline["files"]["stable.txt"] = {"bytes": 400, "lines": 200}
+        baseline["files"]["curated.txt"] = {"bytes": 200, "lines": 100}
         report, errors = evaluate(root, baseline)
         assert not errors, errors
         assert report["outputs"]["everything.txt"]["lines"] == 20_000
+        assert report["feed_contraction"]["stable.txt"]["retention_fraction"] == 0.5
+        assert report["feed_contraction"]["curated.txt"]["retention_fraction"] == 0.4
+        assert any("QUALITY REVIEW: curated.txt" in warning for warning in report["warnings"])
         (root / "ipv4_only.txt").write_text("v4\n" * 100, encoding="utf-8")
         (root / "ipv4_only_part2.txt").write_text("v4\n" * 50, encoding="utf-8")
         baseline["files"]["ipv4_only.txt"] = {"bytes": 200, "lines": 80}

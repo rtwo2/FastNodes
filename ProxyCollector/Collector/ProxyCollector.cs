@@ -1495,10 +1495,6 @@ namespace ProxyCollector.Collector
             var alive = uniqueProxies
                 .OrderBy(p => p.Host, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(p => int.TryParse(p.Port, out var pn) ? pn : 0)
-                .ThenBy(p => p.Protocol, StringComparer.OrdinalIgnoreCase)
-                // Same host/port/protocol may still describe different credentials or
-                // transports. The full canonical key makes remark suffix assignment stable.
-                .ThenBy(p => p.DeduplicationKey, StringComparer.Ordinal)
                 .ToList();
             LogSuccess($"Total proxies: {alive.Count}");
 
@@ -1884,9 +1880,9 @@ namespace ProxyCollector.Collector
 
             var deadNodeKeys = nodeEndpoints
                 .Where(ne => AllResolvedEndpointsRefused(ne.Addresses, ne.Port, deadSet))
-                .Select(ne => ne.Node.DeduplicationKey)
+                .Select(ne => ne.Node.EndpointPortKey)
                 .ToHashSet(StringComparer.Ordinal);
-            var result = proxies.Where(p => !deadNodeKeys.Contains(p.DeduplicationKey)).ToList();
+            var result = proxies.Where(p => !deadNodeKeys.Contains(p.EndpointPortKey)).ToList();
             LogWarning($"TCP-refused: dropped {proxies.Count - result.Count} nodes across {deadSet.Count} refused endpoints (all resolved addresses refused).");
             return result;
         }

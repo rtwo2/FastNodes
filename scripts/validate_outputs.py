@@ -940,6 +940,28 @@ def self_test() -> None:
     if semantic_subscription_identity(ss_a) == semantic_subscription_identity(ss_other_password):
         raise ValidationError("self-test incorrectly collapsed different Shadowsocks passwords")
 
+    # Cross-protocol service identity: an SS SIP002 URI and an SSR Base64 payload
+    # with the same endpoint and cipher/password must not survive as two public rows.
+    cross_password = "QozzuzLs2W32"
+    cross_ss = (
+        "ss://"
+        + base64.b64encode(f"aes-256-cfb:{cross_password}".encode()).decode("ascii")
+        + "@211.75.79.233:16505"
+    )
+    encoded_ssr_password = base64.urlsafe_b64encode(cross_password.encode()).decode("ascii").rstrip("=")
+    cross_ssr_payload = f"211.75.79.233:16505:origin:aes-256-cfb:plain:{encoded_ssr_password}"
+    cross_ssr = "ssr://" + base64.urlsafe_b64encode(
+        cross_ssr_payload.encode()
+    ).decode("ascii").rstrip("=")
+    if semantic_subscription_identity(cross_ss) != semantic_subscription_identity(cross_ssr):
+        raise ValidationError("self-test failed to collapse equivalent SS and SSR endpoint/auth identities")
+    with tempfile.TemporaryDirectory() as cross_tmp:
+        cross_path = pathlib.Path(cross_tmp) / "cross-protocol-duplicate.txt"
+        cross_path.write_text(cross_ss + "\\n" + cross_ssr + "\\n", encoding="utf-8")
+        examples = duplicate_examples(cross_path)
+        if not any("same endpoint/SNI/auth identity" in item for item in examples):
+            raise ValidationError("self-test failed to detect a duplicate shared by SS and SSR")
+
     mieru_a = "mierus://user:pass@same.example.net?profile=home&port=6666&protocol=UDP&mtu=1280&dns=1.1.1.1"
     mieru_b = "mierus://user:pass@same.example.net?profile=travel&port=6666&protocol=udp&mtu=1400&dns=8.8.8.8"
     if semantic_subscription_identity(mieru_a) != semantic_subscription_identity(mieru_b):

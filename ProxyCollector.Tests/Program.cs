@@ -64,13 +64,13 @@ internal static class Program
 
         var staleEndpointMetadataA = new ProxyCollector.Collector.FinalProxy
         {
-            Link = "ss://YWVzLTEyOC1nY206cHc=@www.gptclou dai.com:8388",
+            Link = "ss://YWVzLTEyOC1nY206cHc=@www.gptcloudai.com:8388",
             Proto = "ss", Host = "192.0.2.10", Port = "8388",
             Credential = "aes-128-gcm:pw"
         };
         var staleEndpointMetadataB = new ProxyCollector.Collector.FinalProxy
         {
-            Link = "ss://YWVzLTEyOC1nY206cHc=@www.gptclou dai.com:8388?dns=1.1.1.1",
+            Link = "ss://YWVzLTEyOC1nY206cHc=@www.gptcloudai.com:8388?dns=1.1.1.1",
             Proto = "ss", Host = "192.0.2.11", Port = "8388",
             Credential = "aes-128-gcm:pw"
         };

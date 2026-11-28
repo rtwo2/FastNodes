@@ -257,26 +257,22 @@ namespace ProxyCollector.Collector
                 string presharedKey = q.GetValueOrDefault("psk",
                     q.GetValueOrDefault("presharedkey", ""));
 
-                // v6.12: flow and obfs-password are part of a node's connection identity
-                // — links differing only by them are DIFFERENT nodes (and one variant is
-                // usually broken). They were previously unparsed, so both produced the
-                // same dedup key and one was silently discarded.
+                // Flow and obfs-password remain protocol settings used to build the
+                // selected profile's outbound and to configure its probes; they are not
+                // part of the canonical host+port identity.
                 string flow = q.GetValueOrDefault("flow", "");
                 string obfsPwd = scheme is "hysteria" or "hysteria2" or "hy2"
                     ? q.GetValueOrDefault("obfs-password", "") : "";
 
                 // Hysteria v1 puts its auth token in a query param ("auth"), not userinfo —
                 // unlike Hysteria2/TUIC/etc. which use the normal "user@host" position.
-                // Without this, Credential was always empty for v1 links, so two different
-                // v1 servers sharing a host:port would incorrectly look like duplicates.
+                // Preserve it for the actual outbound; it is not part of dedup identity.
                 string cred = Uri.UnescapeDataString(uri.UserInfo ?? "");
                 if (string.IsNullOrEmpty(cred) && scheme == "hysteria")
                     cred = q.GetValueOrDefault("auth", "");
 
-                // A WireGuard link can contain more source-specific/unknown query options
-                // than the exporter actually emits. Use the effective parsed tunnel as its
-                // identity so variants that produce the same downloadable config collapse
-                // in the master catalogue and every derived feed, not only in wireguard/.
+                // Decode the advertised WireGuard endpoint from its actual tunnel payload;
+                // imported links can contain a stale placeholder URI authority.
                 WgInfo? wireguardInfo = null;
                 if (scheme is "wireguard" or "wg")
                 {
@@ -290,8 +286,7 @@ namespace ProxyCollector.Collector
                         presharedKey = wireguardInfo.PresharedKey ?? presharedKey;
 
                         // These generic URI fields describe TLS/stream transports and
-                        // are not consumed by a WireGuard tunnel. Do not let stray
-                        // source decorations keep identical exported tunnels apart.
+                        // are not consumed by a WireGuard tunnel.
                         net = "udp";
                         sec = "";
                         sni = "";
@@ -306,15 +301,6 @@ namespace ProxyCollector.Collector
                             q.GetValueOrDefault("private_key", ""));
                     }
                 }
-
-                // Exact WireGuard configuration identity retains all exported tunnel
-                // settings for parsing/testing. Public output identity is narrower and is
-                // built later from endpoint, port, SNI and authentication material.
-                string[] identityExcludedOptions =
-                {
-                    "security", "type", "sni", "path", "pbk", "sid", "flow",
-                    "obfs-password", "auth"
-                };
 
                 return new ParsedProxy
                 {
@@ -674,10 +660,9 @@ namespace ProxyCollector.Collector
                     return null;
 
                 var q = ParseQuery(query);
-                // obfsparam/protoparam are per-connection options. For TLS-based
-                // SSR obfuscation, obfsparam is the TLS server name and must stay a
-                // separate public endpoint identity; other obfs modes keep it as an
-                // ordinary connection option only.
+                // obfsparam/protoparam are per-connection options. For TLS-based SSR
+                // obfuscation, obfsparam configures the TLS SNI; it does not split the
+                // canonical endpoint+port identity.
                 string obfsParameter = q.GetValueOrDefault("obfsparam", "");
                 string effectiveSni = obfs.StartsWith("tls", StringComparison.OrdinalIgnoreCase)
                     ? obfsParameter
@@ -899,10 +884,9 @@ namespace ProxyCollector.Collector
                 !value.Equals("0", StringComparison.OrdinalIgnoreCase);
         }
 
-        // Resolve the SNI that participates in public endpoint identity. An explicit
-        // server name always wins. Only protocols whose TLS behavior is known to be
-        // enabled by their URI semantics receive an implicit endpoint-host fallback.
-        // Transport HTTP Host/authority, paths, and DNS aliases are not SNI.
+        // Resolve the TLS server name used for a handshake/outbound. This is protocol
+        // configuration, not part of the canonical host+port node identity. An explicit
+        // server name wins; only known TLS protocols receive an implicit host fallback.
         internal static string ResolveEffectiveSni(
             string? protocol, string? endpointHost, string? security, string? explicitSni)
         {

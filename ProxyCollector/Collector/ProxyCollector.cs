@@ -2285,7 +2285,8 @@ namespace ProxyCollector.Collector
             ParsedProxy p, string tag, string? connectAddress = null)
         {
             // Socket destination may be pinned to a previously vetted DNS answer.
-            // Protocol identity stays based on the original link and hostname.
+            // The canonical node key stays based on the advertised hostname and port;
+            // this socket address is only a network optimization for a specific probe.
             string endpointAddress = string.IsNullOrWhiteSpace(connectAddress) ? p.Host : connectAddress;
             string proto = NormalizeProto(p.Protocol);
             var q = QueryFromBaseLink(p);
@@ -3037,8 +3038,10 @@ namespace ProxyCollector.Collector
                 .ToList();
             if (candidates.Count == 0) { LogInfo("TLS verify: no candidates."); return; }
 
-            // Endpoint dedup — handshake outcome belongs to (IP, port, SNI), not the
-            // credential. Same pattern as the TCP filter.
+            // TLS probe coalescing is distinct from node deduplication. The catalogue
+            // already contains one node per advertised host+port. SNI remains in this
+            // probe key because changing it changes the TLS handshake being tested;
+            // sharing results across different SNI values would mislabel TLS evidence.
             var endpoints = new List<(string Ip, int Port, string Sni, IPAddress Addr)>();
             var endpointIndex = new HashSet<(string, int, string)>();
             var nodeEndpoints = new List<(ParsedProxy Node, string Ip, int Port, string Sni)>();

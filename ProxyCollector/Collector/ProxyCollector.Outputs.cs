@@ -66,8 +66,8 @@ namespace ProxyCollector.Collector
 
         private async Task SaveAllCategories(List<FinalProxy> proxies, string sourceReportCsv)
         {
-            // RunFullCollectionMode performs the exact-identity audit immediately before
-            // this single output boundary, so category generation does not repeat O(n)
+            // RunFullCollectionMode performs the canonical host+port audit immediately
+            // before this output boundary, so category generation does not repeat O(n)
             // grouping over the full catalogue.
             var root = Directory.GetCurrentDirectory();
             var finalSub = Path.Combine(root, "sub");
@@ -264,9 +264,8 @@ namespace ProxyCollector.Collector
             // NekoBox's JSON parser has a bug with WireGuard outbounds, so we output
             // Clash YAML which NekoBox parses perfectly. The official WireGuard app
             // imports .conf files. We output BOTH so either client can use the data.
-            // All feeds are projections of the same canonical catalogue. Keep a second
-            // format-aware identity guard here because multiple URI representations can
-            // serialize to the exact same downloadable WireGuard config.
+            // All feeds are projections of the same canonical catalogue. Keep a final
+            // endpoint+port guard here so only one WG .conf/YAML pair is exported per node.
             var wgNodes = SelectCatalogueProfilesForCategory(catalogueProfiles, x => x.Proto == "wireguard");
             if (wgNodes.Count > 0)
             {
@@ -434,15 +433,14 @@ namespace ProxyCollector.Collector
 
                     if (!isUnsafeAddress)
                     {
-                        // Apply the same DNS alias normalization as the current-run
-                        // catalogue, so historical host/IP spellings cannot reintroduce
-                        // duplicates into verified_last_good.txt.
+                        // Keep the advertised canonical host+port. DNS above is only a
+                        // safety check; it never merges a hostname with a literal IP.
                         safe[index] = (link, parsed);
                     }
                 });
 
-            // Preserve the prior evidence ordering: the first safe link for an endpoint
-            // + port + effective SNI is the representative in the historical snapshot.
+            // Preserve the saved snapshot order: the first safe link for each canonical
+            // host+port is the representative in the historical fallback.
             var filtered = new List<string>();
             var seenProfiles = new HashSet<string>(StringComparer.Ordinal);
             foreach (var item in safe)

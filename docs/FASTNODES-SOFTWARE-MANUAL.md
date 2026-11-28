@@ -16,7 +16,7 @@ Collector source version: v6.24 · Cloudflare Worker source: v3.4
 ---
 
 > **Document status**  
-> This manual describes the proposed implementation in the canonical-host+port deduplication change, based on the main commit above. It is the detailed technical and operations reference; the README remains the quick-start page. The README remains the quick-start page; this manual is the deeper reference. When code or workflow behavior changes, update the corresponding section here in the same pull request.
+> This manual describes the proposed canonical host+port deduplication implementation based on the main commit above. The README remains the quick-start page; this manual is the deeper reference. When code or workflow behavior changes, update the corresponding section here in the same pull request.
 
 ## Document control
 
@@ -168,7 +168,7 @@ The main branch contains the source implementation, tests, scripts, documentatio
 | .github/workflows/ci.yml | Pull-request build and test workflow |
 | ProxyCollector/ | .NET collector application |
 | ProxyCollector/Collector/ProxyCollector.cs | Collection orchestration, network filters, probe stages, and profile/history logic |
-| ProxyCollector/Collector/ProxyCollector.Parsing.cs | Share-link parsing and canonical parser identity |
+| ProxyCollector/Collector/ProxyCollector.Parsing.cs | Share-link parsing and canonical host+port extraction |
 | ProxyCollector/Collector/ProxyCollector.Outputs.cs | Ranking, output selection, serialization, validation-facing report generation, and WireGuard export logic |
 | ProxyCollector/Configuration/CollectorConfig.cs | Reads and normalizes the source-list environment variable |
 | ProxyCollector/Services/SourceFetcher.cs | Concurrent source and nested provider fetching |
@@ -177,7 +177,7 @@ The main branch contains the source implementation, tests, scripts, documentatio
 | ProxyCollector/Services/HappyEyeballsConnector.cs | Address-family connection ordering/racing |
 | ProxyCollector/Services/IPToCountryResolver.cs | DNS caching and GeoIP lookups |
 | ProxyCollector/Services/XrayConnectivityProbe.cs | Xray integration-probe support |
-| ProxyCollector.Tests/ | Parser, identity, ranking, filtering, and regression assertions |
+| ProxyCollector.Tests/ | Parser, host+port deduplication, ranking, filtering, and regression assertions |
 | ProxyCollector.IntegrationTests/ | Network and Xray integration tests |
 | scripts/validate_outputs.py | Structural validation of generated subscriptions |
 | scripts/check_collection_health.py | Output regression, retention, and file-size checks |
@@ -645,7 +645,7 @@ A negative result from a remote runner is often inconclusive for the subscriber.
 
 The TLS stage selects TCP/TLS-capable candidates and attempts a handshake using the effective SNI. UDP/QUIC profiles are not eligible for this stage.
 
-The current implementation uses a bounded stage budget and per-probe timeout. Repeated canonical endpoint+port combinations are deduplicated so that the same handshake is not needlessly repeated for every credential variant.
+The current implementation uses a bounded stage budget and per-probe timeout. The selected catalogue contains one node per advertised host+port before TLS probing. TLS probe requests are coalesced only when resolved IP, port and SNI all match: SNI remains part of the handshake request, not the node identity, because a different SNI must be tested separately.
 
 The dedicated partial TLS probe intentionally does not validate certificate identity. A successful handshake is useful connectivity evidence, but it is not the same as a fully authenticated TLS connection or a working proxy.
 
@@ -902,7 +902,7 @@ Large unexplained reductions in secondary categories such as stable, curated, IP
 
 ## 14.3 Structural output validation
 
-The validator checks supported subscription syntax, required files, size and part rules, endpoint identity, and duplicate identity across generated outputs. It independently decodes supported opaque share formats when it needs to determine the endpoint.
+The validator checks supported subscription syntax, required files, size and part rules, canonical host+port extraction, and duplicate host+port pairs across generated outputs. It independently decodes supported opaque share formats when it needs to determine the endpoint.
 
 Validation should be treated as a final publication gate, not an optional cosmetic check.
 
@@ -1058,7 +1058,7 @@ From the repository root:
 
     dotnet run --configuration Release --project ProxyCollector.Tests
 
-This executable test harness covers parser behavior and regression cases such as endpoint identity, authentication-aware deduplication, SNI normalization, protocol handling, and output-selection rules.
+This executable test harness covers parser behavior and regression cases such as canonical host+port deduplication, first-source-wins selection, SNI normalization for TLS, protocol handling, and output-selection rules.
 
 ## 17.4 Run network/Xray integration tests
 

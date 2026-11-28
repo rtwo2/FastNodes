@@ -722,13 +722,8 @@ def validate_wireguard_conf(path: pathlib.Path) -> tuple:
     if reserved and (len(reserved) != 3 or any(not item.isdigit() or int(item) > 255 for item in reserved)):
         raise ValidationError(f"{path}: invalid WireGuard Reserved bytes")
 
-    try:
-        normalized_host = ipaddress.ip_address(host).compressed
-    except ValueError:
-        normalized_host = host.rstrip(".").encode("idna").decode("ascii").lower()
-
-    # WireGuard .conf files use the exact same host+port identity as every feed.
-    return normalized_host, int(port_text)
+    # WireGuard .conf files use the exact same host+port canonicalizer as every feed.
+    return _normalize_identity_host(host), int(port_text)
 
 def validate_wireguard_confs(root: pathlib.Path) -> int:
     directory = root / "wireguard"
@@ -989,7 +984,7 @@ def self_test() -> None:
     vless_a = "vless://same-secret@same.example.net:443?security=tls&type=ws&sni=front.example.net&path=%2Fedge&fp=chrome&dns=1.1.1.1&mtu=1280&name=source-a"
     vless_b = "trojan://same-secret@same.example.net:443?sni=front.example.net&mtu=1420&name=source-b&dns=8.8.8.8"
     if semantic_subscription_identity(vless_a) != semantic_subscription_identity(vless_b):
-        raise ValidationError("self-test failed to collapse same-auth cross-protocol/local-metadata variants")
+        raise ValidationError("self-test failed to collapse different protocol/metadata variants at the same host+port")
     with tempfile.TemporaryDirectory() as duplicate_tmp:
         duplicate_path = pathlib.Path(duplicate_tmp) / "duplicate.txt"
         duplicate_path.write_text(vless_a + "\n" + vless_b + "\n", encoding="utf-8")
@@ -1112,7 +1107,7 @@ def self_test() -> None:
             raise ValidationError("self-test allowed malformed JSON-as-Shadowsocks into a generated feed")
 
     # Cross-protocol service identity: an SS SIP002 URI and an SSR Base64 payload
-    # with the same endpoint and cipher/password must not survive as two public rows.
+    # with the same canonical host+port must not survive as two public rows.
     cross_password = "QozzuzLs2W32"
     cross_ss = (
         "ss://"
@@ -1209,10 +1204,10 @@ def self_test() -> None:
             "PersistentKeepalive = 25\n"
             "MTU = 1380\n"
         )
-        # Duplicate the first authenticated peer in Clash YAML: this must be
+        # Duplicate the first endpoint+port in Clash YAML: this must be
         # rejected even though the block name is different.
         duplicate_yaml = yaml + (
-            '  - name: "WG duplicate auth"\n'
+            '  - name: "WG duplicate endpoint"\n'
             '    type: wireguard\n'
             '    server: "2001:db8::1"\n'
             '    port: 51820\n'

@@ -1422,10 +1422,10 @@ namespace ProxyCollector.Collector
                 string link = (raw ?? "").Trim();
                 if (link.Length == 0) continue;
                 var parsed = ParseProxyLine(link);
-                string key = parsed?.EndpointPortKey ?? "raw:" + link;
+                if (parsed is null) continue;
                 // Last-good snapshots are stored in evidence order. Preserve the first
                 // viable representative instead of alphabetizing away that ranking.
-                if (seen.Add(key)) result.Add(link);
+                if (seen.Add(parsed.EndpointPortKey)) result.Add(link);
             }
             return result;
         }

@@ -217,7 +217,8 @@ namespace ProxyCollector.Collector
                 catch { return null; }
             }
 
-            if (baseLink.StartsWith("ss://", StringComparison.OrdinalIgnoreCase))
+            if (baseLink.StartsWith("ss://", StringComparison.OrdinalIgnoreCase) ||
+                baseLink.StartsWith("shadowsocks://", StringComparison.OrdinalIgnoreCase))
                 return ParseShadowsocksLink(baseLink);
 
             if (baseLink.StartsWith("ssr://", StringComparison.OrdinalIgnoreCase))
@@ -717,6 +718,13 @@ namespace ProxyCollector.Collector
             return Encoding.UTF8.GetString(Convert.FromBase64String(s));
         }
 
+        // Shadowsocks cipher names are protocol tokens, not arbitrary credential text.
+        // The broad grammar keeps legacy ciphers such as aes-256-cfb eligible even when
+        // the pinned Xray version cannot probe them; malformed JSON-as-userinfo is rejected.
+        internal static bool IsValidShadowsocksMethod(string? method)
+            => !string.IsNullOrWhiteSpace(method) &&
+               Regex.IsMatch(method, @"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", RegexOptions.CultureInvariant);
+
         // Handles both real-world ss:// forms:
         //   SIP002 mixed:  ss://BASE64(method:password)@host:port?params#remark
         //   Legacy:        ss://BASE64(method:password@host:port)#remark
@@ -729,7 +737,9 @@ namespace ProxyCollector.Collector
         {
             try
             {
-                string rest = baseLink["ss://".Length..];
+                int schemeDelimiter = baseLink.IndexOf("://", StringComparison.Ordinal);
+                if (schemeDelimiter < 0) return null;
+                string rest = baseLink[(schemeDelimiter + 3)..];
                 int atIdx = rest.IndexOf('@');
 
                 if (atIdx > 0)
@@ -758,7 +768,7 @@ namespace ProxyCollector.Collector
                         }
                     }
 
-                    if (string.IsNullOrWhiteSpace(method) || string.IsNullOrEmpty(password)) return null;
+                    if (!IsValidShadowsocksMethod(method) || string.IsNullOrEmpty(password)) return null;
 
                     int qIdx = hostPart.IndexOf('?');
                     string hostPort = qIdx >= 0 ? hostPart[..qIdx] : hostPart;
@@ -798,7 +808,7 @@ namespace ProxyCollector.Collector
                 if (c2 <= 0) return null;
                 string method2 = userPart2[..c2];
                 string password2 = userPart2[(c2 + 1)..];
-                if (string.IsNullOrWhiteSpace(method2) || string.IsNullOrEmpty(password2)) return null;
+                if (!IsValidShadowsocksMethod(method2) || string.IsNullOrEmpty(password2)) return null;
 
                 int colonIdx2 = hostPort2.LastIndexOf(':');
                 if (colonIdx2 <= 0) return null;

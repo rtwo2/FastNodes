@@ -4082,7 +4082,7 @@ namespace ProxyCollector.Collector
         {
             string method = ob.TryGetProperty("method", out var m) ? m.GetString() ?? "" : "";
             string password = ob.TryGetProperty("password", out var p) ? p.GetString() ?? "" : "";
-            if (string.IsNullOrEmpty(method) || string.IsNullOrEmpty(password)) return null;
+            if (!IsValidShadowsocksMethod(method) || string.IsNullOrEmpty(password)) return null;
 
             string userinfo = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{method}:{password}"));
             string plugin = ob.TryGetProperty("plugin", out var pluginEl) &&

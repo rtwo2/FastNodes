@@ -201,6 +201,11 @@ def _vmess_json_identity(line: str) -> tuple | None:
         return None
 
 
+def _is_valid_ss_method(method: str) -> bool:
+    """Accept cipher-token syntax without limiting subscription methods to Xray's probe set."""
+    return re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", method) is not None
+
+
 def _ss_identity(line: str) -> tuple | None:
     """Parse both SIP002 and legacy base64 Shadowsocks links."""
     try:
@@ -225,6 +230,8 @@ def _ss_identity(line: str) -> tuple | None:
         if ":" not in decoded_credential:
             return None
         cipher, password = decoded_credential.split(":", 1)
+        if not _is_valid_ss_method(cipher) or not password:
+            return None
         credential = cipher.lower() + ":" + password
 
         if host_port.startswith("["):
@@ -493,6 +500,20 @@ def validate_lines(path: pathlib.Path) -> tuple[int, int]:
         raise ValidationError(
             f"{path}: {len(malformed)} malformed subscription line(s): {sample}"
         )
+
+    # Do not let malformed SS links silently escape semantic validation. In
+    # particular, a Base64 JSON payload contains colons and was previously accepted
+    # as a bogus cipher/password pair by both the collector and this validator.
+    for line_number, line in enumerate(text.splitlines(), 1):
+        value = line.strip()
+        if not value:
+            continue
+        scheme = value.split("://", 1)[0].lower() if "://" in value else ""
+        if scheme in {"ss", "shadowsocks"} and _ss_identity(value) is None:
+            raise ValidationError(
+                f"{path}: invalid Shadowsocks share link at line {line_number} "
+                "(malformed cipher token, credentials, endpoint, or port)"
+            )
 
     counts = Counter(lines)
     duplicates = sum(n - 1 for n in counts.values() if n > 1)
@@ -939,6 +960,40 @@ def self_test() -> None:
     ss_other_password = "ss://YWVzLTEyOC1nY206b3RoZXI=@same.example.net:8388"
     if semantic_subscription_identity(ss_a) == semantic_subscription_identity(ss_other_password):
         raise ValidationError("self-test incorrectly collapsed different Shadowsocks passwords")
+
+    ss_scheme_alias = ss_a.replace("ss://", "shadowsocks://", 1)
+    if semantic_subscription_identity(ss_a) != semantic_subscription_identity(ss_scheme_alias):
+        raise ValidationError("self-test failed to normalize the shadowsocks:// scheme alias")
+
+    # A JSON document encoded as the SIP002 userinfo is not a cipher: older
+    # code split it at JSON's first colon and mistook the resulting fragments for
+    # a method/password pair. Reject it, including in final-file validation.
+    json_payload = json.dumps({
+        "add": "www.gptcloudai.com", "aid": "0", "alpn": "",
+        "fp": "", "host": "", "id": "e70a5b70-f63c-4450-af8b-94990"
+    }, separators=(",", ":"))
+    json_as_ss = (
+        "ss://" + base64.b64encode(json_payload.encode()).decode("ascii")
+        + "@www.gptcloudai.com:8388"
+    )
+    if _ss_identity(json_as_ss) is not None or semantic_subscription_identity(json_as_ss) is not None:
+        raise ValidationError("self-test accepted a JSON payload as a Shadowsocks credential")
+    legacy_ss_for_syntax = (
+        "ss://" + base64.b64encode("aes-256-cfb:legacy-secret".encode()).decode("ascii")
+        + "@legacy.example.net:8388"
+    )
+    if _ss_identity(legacy_ss_for_syntax) is None:
+        raise ValidationError("self-test rejected a valid legacy Shadowsocks cipher token")
+    with tempfile.TemporaryDirectory() as ss_tmp:
+        ss_path = pathlib.Path(ss_tmp) / "malformed-ss.txt"
+        ss_path.write_text(json_as_ss + "\n", encoding="utf-8")
+        try:
+            validate_lines(ss_path)
+        except ValidationError as exc:
+            if "invalid Shadowsocks share link" not in str(exc):
+                raise
+        else:
+            raise ValidationError("self-test allowed malformed JSON-as-Shadowsocks into a generated feed")
 
     # Cross-protocol service identity: an SS SIP002 URI and an SSR Base64 payload
     # with the same endpoint and cipher/password must not survive as two public rows.

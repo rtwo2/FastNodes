@@ -179,6 +179,21 @@ def wireguard_uri_identity(line: str) -> tuple | None:
         return None
 
 
+def _effective_sni(scheme: str, endpoint_host: str, security: str, explicit_sni: str) -> str:
+    """Mirror the collector's protocol-aware effective TLS SNI resolution."""
+    explicit = (explicit_sni or "").strip()
+    if explicit:
+        return _normalize_identity_host(explicit)
+    scheme = {"hy2": "hysteria2", "mierus": "mieru"}.get(scheme.lower(), scheme.lower())
+    security = (security or "").strip().lower()
+    tls_enabled = bool(security) and security not in {"none", "false", "0"}
+    implicit_tls = (
+        (scheme in {"vless", "vmess"} and tls_enabled) or
+        scheme in {"trojan", "hysteria", "hysteria2", "tuic", "juicity", "anytls", "naive"}
+    )
+    return _normalize_identity_host(endpoint_host) if implicit_tls else ""
+
+
 def _vmess_json_identity(line: str) -> tuple | None:
     try:
         payload = _decode_urlsafe_base64(line.split("://", 1)[1].split("#", 1)[0])
@@ -191,9 +206,7 @@ def _vmess_json_identity(line: str) -> tuple | None:
         port = int(root.get("port", 443) or 443)
         security = str(root.get("tls", "") or "").strip().lower()
         sni_value = str(root.get("sni", "") or "").strip()
-        sni = _normalize_identity_host(sni_value) if sni_value else (
-            host if security not in {"", "none", "false", "0"} else ""
-        )
+        sni = _effective_sni("vmess", host, security, sni_value)
         credential = _normalize_uuid_credential(str(root.get("id", "") or ""))
         aid = int(root.get("aid", 0) or 0)
         return host, port, sni, credential, "", "", "", "", "", aid
@@ -324,18 +337,12 @@ def semantic_subscription_identity(line: str) -> tuple | None:
             port = parsed.port or defaults.get(scheme, 443)
 
         sni_value = params.get("sni", "").strip()
-        if scheme in {"mieru"}:
+        if scheme == "mieru":
             sni = ""
         elif scheme == "ss":
             sni = _normalize_identity_host(params.get("host", "")) if params.get("host") else ""
         else:
-            security = params.get("security", "").strip().lower()
-            protocol_uses_tls_security = scheme in {"vless", "vmess"}
-            implicit_tls = (
-                (protocol_uses_tls_security and security not in {"", "none", "false", "0"}) or
-                scheme in {"trojan", "hysteria", "hysteria2", "tuic", "juicity", "anytls", "naive"}
-            )
-            sni = _normalize_identity_host(sni_value) if sni_value else (host if implicit_tls else "")
+            sni = _effective_sni(scheme, host, params.get("security", ""), sni_value)
 
         credential = unquote(parsed.username or "")
         if parsed.password is not None:
@@ -927,6 +934,17 @@ def self_test() -> None:
     wg_uri_other_port = "wireguard://private@wg.example.net:51821?pk=server&ip=10.0.0.2%2F32"
     if semantic_subscription_identity(wg_uri_a) == semantic_subscription_identity(wg_uri_other_port):
         raise ValidationError("self-test incorrectly collapsed different WireGuard ports")
+
+    if _effective_sni("vless", "endpoint.example.net", "false", "") != "":
+        raise ValidationError("self-test invented implicit SNI for VLESS security=false")
+    if _effective_sni("vmess", "endpoint.example.net", "0", "") != "":
+        raise ValidationError("self-test invented implicit SNI for VMess security=0")
+    if _effective_sni("trojan", "endpoint.example.net", "", "") != "endpoint.example.net":
+        raise ValidationError("self-test omitted TLS-native implicit SNI")
+    if _effective_sni("vless", "endpoint.example.net", "none", "FRONT.example.net.") != "front.example.net":
+        raise ValidationError("self-test did not prioritize and normalize explicit SNI")
+    if _effective_sni("socks5", "endpoint.example.net", "", "") != "":
+        raise ValidationError("self-test invented SNI for a non-TLS protocol")
 
     vless_a = "vless://same-secret@same.example.net:443?security=tls&type=ws&sni=front.example.net&path=%2Fedge&fp=chrome&dns=1.1.1.1&mtu=1280&name=source-a"
     vless_b = "trojan://same-secret@same.example.net:443?sni=front.example.net&mtu=1420&name=source-b&dns=8.8.8.8"

@@ -1656,6 +1656,13 @@ internal static class Program
         Checks.Equal("8388", ss.Port, "Shadowsocks port");
         Checks.Equal("aes-128-gcm:CaseSensitive", ss.Credential, "Shadowsocks credentials");
 
+        var ssSchemeAlias = CollectorType.ParseProxyLine(
+            $"shadowsocks://{ssUser}@[2001:4860:4860::8888]:8388#ss-alias");
+        Checks.That(ssSchemeAlias is not null && ssSchemeAlias.Protocol == "ss",
+            "the shadowsocks:// scheme alias uses the dedicated SIP002 parser");
+        Checks.Equal(ss!.SelectionProfileKey, ssSchemeAlias!.SelectionProfileKey,
+            "ss:// and shadowsocks:// aliases share the same endpoint/SNI/auth selection identity");
+
         const string mieruSimpleShare =
             "mierus://alice:Pass%40Word@mieru.example.net?handshake-mode=HANDSHAKE_NO_WAIT&mtu=1400&multiplexing=MULTIPLEXING_HIGH&port=6666&port=9998-9999&profile=default&protocol=TCP&protocol=UDP&traffic-pattern=GgQIARAK#Mieru%20edge";
         var mieruLinks = CollectorType.DecodeAndExtractLines(mieruSimpleShare, "https://example.net/mieru-subscription.txt");

@@ -819,10 +819,21 @@ namespace ProxyCollector.Collector
         internal static List<FinalProxy> SelectCurrentVerifiedProfiles(IEnumerable<FinalProxy> candidates)
             => SelectBestEndpointProfiles(candidates.Where(x => x.XrayVerified));
 
+        // Final subscription text is the source of truth for public endpoint identity.
+        // Reparse the serialized link so cached FinalProxy metadata cannot cause two
+        // links that publish the same endpoint/SNI/auth tuple to escape compaction.
+        // Test fixtures and legacy records with non-parseable links retain the
+        // field-based fallback used by the ranking helpers.
+        internal static string GetPublishedEndpointProfileKey(FinalProxy proxy)
+        {
+            var parsed = ParseProxyLine(proxy.Link);
+            return parsed?.SelectionProfileKey ?? GetTopEndpointProfileKey(proxy);
+        }
+
         internal static List<FinalProxy> SelectBestEndpointProfiles(IEnumerable<FinalProxy> candidates)
             => candidates
                 .Where(x => !string.IsNullOrWhiteSpace(x.Link))
-                .GroupBy(GetTopEndpointProfileKey, StringComparer.Ordinal)
+                .GroupBy(GetPublishedEndpointProfileKey, StringComparer.Ordinal)
                 .Select(group => group
                     .OrderByDescending(x => x.XrayVerified)
                     .ThenByDescending(x => x.TlsVerified || x.EdgeVerified)

@@ -196,7 +196,7 @@ namespace ProxyCollector.Collector
                 .OrderBy(g => g.Key)
                 .Select(g => $"{GetTopEvidenceLaneName(g.First())}={g.Count()}"));
             int topNativeCount = top.Count(IsTopProbeLimitedProtocol);
-            int topDistinctProfiles = top.Select(GetTopEndpointProfileKey)
+            int topDistinctProfiles = top.Select(GetCanonicalEndpointKey)
                 .Distinct(StringComparer.Ordinal).Count();
             LogSuccess($"Saved top.txt ({top.Count}) — evidence-stratified ranking; " +
                        $"IPv6 {topIpv6Count}, native/QUIC probe-limited {topNativeCount}, " +
@@ -220,7 +220,7 @@ namespace ProxyCollector.Collector
             var topIpv6 = SelectTopIpv6Profiles(topIpv6Candidates, ipv6Links, maxCount: 1000);
             await WriteSubscriptionPartsAsync(Path.Combine(sub, "top_ipv6"), topIpv6.Select(x => x.Link));
             LogSuccess($"Saved top_ipv6.txt ({topIpv6.Count}) — independent IPv6 candidate pool, " +
-                       $"unique profiles {topIpv6.Select(GetTopEndpointProfileKey).Distinct(StringComparer.Ordinal).Count()}, " +
+                       $"unique profiles {topIpv6.Select(GetCanonicalEndpointKey).Distinct(StringComparer.Ordinal).Count()}, " +
                        $"source/stability/QUIC lane retained where evidence is available.");
 
             // Publish the family feed after the shortlist is finalized, and include the
@@ -455,7 +455,6 @@ namespace ProxyCollector.Collector
                         // Apply the same DNS alias normalization as the current-run
                         // catalogue, so historical host/IP spellings cannot reintroduce
                         // duplicates into verified_last_good.txt.
-                        parsed.CanonicalEndpointHost = BuildAliasCanonicalHost(parsed.Host, resolvedAddresses);
                         safe[index] = (link, parsed);
                     }
                 });
@@ -468,7 +467,7 @@ namespace ProxyCollector.Collector
             {
                 if (!item.HasValue) continue;
                 var entry = item.Value;
-                if (seenProfiles.Add(entry.Parsed.SelectionProfileKey))
+                if (seenProfiles.Add(entry.Parsed.EndpointPortKey))
                     filtered.Add(entry.Link);
             }
 
@@ -740,116 +739,51 @@ namespace ProxyCollector.Collector
             return Math.Min(outputCount, Math.Max(shareCap, balancedCap));
         }
 
-        // Exact candidate identity retains credentials and protocol-specific config
-        // during probing. Public endpoint selection happens later, after evidence is known.
-        internal static string GetFinalConnectionIdentityKey(FinalProxy p)
-        {
-            if (!string.IsNullOrWhiteSpace(p.ConnectionIdentityKey))
-                return p.ConnectionIdentityKey;
-
-            // Test fixtures and older snapshots may not carry the parsed exact key.
-            // The public identity already includes authentication; add transport and
-            // option fields here to retain exact-configuration duplicate semantics.
-            return JsonSerializer.Serialize(new[]
-            {
-                GetTopEndpointProfileKey(p),
-                NormalizeProto(p.Proto),
-                (p.Network ?? "tcp").Trim().ToLowerInvariant(),
-                (p.Security ?? "").Trim().ToLowerInvariant(),
-                p.Path ?? "",
-                p.ConnectionOptionsKey ?? ""
-            });
-        }
+        internal static string GetFinalConnectionIdentityKey(FinalProxy proxy)
+            => GetCanonicalEndpointKey(proxy);
 
         internal static List<FinalProxy> DeduplicateFinalProxies(IEnumerable<FinalProxy> proxies)
         {
-            var groups = proxies
-                .Where(p => !string.IsNullOrWhiteSpace(p.Link))
-                .GroupBy(GetFinalConnectionIdentityKey, StringComparer.Ordinal)
-                .ToList();
-
-            var result = new List<FinalProxy>(groups.Count);
-            foreach (var group in groups)
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var result = new List<FinalProxy>();
+            foreach (var proxy in proxies)
             {
-                var items = group.ToList();
-                var winner = items
-                    .OrderByDescending(x => x.EvidenceTier)
-                    .ThenByDescending(CalculateTopSelectionScore)
-                    .ThenByDescending(x => x.SourceCount)
-                    .ThenBy(x => x.Link, StringComparer.Ordinal)
-                    .First();
-
-                // Preserve all corroborated metadata when two representations collapse
-                // to one exact connection configuration.
-                winner.IranTested |= items.Any(x => x.IranTested);
-                winner.IsStable |= items.Any(x => x.IsStable);
-                winner.TlsTested |= items.Any(x => x.TlsTested);
-                winner.TlsVerified |= items.Any(x => x.TlsVerified);
-                winner.XrayTested |= items.Any(x => x.XrayTested);
-                winner.XrayVerified |= items.Any(x => x.XrayVerified);
-                winner.EdgeTested |= items.Any(x => x.EdgeTested);
-                winner.EdgeVerified |= items.Any(x => x.EdgeVerified);
-                winner.SourceCount = items.Max(x => x.SourceCount);
-                winner.Streak = items.Max(x => x.Streak);
-                winner.VerifiedStreak = items.Max(x => x.VerifiedStreak);
-                winner.XrayStreak = items.Max(x => x.XrayStreak);
-                winner.Score = items.Max(x => x.Score);
-                result.Add(winner);
+                if (string.IsNullOrWhiteSpace(proxy.Link)) continue;
+                // Preserve enumeration order. The first entry already reflects workflow
+                // source priority; evidence scores and protocol/auth fields never replace it.
+                if (seen.Add(GetCanonicalEndpointKey(proxy))) result.Add(proxy);
             }
 
             return result
                 .OrderBy(x => x.Host, StringComparer.OrdinalIgnoreCase)
-                .ThenBy(x => x.Proto, StringComparer.OrdinalIgnoreCase)
-                .ThenBy(x => x.Port, StringComparer.Ordinal)
+                .ThenBy(x => int.TryParse(x.Port, out int port) ? port : 0)
                 .ThenBy(x => x.Link, StringComparer.Ordinal)
                 .ToList();
         }
 
-        // Compact public feeds use one best representative per endpoint + port + SNI
-        // + authentication identity. Exact variants remain available to evidence
-        // ranking before this selection.
-        internal static int GetVerifiedSnapshotReplacementFloor(int previousVerifiedCount) =>
-            previousVerifiedCount <= 0
-                ? 1
-                : Math.Max(25, (int)Math.Ceiling(previousVerifiedCount * 0.20));
-
-        internal static bool ShouldReplaceVerifiedSnapshot(int currentVerifiedCount, int previousVerifiedCount) =>
-            currentVerifiedCount >= GetVerifiedSnapshotReplacementFloor(previousVerifiedCount);
-
+        // Every feed uses the same host/IP + port identity. Selection is stable-first,
+        // never evidence-, credential-, SNI-, or protocol-based.
         internal static List<FinalProxy> SelectCurrentVerifiedProfiles(IEnumerable<FinalProxy> candidates)
             => SelectBestEndpointProfiles(candidates.Where(x => x.XrayVerified));
 
-        // Final subscription text is the source of truth for public endpoint identity.
-        // Reparse the serialized link so cached FinalProxy metadata cannot cause two
-        // links that publish the same endpoint/SNI/auth tuple to escape compaction.
-        // Test fixtures and legacy records with non-parseable links retain the
-        // field-based fallback used by the ranking helpers.
         internal static string GetPublishedEndpointProfileKey(FinalProxy proxy)
-        {
-            var parsed = ParseProxyLine(proxy.Link);
-            return parsed?.SelectionProfileKey ?? GetTopEndpointProfileKey(proxy);
-        }
+            => GetCanonicalEndpointKey(proxy);
 
         internal static List<FinalProxy> SelectBestEndpointProfiles(IEnumerable<FinalProxy> candidates)
-            => candidates
-                .Where(x => !string.IsNullOrWhiteSpace(x.Link))
-                .GroupBy(GetPublishedEndpointProfileKey, StringComparer.Ordinal)
-                .Select(group => group
-                    .OrderByDescending(x => x.XrayVerified)
-                    .ThenByDescending(x => x.TlsVerified || x.EdgeVerified)
-                    .ThenByDescending(x => x.IranTested)
-                    .ThenByDescending(x => x.IsStable)
-                    .ThenByDescending(x => x.XrayStreak)
-                    .ThenByDescending(x => x.VerifiedStreak)
-                    .ThenByDescending(CalculateTopSelectionScore)
-                    .ThenByDescending(x => x.SourceCount)
-                    .ThenBy(x => x.Link, StringComparer.Ordinal)
-                    .First())
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var selected = new List<FinalProxy>();
+            foreach (var candidate in candidates)
+            {
+                if (string.IsNullOrWhiteSpace(candidate.Link)) continue;
+                if (seen.Add(GetCanonicalEndpointKey(candidate))) selected.Add(candidate);
+            }
+            return selected
                 .OrderBy(x => x.Host, StringComparer.OrdinalIgnoreCase)
-                .ThenBy(x => x.Proto, StringComparer.OrdinalIgnoreCase)
-                .ThenBy(x => x.Port, StringComparer.Ordinal)
+                .ThenBy(x => int.TryParse(x.Port, out int port) ? port : 0)
                 .ThenBy(x => x.Link, StringComparer.Ordinal)
                 .ToList();
+        }
 
         // Secondary URI categories are projections of the master catalogue, not
         // independent re-selections from the credential-complete candidate pool.
@@ -860,69 +794,11 @@ namespace ProxyCollector.Collector
             Func<FinalProxy, bool> predicate)
             => catalogueProfiles.Where(predicate).ToList();
 
-        internal static string GetTopEndpointProfileKey(FinalProxy p)
+        internal static string GetCanonicalEndpointKey(FinalProxy proxy)
         {
-            // Public output identity must describe the endpoint actually advertised by
-            // the link. Ordinary URI formats expose it in the URI authority; opaque
-            // Base64 formats must use the endpoint decoded by their protocol parser.
-            // Do not use the DNS-canonical alias field here: the public feed and validator
-            // compare the original advertised endpoint spelling, not a transient DNS result.
-            string protocol = NormalizeProto(p.Proto);
-            string host = "";
-            string port = "";
-
-            // VMess JSON, SSR and some legacy SS/WireGuard share links encode the
-            // endpoint inside an opaque payload. Uri.Host then returns that Base64
-            // token, not the actual server. Their parser already decoded Host/Port
-            // from the published link, so use those fields. For ordinary authority
-            // URIs, the published URI remains authoritative over any stale metadata.
-            string payload = p.Link ?? "";
-            int schemeDelimiter = payload.IndexOf("://", StringComparison.Ordinal);
-            if (schemeDelimiter >= 0) payload = payload[(schemeDelimiter + 3)..];
-            int fragmentDelimiter = payload.IndexOf('#');
-            if (fragmentDelimiter >= 0) payload = payload[..fragmentDelimiter];
-            bool endpointIsEncoded =
-                (protocol == "vmess" && !payload.Contains('@')) ||
-                protocol == "ssr" ||
-                (protocol == "ss" && !payload.Contains('@')) ||
-                (protocol == "wireguard" && !payload.Contains('@') && !payload.Contains('?'));
-
-            if (!endpointIsEncoded &&
-                Uri.TryCreate(p.Link, UriKind.Absolute, out var uri) &&
-                !string.IsNullOrWhiteSpace(uri.Host))
-            {
-                host = NormalizeIdentityHost(uri.Host);
-                if (!uri.IsDefaultPort && uri.Port > 0)
-                    port = uri.Port.ToString(CultureInfo.InvariantCulture);
-            }
-            if (host.Length == 0) host = NormalizeIdentityHost(p.Host);
-            if (port.Length == 0) port = (p.Port ?? "").Trim();
-            if (int.TryParse(port, NumberStyles.Integer, CultureInfo.InvariantCulture, out int portNumber))
-                port = portNumber.ToString(CultureInfo.InvariantCulture);
-            if (protocol == "mieru" && Uri.TryCreate(p.Link, UriKind.Absolute, out var mieruUri))
-            {
-                var query = ParseQuery(mieruUri.Query);
-                if (query.TryGetValue("port", out string? binding) &&
-                    IsValidMieruPortBinding(binding, out int firstPort))
-                {
-                    string[] range = binding.Split('-', StringSplitOptions.None);
-                    port = range.Length == 2 && int.TryParse(range[1], out int lastPort)
-                        ? $"{firstPort.ToString(CultureInfo.InvariantCulture)}-{lastPort.ToString(CultureInfo.InvariantCulture)}"
-                        : firstPort.ToString(CultureInfo.InvariantCulture);
-                }
-            }
-
-            // Use the same protocol-aware resolver as parsed-profile identity so the
-            // ranking fallback cannot disagree with the published-link compactor.
-            string sni = ResolveEffectiveSni(protocol, host, p.Security, p.Sni);
-
-            string authenticationKey = ParsedProxy.BuildSelectionAuthenticationKey(
-                p.Proto, p.Credential, p.Pbk, p.PresharedKey, p.Sid, p.Flow,
-                p.ObfsPassword, p.Aid);
-
-            // The same endpoint/SNI with a different password, UUID, key or other
-            // protocol-specific authentication material is a separate public node.
-            return JsonSerializer.Serialize(new[] { host, port, sni, authenticationKey });
+            var parsed = ParseProxyLine(proxy.Link);
+            return parsed?.EndpointPortKey ??
+                BuildEndpointPortKey(proxy.Host, proxy.Port, proxy.Link, proxy.Proto);
         }
 
         internal static List<FinalProxy> SelectTopWithIpv6Diversity(
@@ -937,22 +813,8 @@ namespace ProxyCollector.Collector
 
             var ranked = rankedCandidates
                 .Where(x => !string.IsNullOrWhiteSpace(x.Link))
-                .GroupBy(GetTopEndpointProfileKey, StringComparer.Ordinal)
-                .Select(group => group
-                    // Evidence always outranks address-family preference. IPv6 is a
-                    // representative tie-breaker only after current verification class:
-                    // an unverified IPv6 alias must never displace a full Xray pass.
-                    .OrderByDescending(x => x.XrayVerified)
-                    .ThenByDescending(x => x.TlsVerified || x.EdgeVerified)
-                    .ThenByDescending(x => ipv6Links.Contains(x.Link))
-                    .ThenByDescending(x => x.IranTested)
-                    .ThenByDescending(x => x.IsStable)
-                    .ThenByDescending(x => x.XrayStreak)
-                    .ThenByDescending(x => x.VerifiedStreak)
-                    .ThenByDescending(CalculateTopSelectionScore)
-                    .ThenByDescending(x => x.SourceCount)
-                    .ThenBy(x => x.Link, StringComparer.Ordinal)
-                    .First())
+                .GroupBy(GetCanonicalEndpointKey, StringComparer.Ordinal)
+                .Select(group => group.First())
                 .OrderBy(GetTopEvidenceLane)
                 .ThenByDescending(CalculateTopSelectionScore)
                 .ThenByDescending(x => x.SourceCount)
@@ -983,7 +845,7 @@ namespace ProxyCollector.Collector
 
             bool TryAdd(FinalProxy candidate)
             {
-                string profile = GetTopEndpointProfileKey(candidate);
+                string profile = GetCanonicalEndpointKey(candidate);
                 if (selected.Count >= outputCount || profiles.Contains(profile)) return false;
                 string hostname = candidate.HostGroup;
                 string protocol = NormalizeProto(candidate.Proto);
@@ -1077,18 +939,8 @@ namespace ProxyCollector.Collector
 
             var ranked = rankedCandidates
                 .Where(x => !string.IsNullOrWhiteSpace(x.Link) && ipv6Links.Contains(x.Link))
-                .GroupBy(GetTopEndpointProfileKey, StringComparer.Ordinal)
-                .Select(group => group
-                    .OrderByDescending(x => x.XrayVerified)
-                    .ThenByDescending(x => x.TlsVerified || x.EdgeVerified)
-                    .ThenByDescending(x => x.IranTested)
-                    .ThenByDescending(x => x.IsStable)
-                    .ThenByDescending(x => x.XrayStreak)
-                    .ThenByDescending(x => x.VerifiedStreak)
-                    .ThenByDescending(CalculateTopSelectionScore)
-                    .ThenByDescending(x => x.SourceCount)
-                    .ThenBy(x => x.Link, StringComparer.Ordinal)
-                    .First())
+                .GroupBy(GetCanonicalEndpointKey, StringComparer.Ordinal)
+                .Select(group => group.First())
                 .OrderBy(GetTopEvidenceLane)
                 .ThenByDescending(CalculateTopSelectionScore)
                 .ThenByDescending(x => x.SourceCount)
@@ -1122,7 +974,7 @@ namespace ProxyCollector.Collector
             bool TryAdd(FinalProxy candidate)
             {
                 if (selected.Count >= outputCount) return false;
-                string profile = GetTopEndpointProfileKey(candidate);
+                string profile = GetCanonicalEndpointKey(candidate);
                 if (selectedProfiles.Contains(profile)) return false;
 
                 string protocol = NormalizeProto(candidate.Proto);
@@ -1582,14 +1434,7 @@ namespace ProxyCollector.Collector
         internal static string GetWireguardOutputIdentityKey(WgInfo info)
         {
             ArgumentNullException.ThrowIfNull(info);
-            return JsonSerializer.Serialize(new[]
-            {
-                NormalizeIdentityHost(info.Host),
-                info.Port.ToString(CultureInfo.InvariantCulture),
-                (info.PrivateKey ?? "").Trim(),
-                (info.PublicKey ?? "").Trim(),
-                (info.PresharedKey ?? "").Trim()
-            });
+            return BuildEndpointPortKey(info.Host, info.Port.ToString(CultureInfo.InvariantCulture));
         }
 
         internal static Dictionary<string, object?> BuildWireguardClashProxy(string name, WgInfo info)
@@ -1668,7 +1513,7 @@ namespace ProxyCollector.Collector
                 string link = (raw ?? "").Trim();
                 if (link.Length == 0) continue;
                 var parsed = ParseProxyLine(link);
-                string key = parsed?.SelectionProfileKey ?? "raw:" + link;
+                string key = parsed?.EndpointPortKey ?? "raw:" + link;
                 // Last-good snapshots are stored in evidence order. Preserve the first
                 // viable representative instead of alphabetizing away that ranking.
                 if (seen.Add(key)) result.Add(link);

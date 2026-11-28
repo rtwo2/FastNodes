@@ -180,7 +180,6 @@ namespace ProxyCollector.Collector
                         Credential = uuid, Network = net, Security = tls,
                         Sni = sni, Path = path, Aid = aid, BaseLink = baseLink,
                         ConnectionOptionsKey = BuildJsonIdentityKey(r, excludeNormalizedFields: true),
-                        LegacyConnectionOptionsKey = BuildJsonIdentityKey(r)
                     };
                 }
                 catch { /* fall through to URI-form attempt below */ }
@@ -1067,6 +1066,41 @@ namespace ProxyCollector.Collector
             return host.Length >= 2 && host[0] == '[' && host[^1] == ']'
                 ? host[1..^1]
                 : host;
+        }
+
+        internal static string BuildEndpointPortKey(
+            string? host, string? port, string? link = null, string? protocol = null)
+        {
+            string canonicalHost = NormalizeIdentityHost(host);
+            string canonicalPort = (port ?? "").Trim();
+            if (int.TryParse(canonicalPort, NumberStyles.Integer, CultureInfo.InvariantCulture, out int number))
+                canonicalPort = number.ToString(CultureInfo.InvariantCulture);
+
+            // A Mieru multi-port binding is itself the port component. Preserve its
+            // complete validated range instead of reducing it to the first port.
+            if (NormalizeProto(protocol ?? "") == "mieru" &&
+                Uri.TryCreate(link, UriKind.Absolute, out var uri))
+            {
+                foreach (string part in uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    int equals = part.IndexOf('=');
+                    if (equals <= 0) continue;
+                    string name = Uri.UnescapeDataString(part[..equals].Replace("+", " "));
+                    if (!name.Equals("port", StringComparison.OrdinalIgnoreCase)) continue;
+                    string binding = Uri.UnescapeDataString(part[(equals + 1)..].Replace("+", " "));
+                    if (IsValidMieruPortBinding(binding, out int firstPort))
+                    {
+                        string[] range = binding.Split('-', StringSplitOptions.None);
+                        canonicalPort = range.Length == 2 &&
+                            int.TryParse(range[1], NumberStyles.None, CultureInfo.InvariantCulture, out int lastPort)
+                            ? $"{firstPort.ToString(CultureInfo.InvariantCulture)}-{lastPort.ToString(CultureInfo.InvariantCulture)}"
+                            : firstPort.ToString(CultureInfo.InvariantCulture);
+                    }
+                    break;
+                }
+            }
+
+            return JsonSerializer.Serialize(new[] { canonicalHost, canonicalPort });
         }
 
         internal static string NormalizeIdentityHost(string? host)

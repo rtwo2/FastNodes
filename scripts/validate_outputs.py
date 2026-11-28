@@ -121,6 +121,7 @@ def _normalize_reality_key(value: str) -> str:
 
 
 def _wireguard_conf_identity(decoded: str) -> tuple | None:
+    """Return the one canonical WireGuard identity: normalized endpoint + port."""
     section = ""
     directives: dict[str, dict[str, str]] = {}
     for raw in decoded.splitlines():
@@ -135,9 +136,7 @@ def _wireguard_conf_identity(decoded: str) -> tuple | None:
             key, value = (part.strip() for part in line.split("=", 1))
             directives[section][key.lower()] = value
 
-    interface = directives.get("interface", {})
-    peer = directives.get("peer", {})
-    endpoint = peer.get("endpoint", "")
+    endpoint = directives.get("peer", {}).get("endpoint", "")
     if not endpoint:
         return None
     if endpoint.startswith("["):
@@ -149,23 +148,16 @@ def _wireguard_conf_identity(decoded: str) -> tuple | None:
         host, separator, port_text = endpoint.rpartition(":")
         if not separator or ":" in host:
             return None
-    try:
-        port = int(port_text)
-        if not 1 <= port <= 65535:
-            return None
-    except ValueError:
+    if not _is_valid_share_host(host) or not port_text.isdigit():
         return None
-    return (
-        _normalize_identity_host(host), port, "",
-        _normalize_wireguard_key(interface.get("privatekey", "")),
-        _normalize_wireguard_key(peer.get("publickey", "")),
-        _normalize_wireguard_key(peer.get("presharedkey", "")),
-        "", "", "", 0,
-    )
+    port = int(port_text)
+    if not 1 <= port <= 65535:
+        return None
+    return _normalize_identity_host(host), port
 
 
 def wireguard_uri_identity(line: str) -> tuple | None:
-    """WireGuard public identity is endpoint + port + peer authentication."""
+    """WireGuard dedup key is endpoint host + port, like every other protocol."""
     if not re.match(r"(?i)^wireguard://|^wg://", line.strip()):
         return None
     try:
@@ -174,35 +166,14 @@ def wireguard_uri_identity(line: str) -> tuple | None:
             try:
                 decoded = _decode_urlsafe_base64(rest)
                 if "[Interface]" in decoded and "[Peer]" in decoded:
-                    identity = _wireguard_conf_identity(decoded)
-                    if identity is not None:
-                        return identity
+                    return _wireguard_conf_identity(decoded)
             except (ValueError, UnicodeError):
                 pass
-
         parsed = urlsplit(line.strip())
-        if not parsed.hostname:
+        if not parsed.hostname or not _is_valid_share_host(parsed.hostname):
             return None
-        params = {
-            key.lower(): value
-            for key, value in parse_qsl(parsed.query, keep_blank_values=True)
-        }
-        private_key = unquote(parsed.username or params.get(
-            "privatekey", params.get("private_key", "")
-        ))
-        public_key = params.get("pk", params.get(
-            "publickey", params.get("server_publickey", "")
-        ))
-        preshared_key = params.get("psk", params.get("presharedkey", ""))
-        return (
-            _normalize_identity_host(parsed.hostname),
-            parsed.port or 51820,
-            "",
-            _normalize_wireguard_key(private_key),
-            _normalize_wireguard_key(public_key),
-            _normalize_wireguard_key(preshared_key),
-            "", "", "", 0,
-        )
+        port = parsed.port or 51820
+        return _normalize_identity_host(parsed.hostname), port
     except (ValueError, UnicodeError):
         return None
 
@@ -223,32 +194,30 @@ def _effective_sni(scheme: str, endpoint_host: str, security: str, explicit_sni:
 
 
 def _vmess_json_identity(line: str) -> tuple | None:
+    """Validate opaque VMess JSON, returning only its canonical endpoint key."""
     try:
         payload = _decode_strict_urlsafe_base64(line.split("://", 1)[1].split("#", 1)[0])
         root = json.loads(payload)
         if not isinstance(root, dict):
             return None
-        raw_host = str(root.get("add", "") or "").strip()
-        if not _is_valid_share_host(raw_host):
+        host = str(root.get("add", "") or "").strip()
+        if not _is_valid_share_host(host):
             return None
-        host = _normalize_identity_host(raw_host)
         port = int(root.get("port", 443) or 443)
         if not 1 <= port <= 65535:
             return None
-        credential_raw = str(root.get("id", "") or "")
-        if not credential_raw or (len(credential_raw.encode("utf-8")) >= 30 and
-                                  not re.fullmatch(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", credential_raw)):
+        credential = str(root.get("id", "") or "")
+        if not credential:
             return None
-        security = str(root.get("tls", "") or "").strip().lower()
-        sni_value = str(root.get("sni", "") or "").strip()
-        if sni_value and not _is_valid_share_host(sni_value):
+        if len(credential.encode("utf-8")) >= 30 and not re.fullmatch(
+            r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}",
+            credential,
+        ):
             return None
-        sni = _effective_sni("vmess", host, security, sni_value)
-        credential = _normalize_uuid_credential(credential_raw)
         aid = int(root.get("aid", 0) or 0)
         if aid < 0:
             return None
-        return host, port, sni, credential, "", "", "", "", "", aid
+        return _normalize_identity_host(host), port
     except (ValueError, UnicodeError, json.JSONDecodeError):
         return None
 
@@ -326,56 +295,42 @@ def _ss_invalid_reason(line: str) -> str:
 
 
 def _ss_identity(line: str) -> tuple | None:
-    """Parse both SIP002 and legacy base64 Shadowsocks links."""
+    """Validate SIP002 and legacy Shadowsocks, returning only host + port."""
     try:
         rest = line.split("://", 1)[1].split("#", 1)[0]
         if "@" in rest:
             user_part, host_part = rest.split("@", 1)
-            host_port, _separator, query = host_part.partition("?")
+            host_port, _separator, _query = host_part.partition("?")
             try:
                 decoded_credential = _decode_ss_base64(user_part)
             except (ValueError, UnicodeError):
-                # SIP002 also permits cleartext method:password user-info.
-                # Only fall back when the complete Base64/UTF-8 decode failed,
-                # matching the collector's decoder rather than laxly discarding
-                # punctuation from a malformed Base64 credential.
                 decoded_credential = unquote(user_part) if ":" in user_part else ""
         else:
             decoded = _decode_ss_base64(rest)
-            main, marker, query = decoded.partition("/?")
+            main, _marker, _query = decoded.partition("/?")
             if "@" not in main:
                 return None
             decoded_credential, host_port = main.split("@", 1)
-            if not marker:
-                query = ""
         if ":" not in decoded_credential:
             return None
         cipher, password = decoded_credential.split(":", 1)
         if not _is_valid_ss_method(cipher) or not password:
             return None
-        credential = cipher.lower() + ":" + password
-
         if host_port.startswith("["):
             close = host_port.find("]")
             if close <= 1 or host_port[close + 1:close + 2] != ":":
                 return None
-            host = host_port[1:close]
-            port_text = host_port[close + 2:]
+            host, port_text = host_port[1:close], host_port[close + 2:]
         else:
             host, separator, port_text = host_port.rpartition(":")
             if not separator or ":" in host:
                 return None
-        if not host or host == "0.0.0.0":
+        if not _is_valid_share_host(host) or host == "0.0.0.0" or not port_text.isdigit():
             return None
-        if not _is_valid_share_host(host):
-            return None
-        host = _normalize_identity_host(host)
         port = int(port_text)
         if not 1 <= port <= 65535:
             return None
-        params = {key.lower(): value for key, value in parse_qsl(query, keep_blank_values=True)}
-        sni = _normalize_identity_host(params.get("host", "")) if params.get("host") else ""
-        return host, port, sni, credential, "", "", "", "", "", 0
+        return _normalize_identity_host(host), port
     except (ValueError, UnicodeError):
         return None
 
@@ -435,21 +390,20 @@ def _vmess_invalid_reason(line: str) -> str:
 
 
 def _ssr_identity(line: str) -> tuple | None:
-    """Validate SSR's opaque host:port:protocol:method:obfs:password payload."""
+    """Validate SSR's opaque fields and return only canonical host + port."""
     try:
         encoded = line.split("://", 1)[1].split("#", 1)[0]
         decoded = _decode_strict_urlsafe_base64(encoded)
-        main, _marker, query = decoded.partition("/?")
+        main, _marker, _query = decoded.partition("/?")
         if main.startswith("["):
             close = main.find("]")
             if close <= 1 or main[close + 1:close + 2] != ":":
                 return None
             host = main[1:close]
             try:
-                address = ipaddress.ip_address(host)
+                if not isinstance(ipaddress.ip_address(host), ipaddress.IPv6Address):
+                    return None
             except ValueError:
-                return None
-            if not isinstance(address, ipaddress.IPv6Address):
                 return None
             values = main[close + 2:].split(":")
         else:
@@ -468,23 +422,15 @@ def _ssr_identity(line: str) -> tuple | None:
         token_pattern = r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}"
         if not all(re.fullmatch(token_pattern, item or "") for item in (protocol, method, obfs)):
             return None
-        password = _decode_strict_urlsafe_base64(encoded_password)
-        if not password:
+        if not _decode_strict_urlsafe_base64(encoded_password):
             return None
-        obfs = obfs.lower()
-        params = {key.lower(): value for key, value in parse_qsl(query, keep_blank_values=True)}
-        obfs_parameter = params.get("obfsparam", "")
-        if obfs.startswith("tls") and obfs_parameter and not _is_valid_share_host(obfs_parameter):
-            return None
-        sni = _normalize_identity_host(obfs_parameter) if obfs.startswith("tls") and obfs_parameter else ""
-        credential = method.lower() + ":" + password
-        return _normalize_identity_host(host), port, sni, credential, "", "", "", "", "", 0
+        return _normalize_identity_host(host), port
     except (ValueError, UnicodeError, IndexError):
         return None
 
 
 def semantic_subscription_identity(line: str) -> tuple | None:
-    """Public identity: canonical host + port + effective SNI + authentication."""
+    """The only dedup identity: canonical advertised host/IP + numeric port."""
     value = line.strip()
     if not URI_RE.fullmatch(value):
         return None
@@ -497,9 +443,6 @@ def semantic_subscription_identity(line: str) -> tuple | None:
     if scheme == "wireguard":
         return wireguard_uri_identity(value)
     if scheme == "vmess" and "@" not in value.split("://", 1)[1].split("#", 1)[0]:
-        # Opaque Base64 JSON is not a URI authority. If strict VMess parsing
-        # fails, return None instead of letting the encoded token fall through
-        # to urlsplit() and be misread as a hostname.
         return _vmess_json_identity(value)
     if scheme == "ss":
         return _ss_identity(value)
@@ -511,50 +454,29 @@ def semantic_subscription_identity(line: str) -> tuple | None:
         if not parsed.hostname or not _is_valid_share_host(parsed.hostname):
             return None
         host = _normalize_identity_host(parsed.hostname)
-        params = {key.lower(): item for key, item in parse_qsl(parsed.query, keep_blank_values=True)}
-
         if scheme == "mieru":
+            params = {key.lower(): item for key, item in parse_qsl(parsed.query, keep_blank_values=True)}
             binding = params.get("port", "")
-            range_parts = binding.split("-", 1)
-            first_port = int(range_parts[0])
-            port = (
-                f"{first_port}-{int(range_parts[1])}"
-                if len(range_parts) == 2 else first_port
-            )
+            parts = binding.split("-", 1)
+            first = int(parts[0])
+            if not 1 <= first <= 65535:
+                return None
+            port = first
+            if len(parts) == 2:
+                last = int(parts[1])
+                if last < first or last > 65535:
+                    return None
+                port = f"{first}-{last}"
         else:
             defaults = {
                 "socks": 1080, "socks4": 1080, "socks5": 1080,
                 "brook": 9999, "snell": 61825,
+                "wireguard": 51820,
             }
             port = parsed.port or defaults.get(scheme, 443)
-
-        sni_value = params.get("sni", "").strip()
-        if scheme == "mieru":
-            sni = ""
-        elif scheme == "ss":
-            sni = _normalize_identity_host(params.get("host", "")) if params.get("host") else ""
-        else:
-            sni = _effective_sni(scheme, host, params.get("security", ""), sni_value)
-
-        credential = unquote(parsed.username or "")
-        if parsed.password is not None:
-            credential += ":" + unquote(parsed.password)
-        if scheme == "hysteria" and not credential:
-            credential = params.get("auth", "")
-        if scheme == "vless" and (not credential or (len(credential.encode("utf-8")) >= 30 and not re.fullmatch(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", credential))):
+        if isinstance(port, int) and not 1 <= port <= 65535:
             return None
-        credential = _normalize_uuid_credential(credential) if scheme in {"vless", "vmess"} else credential
-
-        public_key = _normalize_reality_key(params.get("pbk", ""))
-        preshared_key = params.get("psk", params.get("presharedkey", "")).strip()
-        short_id = params.get("sid", "").strip().lower()
-        flow = params.get("flow", "").strip().lower()
-        obfs_password = params.get("obfs-password", "")
-        aid = int(params.get("aid", "0") or "0")
-        return (
-            host, port, sni, credential, public_key, preshared_key,
-            short_id, flow, obfs_password, aid
-        )
+        return host, str(port)
     except (ValueError, UnicodeError):
         return None
 
@@ -585,7 +507,7 @@ def duplicate_examples(path: pathlib.Path, limit: int = 3) -> list[str]:
         previous = semantic_seen.get(identity)
         if previous is not None and previous != line:
             examples.append(
-                f"same endpoint/SNI/auth identity: {previous[:140]!r} <> {line[:140]!r}"
+                f"same canonical host/port: {previous[:140]!r} <> {line[:140]!r}"
             )
         else:
             semantic_seen[identity] = line
@@ -629,7 +551,7 @@ def validate_lines(path: pathlib.Path) -> tuple[int, int]:
         if not blocks:
             raise ValidationError(f"{path}: YAML subscription has no proxy entries")
 
-        seen_wireguard: dict[tuple, int] = {}
+        seen_endpoint_ports: dict[tuple, int] = {}
         for index, block in enumerate(blocks, 1):
             kind = re.search(r"""(?m)^[ \t]*type[ \t]*:[ \t]*['"]?([a-z0-9_-]+)""", block, re.IGNORECASE)
             server = re.search(r"""(?m)^[ \t]*(?:server|server-host|endpoint|address)[ \t]*:[ \t]*([^#\n]+)""", block, re.IGNORECASE)
@@ -644,38 +566,16 @@ def validate_lines(path: pathlib.Path) -> tuple[int, int]:
             if not port or not (1 <= int(port.group(1)) <= 65535):
                 raise ValidationError(f"{path}: YAML proxy entry {index} has invalid port")
 
-            # The generated Clash WireGuard feed can contain many YAML blocks, so
-            # validate semantic uniqueness there as well as in the paired .conf files.
-            if actual_type == "wireguard":
-                def scalar(name: str) -> str:
-                    match = re.search(
-                        rf"""(?m)^[ \t]*{re.escape(name)}[ \t]*:[ \t]*(?:"([^"]*)"|'([^']*)'|([^#\n]+))""",
-                        block, re.IGNORECASE
-                    )
-                    if not match:
-                        return ""
-                    return next((value.strip() for value in match.groups() if value is not None), "")
-
-                private_key = scalar("private-key")
-                public_key = scalar("public-key")
-                preshared_key = scalar("preshared-key")
-                # Legacy/non-WireGuard YAML fixtures may omit keys; structural
-                # validation remains compatible, but only complete auth tuples can
-                # be compared as semantic public identities.
-                if private_key and public_key:
-                    identity = (
-                        _normalize_identity_host(server.group(1).strip().strip("'\"")),
-                        int(port.group(1)),
-                        _normalize_wireguard_key(private_key),
-                        _normalize_wireguard_key(public_key),
-                        _normalize_wireguard_key(preshared_key),
-                    )
-                    if identity in seen_wireguard:
-                        raise ValidationError(
-                            f"{path}: YAML WireGuard entry {index} duplicates authenticated endpoint entry "
-                            f"{seen_wireguard[identity]} (same server, port, private/public/PSK keys)"
-                        )
-                    seen_wireguard[identity] = index
+            identity = (
+                _normalize_identity_host(server.group(1).strip().strip("'\"")),
+                int(port.group(1)),
+            )
+            if identity in seen_endpoint_ports:
+                raise ValidationError(
+                    f"{path}: YAML proxy entry {index} duplicates canonical host/port "
+                    f"entry {seen_endpoint_ports[identity]}"
+                )
+            seen_endpoint_ports[identity] = index
 
             has_keepalive = re.search(
                 r"(?m)^[ \t]*persistent-keepalive[ \t]*:", block, re.IGNORECASE
@@ -881,16 +781,8 @@ def validate_wireguard_conf(path: pathlib.Path) -> tuple:
     except ValueError:
         normalized_host = host.rstrip(".").encode("idna").decode("ascii").lower()
 
-    # Public-feed policy keeps one representative per endpoint + port + peer
-    # authentication. Client-side interface addresses/routes, DNS, MTU and keepalive
-    # are not authentication and do not create another copy.
-    return (
-        normalized_host,
-        int(port_text),
-        interface["privatekey"].strip(),
-        peer["publickey"].strip(),
-        peer.get("presharedkey", "").strip(),
-    )
+    # WireGuard .conf files use the exact same host+port identity as every feed.
+    return normalized_host, int(port_text)
 
 def validate_wireguard_confs(root: pathlib.Path) -> int:
     directory = root / "wireguard"
@@ -912,7 +804,7 @@ def validate_wireguard_confs(root: pathlib.Path) -> int:
         identity = validate_wireguard_conf(path)
         if identity in seen:
             raise ValidationError(
-                f"{path}: duplicate WireGuard tunnel config already emitted as {seen[identity]} "
+                f"{path}: duplicate canonical host/port already emitted as {seen[identity]} "
                 "(DNS/MTU differences do not create a distinct node)"
             )
         seen[identity] = path
@@ -1422,7 +1314,7 @@ def self_test() -> None:
             if "duplicate WireGuard tunnel config" not in str(exc):
                 raise
         else:
-            raise ValidationError("self-test failed to reject a WireGuard duplicate differing only in DNS/MTU")
+            raise ValidationError("self-test failed to reject a duplicate WireGuard endpoint/port even when auth and local settings differ")
         finally:
             duplicate_path.unlink(missing_ok=True)
 
@@ -1441,7 +1333,7 @@ def self_test() -> None:
                 raise
         else:
             raise ValidationError(
-                "self-test failed to reject a second WireGuard config at the same endpoint/port"
+                "self-test failed to reject duplicate WireGuard endpoint/port"
             )
         finally:
             different_address_path.unlink(missing_ok=True)

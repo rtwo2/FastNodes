@@ -277,8 +277,9 @@ namespace ProxyCollector.Collector
                 Directory.CreateDirectory(wgDir);
 
                 var clashProxies = new List<Dictionary<string, object?>>();
-                var seenEndpointPorts = new HashSet<string>(StringComparer.Ordinal);
-                int parsed = 0, confCount = 0, duplicates = 0;
+                var seenConfIdentities = new HashSet<string>(StringComparer.Ordinal);
+                var seenClashIdentities = new HashSet<string>(StringComparer.Ordinal);
+                int parsed = 0, confCount = 0, confDuplicates = 0, clashDuplicates = 0;
 
                 foreach (var node in wgNodes)
                 {
@@ -286,20 +287,33 @@ namespace ProxyCollector.Collector
                     if (wgInfo == null) continue;
                     parsed++;
 
-                    // The same endpoint+port identity controls both WireGuard exports.
-                    // Keep only the first entry, just like every other protocol.
-                    string endpointPort = GetWireguardEndpointPortKey(wgInfo);
-                    if (!seenEndpointPorts.Add(endpointPort))
+                    // WireGuard public output follows endpoint + port + peer authentication:
+                    // different private/public/PSK keys remain separate; only local
+                    // interface preferences and routing metadata are ignored.
+                    string confIdentity = GetWireguardOutputIdentityKey(wgInfo);
+                    if (seenConfIdentities.Add(confIdentity))
                     {
-                        duplicates++;
-                        continue;
+                        confCount++;
+                        string fileName = BuildWireguardConfFileName(confCount, node.Remark);
+                        await File.WriteAllTextAsync(
+                            Path.Combine(wgDir, fileName), BuildWireguardConf(wgInfo));
+                    }
+                    else
+                    {
+                        confDuplicates++;
                     }
 
-                    confCount++;
-                    string fileName = BuildWireguardConfFileName(confCount, node.Remark);
-                    await File.WriteAllTextAsync(
-                        Path.Combine(wgDir, fileName), BuildWireguardConf(wgInfo));
-                    clashProxies.Add(BuildWireguardClashProxy(node.Remark, wgInfo));
+                    // Keep the Clash YAML guard consistent with .conf: one entry per endpoint,
+                    // port and private/public/PSK authentication (WireGuard has no SNI).
+                    string clashIdentity = GetWireguardOutputIdentityKey(wgInfo);
+                    if (seenClashIdentities.Add(clashIdentity))
+                    {
+                        clashProxies.Add(BuildWireguardClashProxy(node.Remark, wgInfo));
+                    }
+                    else
+                    {
+                        clashDuplicates++;
+                    }
                 }
 
                 string wireguardProtocolDirectory = Path.Combine(sub, "protocols");
@@ -324,7 +338,8 @@ namespace ProxyCollector.Collector
                 }
 
                 LogSuccess($"Saved wireguard: {parsed}/{wgNodes.Count} parsed; " +
-                           $"{confCount} endpoint+port .conf files and Clash nodes; {duplicates} repeated endpoint/port entry(ies) discarded.");
+                           $"{confCount} unique .conf files ({confDuplicates} duplicate configs collapsed), " +
+                           $"{clashProxies.Count} unique Clash YAML nodes ({clashDuplicates} duplicate profiles collapsed).");
             }
 
             // Diagnostics are part of the same staged tree, so published subscriptions
@@ -724,6 +739,9 @@ namespace ProxyCollector.Collector
             return Math.Min(outputCount, Math.Max(shareCap, balancedCap));
         }
 
+        internal static string GetFinalConnectionIdentityKey(FinalProxy proxy)
+            => GetCanonicalEndpointKey(proxy);
+
         internal static List<FinalProxy> DeduplicateFinalProxies(IEnumerable<FinalProxy> proxies)
         {
             var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -747,6 +765,9 @@ namespace ProxyCollector.Collector
         // never evidence-, credential-, SNI-, or protocol-based.
         internal static List<FinalProxy> SelectCurrentVerifiedProfiles(IEnumerable<FinalProxy> candidates)
             => SelectBestEndpointProfiles(candidates.Where(x => x.XrayVerified));
+
+        internal static string GetPublishedEndpointProfileKey(FinalProxy proxy)
+            => GetCanonicalEndpointKey(proxy);
 
         internal static List<FinalProxy> SelectBestEndpointProfiles(IEnumerable<FinalProxy> candidates)
         {
@@ -1126,6 +1147,14 @@ namespace ProxyCollector.Collector
             var exactCurrent = current
                 .GroupBy(x => x.NodeId, StringComparer.Ordinal)
                 .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+            // A legacy identity can map to multiple current profiles after a stricter
+            // canonical split. Such matches are ambiguous and must not be double-counted.
+            var uniqueLegacyCurrent = current
+                .Where(x => !string.IsNullOrWhiteSpace(x.LegacyNodeId))
+                .GroupBy(x => x.LegacyNodeId, StringComparer.Ordinal)
+                .Where(g => g.Count() == 1)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+
             var matches = new List<(FinalProxy Current, RankingBaselineEntry Previous)>();
             var matchedCurrentIds = new HashSet<string>(StringComparer.Ordinal);
             foreach (var previous in previousEntries
@@ -1136,6 +1165,8 @@ namespace ProxyCollector.Collector
                 FinalProxy? match = null;
                 if (exactCurrent.TryGetValue(previous.NodeId, out var exact))
                     match = exact;
+                else if (uniqueLegacyCurrent.TryGetValue(previous.NodeId, out var legacy))
+                    match = legacy;
 
                 if (match is not null && matchedCurrentIds.Add(match.NodeId))
                     matches.Add((match, previous));
@@ -1396,8 +1427,11 @@ namespace ProxyCollector.Collector
             });
         }
 
-        // WireGuard exports follow the same global endpoint+port rule as every protocol.
-        internal static string GetWireguardEndpointPortKey(WgInfo info)
+        // Public WireGuard identity is endpoint + port + peer authentication
+        // (private key, peer public key and optional preshared key). Local interface
+        // address, AllowedIPs, DNS, MTU, keepalive and reserved metadata do not create
+        // another entry for the same authenticated peer.
+        internal static string GetWireguardOutputIdentityKey(WgInfo info)
         {
             ArgumentNullException.ThrowIfNull(info);
             return BuildEndpointPortKey(info.Host, info.Port.ToString(CultureInfo.InvariantCulture));

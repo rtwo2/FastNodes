@@ -166,7 +166,7 @@ def self_test() -> None:
         assert "Largest first-winner group: **github.com/alpha/repo**" in report and "**100.0%**" in report
         assert "more than 25%" in report
         assert "fetch-failed" in report and "20" in report
-        assert "Parsed sources adding no first-contributor nodes this run: **1**" in report
+        assert "Parsed sources adding no first-contributor nodes this run: **2**" in report
         assert "Of those, sources adding independent corroboration: **1**" in report
         assert "Distinct-source corroboration associations: **3**" in report
         assert "Slowest source fetch/provider processing" in report

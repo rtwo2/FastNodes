@@ -2061,6 +2061,18 @@ internal static class Program
                 TlsVerified = true, Score = 1500 - i
             });
         }
+        var partialBackfillLinks = new List<string>();
+        for (int i = 0; i < 3; i++)
+        {
+            string link = $"vless://partial-backfill-{i}@ipv6-partial-backfill-{i}.example.net:443";
+            ipv6BackfillCandidates.Add(new ProxyCollector.Collector.FinalProxy
+            {
+                Link = link, Host = $"ipv6-partial-backfill-{i}.example.net", Port = "443",
+                Proto = "vless", SourceGroup = $"ipv6-partial-backfill-source-{i}",
+                TlsVerified = true, Score = 1400 - i
+            });
+            partialBackfillLinks.Add(link);
+        }
 
         var ipv6BackfillLinks = new HashSet<string>(StringComparer.Ordinal);
         const string ipv6BackfillSharedSource = "ipv6-backfill-shared-source";
@@ -2129,6 +2141,8 @@ internal static class Program
             "remaining output capacity is used to close the IPv6 target before ordinary backfill");
         Checks.That(ipv6BackfillTailLinks.All(link => ipv6BackfillTop.Any(x => x.Link == link)),
             "lower-score but diversity-eligible IPv6 candidates are not displaced by ordinary non-IPv6 backfill");
+        Checks.That(partialBackfillLinks.All(link => ipv6BackfillTop.Any(x => x.Link == link)),
+            "remaining partial-connectivity candidates are backfilled before source/stability IPv6 candidates");
         Checks.That(!ipv6BackfillTop.Any(x => x.Link == ipv6CapBlockedLink),
             "IPv6 backfill continues to enforce source diversity caps");
         var ipv6BackfillDiagnostics = CollectorType.AnalyzeTopSelection(

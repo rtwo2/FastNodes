@@ -418,6 +418,7 @@ public sealed class SourceFetchStatistics
     public int Lines;
     public int Parsed;
     public int Unique;
+    public int Corroborated;
     public int ProviderSuccesses;
     public int ProviderFailures;
     public long FetchElapsedMs;

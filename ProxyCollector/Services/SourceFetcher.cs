@@ -155,6 +155,12 @@ public sealed class SourceFetcher
                                         if (nestedLineCount >= MaxNestedLinesPerSource)
                                             break;
 
+                                        if (IsKnownUnavailableNestedProviderUrl(providerUrl))
+                                        {
+                                            logWarning($"  known unavailable nested provider skipped for {url} → {providerUrl} (recurring upstream HTTP 404)");
+                                            continue;
+                                        }
+
                                         foreach (string fetchUrl in getProviderFetchCandidates(providerUrl))
                                         {
                                             bool yielded = false;
@@ -315,6 +321,14 @@ public sealed class SourceFetcher
         ArgumentNullException.ThrowIfNull(exception);
         return exception is not InvalidDataException;
     }
+
+    // This exact child provider returned HTTP 404 in every observed production run.
+    // Exclude only the dead child URL; retain its parent Mihomo config and other providers.
+    internal const string KnownUnavailableNestedProviderUrl =
+        "https://raw.githubusercontent.com/Delta-Kronecker/V2ray-Config/main/config/reality/reality.yaml";
+
+    internal static bool IsKnownUnavailableNestedProviderUrl(string? providerUrl)
+        => string.Equals(providerUrl?.Trim(), KnownUnavailableNestedProviderUrl, StringComparison.Ordinal);
 
     private static bool IsRetryableStatus(HttpStatusCode statusCode)
     {

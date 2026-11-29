@@ -1976,6 +1976,66 @@ internal static class Program
                     exactLaneDiagnostics.LaneSelected.SequenceEqual(new[] { 55, 30, 15 }),
             "ranking diagnostics distinguish full lane candidate availability from the configured selection targets");
 
+        var reservationPriorityCandidates = new List<ProxyCollector.Collector.FinalProxy>();
+        const string reservationSharedSource = "reservation-shared-source";
+        for (int i = 0; i < 10; i++)
+        {
+            string proto = new[] { "vless", "vmess", "trojan" }[i % 3];
+            reservationPriorityCandidates.Add(new ProxyCollector.Collector.FinalProxy
+            {
+                Link = $"{proto}://full-{i}@full-{i}.example.net:443",
+                Host = $"full-{i}.example.net", Port = "443", Proto = proto,
+                HostGroup = $"full-{i}.example.net", SourceGroup = reservationSharedSource,
+                XrayVerified = true, Score = 1000 - i
+            });
+        }
+        var reservationPriorityIpv6 = new HashSet<string>(StringComparer.Ordinal);
+        for (int i = 0; i < 5; i++)
+        {
+            string link = $"vless://partial-{i}@partial-{i}.example.net:443";
+            reservationPriorityCandidates.Add(new ProxyCollector.Collector.FinalProxy
+            {
+                Link = link, Host = $"partial-{i}.example.net", Port = "443", Proto = "vless",
+                HostGroup = $"partial-{i}.example.net", SourceGroup = reservationSharedSource,
+                TlsVerified = true, Score = 900 - i
+            });
+            reservationPriorityIpv6.Add(link);
+        }
+        for (int i = 0; i < 10; i++)
+        {
+            string link = $"hysteria2://native-{i}@native-{i}.example.net:443";
+            reservationPriorityCandidates.Add(new ProxyCollector.Collector.FinalProxy
+            {
+                Link = link, Host = $"native-{i}.example.net", Port = "443", Proto = "hysteria2",
+                HostGroup = $"native-{i}.example.net", SourceGroup = reservationSharedSource,
+                IsStable = true, SourceCount = 1, Score = 500 - i
+            });
+            reservationPriorityIpv6.Add(link);
+        }
+        for (int source = 0; source < 19; source++)
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                string proto = new[] { "vless", "vmess", "trojan" }[i % 3];
+                string link = $"{proto}://filler-{source}-{i}@filler-{source}-{i}.example.net:443";
+                reservationPriorityCandidates.Add(new ProxyCollector.Collector.FinalProxy
+                {
+                    Link = link, Host = $"filler-{source}-{i}.example.net", Port = "443", Proto = proto,
+                    HostGroup = $"filler-{source}-{i}.example.net",
+                    SourceGroup = $"reservation-filler-source-{source}",
+                    IranTested = true, Score = 300 - source * 4 - i
+                });
+            }
+        }
+        var reservationPriorityTop = CollectorType.SelectTopWithIpv6Diversity(
+            CollectorType.RankTopCandidates(reservationPriorityCandidates),
+            reservationPriorityIpv6, maxCount: 100, ipv6SharePercent: 20);
+        Checks.Equal(5, reservationPriorityTop.Count(x => x.XrayVerified),
+            "lower-lane IPv6/native reservations cannot consume source capacity before the full-roundtrip lane");
+        Checks.That(reservationPriorityTop.Where(x => x.XrayVerified)
+                    .All(x => x.SourceGroup == reservationSharedSource),
+            "the full-roundtrip lane receives the shared source group's available cap before lower evidence lanes");
+
         var ipv6ProfileCandidates = new[]
         {
             new ProxyCollector.Collector.FinalProxy

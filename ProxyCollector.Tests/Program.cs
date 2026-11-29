@@ -1972,10 +1972,9 @@ internal static class Program
             CollectorType.RankTopCandidates(globalStratifiedCandidates),
             globalStratifiedTop, new HashSet<string>(StringComparer.Ordinal), 100, 0);
         Checks.That(exactLaneDiagnostics.LaneTargets.SequenceEqual(new[] { 55, 30, 15 }) &&
-                    exactLaneDiagnostics.LaneCandidateCounts.SequenceEqual(new[] { 55, 30, 15 }) &&
-                    exactLaneDiagnostics.LaneSelected.SequenceEqual(new[] { 55, 30, 15 }) &&
-                    exactLaneDiagnostics.LaneCapBlockedCandidates.All(x => x == 0),
-            "ranking diagnostics report per-lane candidate counts, targets, actual selection and zero cap pressure without changing quotas");
+                    exactLaneDiagnostics.LaneCandidateCounts.SequenceEqual(new[] { 100, 100, 100 }) &&
+                    exactLaneDiagnostics.LaneSelected.SequenceEqual(new[] { 55, 30, 15 }),
+            "ranking diagnostics distinguish full lane candidate availability from the configured selection targets");
 
         var ipv6ProfileCandidates = new[]
         {

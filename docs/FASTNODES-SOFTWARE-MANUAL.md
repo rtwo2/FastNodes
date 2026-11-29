@@ -761,9 +761,9 @@ The native/QUIC reservation is likewise applied only while processing the source
 
 IPv6 preference cannot displace a stronger verification class. For example, an unverified IPv6 candidate does not outrank a full Xray round-trip pass simply because it supports IPv6.
 
-After every lane has received its normal quota pass, the selector checks whether the IPv6 target is still short and unused output capacity remains. In that case, it makes a second IPv6-only backfill pass in the same evidence-lane order: full round-trip, partial connectivity, then source/stability. This gives eligible IPv6 candidates left behind by a lane's quota limit a chance to use otherwise-unused shortlist capacity before ordinary backfill. The pass never replaces an already-selected node, bypasses a diversity cap, or lets a lower-evidence IPv6 candidate take priority over a higher-evidence one.
+After every lane has received its normal quota pass, the selector revisits any unused output capacity in evidence-lane order: full round-trip, partial connectivity, then source/stability. Within each lane, if the global IPv6 target is still short, eligible IPv6 candidates are tried before the lane's other remaining candidates. Only after that lane has had its opportunity does selection move to the next evidence lane. This lets lower-ranked IPv6 candidates use otherwise-unused capacity without allowing a lower-evidence IPv6 node to jump ahead of a higher-evidence candidate from another lane.
 
-Any capacity still unused after this IPv6 pass is backfilled in evidence order. These are targets, not guarantees; diversity limits remain active throughout selection.
+The backfill never replaces an already-selected node or bypasses a diversity cap. These are targets, not guarantees; diversity limits remain active throughout selection.
 
 ## 11.5 Independent Top IPv6 selection
 

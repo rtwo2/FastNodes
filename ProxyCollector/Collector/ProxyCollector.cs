@@ -2479,6 +2479,21 @@ namespace ProxyCollector.Collector
         }
 
         // ====================== EDGE VERIFICATION (v6.15) ======================
+        internal const string ExpectedEdgeWorkerBuild = "fastnodes-worker-v3.5.0";
+
+        internal static string ReadEdgeWorkerBuild(JsonElement responseRoot)
+        {
+            return responseRoot.ValueKind == JsonValueKind.Object &&
+                   responseRoot.TryGetProperty("workerVersion", out var version) &&
+                   version.ValueKind == JsonValueKind.String &&
+                   !string.IsNullOrWhiteSpace(version.GetString())
+                ? version.GetString()!.Trim()
+                : "unreported";
+        }
+
+        internal static bool IsExpectedEdgeWorkerBuild(string? build)
+            => string.Equals(build, ExpectedEdgeWorkerBuild, StringComparison.Ordinal);
+
         // Second vantage via the Cloudflare Worker. Pool 1 reconfirms Azure TLS passes;
         // pool 2 tests TLS-capable nodes Azure did not verify. Hostnames are sent as-is
         // so the Worker resolves DNS from its own vantage too. Promotion-only.
@@ -2663,6 +2678,7 @@ namespace ProxyCollector.Collector
             int tlsHandshakeFailures = 0;
             var sniUnconfirmedSamples = new ConcurrentQueue<int>();
             var edgeReasons = new ConcurrentDictionary<string, int>();
+            var workerBuilds = new ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
             var batches = pool.Select((p, i) => (Node: p, Idx: i))
                 .GroupBy(x => x.Idx / EdgeBatchSize).ToList();
 
@@ -2696,6 +2712,7 @@ namespace ProxyCollector.Collector
                                 () => Interlocked.Increment(ref edgeBatchRetries));
                             resp.EnsureSuccessStatusCode();
                             using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+                            workerBuilds.TryAdd(ReadEdgeWorkerBuild(doc.RootElement), 0);
                             var resultsElement = doc.RootElement.GetProperty("results");
                             if (resultsElement.ValueKind != JsonValueKind.Array)
                                 throw new InvalidOperationException("Edge verification response has no results array.");
@@ -2819,6 +2836,18 @@ namespace ProxyCollector.Collector
             catch (OperationCanceledException)
             {
                 LogWarning("Edge verification: 6-minute budget exhausted — remaining unverified (not dropped).");
+            }
+
+            if (workerBuilds.Count == 0)
+            {
+                LogWarning("Edge Worker did not return a deployment build label; the external Worker may predate build reporting.");
+            }
+            else
+            {
+                foreach (string build in workerBuilds.Keys.OrderBy(x => x, StringComparer.Ordinal))
+                    LogInfo($"Edge Worker deployment build: {build}");
+                if (!workerBuilds.ContainsKey(ExpectedEdgeWorkerBuild))
+                    LogWarning($"Edge Worker build mismatch: expected {ExpectedEdgeWorkerBuild}; observed {string.Join(", ", workerBuilds.Keys.OrderBy(x => x, StringComparer.Ordinal))}. Check the external Worker deployment.");
             }
 
             LogInfo($"Edge verification: {ok}/{pool.Count} sampled endpoints TLS-verified from the CF edge → " +

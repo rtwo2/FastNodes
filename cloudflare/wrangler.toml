@@ -1,0 +1,10 @@
+# Deploy with:
+# npx wrangler deploy --config cloudflare/wrangler.toml --name <existing-worker-name>
+# Keep the existing deployed Worker name; do not create a second service by accident.
+main = "fastnodes-worker.js"
+compatibility_date = "2026-08-04"
+
+[vars]
+# Operator-maintained deployment label returned to the collector for runtime auditing.
+# Update this label whenever a new Worker build is deployed.
+WORKER_BUILD = "fastnodes-worker-v3.5.0"

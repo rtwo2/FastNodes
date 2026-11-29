@@ -30,6 +30,8 @@ jobs:
           python-version: "3.x"
       - name: Validate validator self-tests
         run: python3 scripts/validate_outputs.py --self-test
+      - name: Test Cloudflare Worker core
+        run: node --test cloudflare/worker-core.test.mjs
       - name: Test collection health safeguards
         run: python3 scripts/check_collection_health.py --self-test
       - name: Test source health summary

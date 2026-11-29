@@ -241,3 +241,60 @@ The run completed generation of 476 output files (145.61 MiB total) and produced
 5. Recheck stable/curated recovery, provider concentration, source failures and edge-vantage results over subsequent same-policy collections. Do not remove sources or weaken verification rules based on this single run.
 
 This report is a dated record of the first production run after PR #102, not a promise that later collections will have the same counts.
+
+## Post-PR #109 validation: production run #1208
+
+Run [#1208](https://github.com/rtwo2/FastNodes/actions/runs/46262405618) completed successfully on
+merge commit `a6b71f3ef00ba47878b158211df6431f644741d0`. The build had zero warnings/errors;
+the 642 parser assertions, network/Xray integration tests, generated-subscription validation,
+collection-health checks, and final Cloudflare/WARP audit all passed. Publication completed.
+
+| Metric | Run #1207 | Run #1208 |
+|---|---:|---:|
+| Full Xray round-trip candidates | 464 | 461 |
+| Full-roundtrip entries in `top.txt` | 42 | 134 |
+| Partial-connectivity entries | 764 | 669 |
+| Source/stability entries | 194 | 197 |
+| IPv6 entries in `top.txt` | 203 / 200 | 159 / 200 |
+| `everything.txt` | 106,745 | 106,843 |
+| Current `verified.txt` | 464 | 461 |
+
+The full-roundtrip share rose from 4.2% to 13.4% while the candidate pool remained nearly
+unchanged. This is strong production confirmation that PR #109 corrected the evidence-lane
+priority inversion. Do not change lane targets, ranking weights, or diversity caps on this
+single comparison.
+
+Run #1208 reached the 1,000-entry top-feed ceiling but selected 159 of its 200 IPv6 target.
+The previous diagnostics counted cap pressure for all unselected candidates, not specifically
+for IPv6 candidates. Code review found that the final ordinary backfill followed ranked order;
+when a lane's initial IPv6 pass had stopped at its quota limit, higher-scoring non-IPv6 entries
+in that same lane could consume otherwise-unused output capacity before lower-scoring IPv6
+candidates were reconsidered.
+
+The follow-up PR adds evidence-lane-ordered backfill: within each lane, remaining eligible IPv6
+candidates get first consideration while the global IPv6 target is short, then other candidates
+from that same lane, before moving to the next evidence lane. Existing source/provider/hostname/
+transport/protocol caps and lane priority remain unchanged. A regression test constructs an
+underfilled full-roundtrip lane, a full partial lane, and a quota-limited source lane with both
+cap-eligible and source-cap-blocked IPv6 candidates. It asserts the eligible IPv6 entries are
+selected and the blocked one remains excluded.
+
+The PR also adds IPv6-specific diagnostics for candidate count, selected/target, individually
+cap-eligible unselected candidates, and overlapping per-dimension cap blocks. These metrics are
+important because a candidate that is individually below every final cap is not proof that all
+such candidates can be added simultaneously. The next successful production run must be used
+to determine whether the 41-entry IPv6 shortfall in #1208 was caused by backfill ordering,
+diversity caps, or a combination. No quota or cap relaxation is proposed.
+
+Other run #1208 observations:
+- 1,205 of 1,206 configured sources yielded parsed proxies; the MishaLan GitVerse URL returned
+  HTTP 429 after retries and remains classified as a recurring fetch failure (7 failures in
+  14 snapshots). Retain for now; source removal is not justified by this isolated latest failure.
+- TLS handshakes: 17,074 / 67,193; Xray full round-trips: 461 / 2,637 address attempts.
+- Cloudflare edge: 64 / 750 confirmed TLS; no TLS handshake failures after confirmed TCP+SNI
+  and no SNI-unconfirmed-after-TCP.
+- Final Cloudflare/WARP audit passed; 1,989 converted entries were removed by the final safety
+  filter before publication.
+- 47 / 47 WireGuard configurations were emitted; 421 generated text subscriptions and 47
+  WireGuard files passed independent validation.
+

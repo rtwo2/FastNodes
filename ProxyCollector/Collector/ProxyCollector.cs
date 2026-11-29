@@ -439,12 +439,10 @@ namespace ProxyCollector.Collector
             return 8;
         }
 		
-        // Per-source yield accounting. Lines = extracted lines after decode (0 means the
-        // fetch failed / body was empty / response wasn't recognizable). Parsed = lines
-        // ParseProxyLine accepted. Unique = nodes this source was FIRST to contribute —
-        // the only metric that ranks a source's real value, since a source that only
-        // re-publishes other sources' nodes contributes nothing new.
-        // Fields (not properties) so Interlocked works on them in the parallel fetch loop.
+        // Per-source yield accounting. Unique counts first-winner canonical host+port
+        // entries; Corroborated counts endpoint/source-group associations where this feed
+        // added a genuinely distinct upstream group to an already selected endpoint.
+        // These are separate signals: a source can add no new winner but still corroborate.
         // ====================== LOGGING ======================
         private static void Log(string msg, ConsoleColor color = ConsoleColor.White)
         { Console.ForegroundColor = color; Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] {msg}"); Console.ResetColor(); }
@@ -1399,7 +1397,10 @@ namespace ProxyCollector.Collector
                         // Corroboration is reporting/ranking metadata only. It never replaces
                         // the first-source link, protocol, credentials, SNI or transport.
                         if (endpointSources[key].Add(sourceGroup))
+                        {
                             kept.SourceCount = endpointSources[key].Count;
+                            sourceStats[url].Corroborated++;
+                        }
                     }
                 }
                 sourceStats[url].ParseElapsedMs +=
@@ -1420,7 +1421,8 @@ namespace ProxyCollector.Collector
             //   Lines > 0 but Parsed == 0  → FORMAT GAP: the fetch worked but no parser
             //                                recognized the content — exactly how the
             //                                block-style Clash YAML hole stayed invisible
-            //   Unique                     → ranks sources by nodes only THEY contributed
+            //   Unique                     → endpoints first contributed by this source
+            //   Corroborated               → endpoints additionally corroborated by a new upstream group
             GroupStart("📊 Source yield report");
             foreach (var kv in sourceStats.OrderByDescending(k => k.Value.Unique).Take(20))
                 LogInfo($"  {kv.Value.Unique,6} uniq {kv.Value.Parsed,7} parsed  {kv.Key}");
@@ -1457,12 +1459,13 @@ namespace ProxyCollector.Collector
             }
             int providerFailures = sourceStats.Values.Sum(st => Volatile.Read(ref st.ProviderFailures));
             int providerSuccesses = sourceStats.Values.Sum(st => Volatile.Read(ref st.ProviderSuccesses));
-            LogInfo($"Source health: {sourceStats.Count} sources — {healthyCount} yielded parsed proxies, {fetchFailed} fetch-failed, {emptyBody} empty-body, {unparsedContent} fetched-but-unparsed, {parseGap} extracted-but-rejected; nested provider fetches succeeded={providerSuccesses}, failed={providerFailures}.");
+            int corroboratedTotal = sourceStats.Values.Sum(st => Volatile.Read(ref st.Corroborated));
+            LogInfo($"Source health: {sourceStats.Count} sources — {healthyCount} yielded parsed proxies, {fetchFailed} fetch-failed, {emptyBody} empty-body, {unparsedContent} fetched-but-unparsed, {parseGap} extracted-but-rejected; first-winner contributions={sourceStats.Values.Sum(st => Volatile.Read(ref st.Unique))}, distinct-source corroborations={corroboratedTotal}; nested provider fetches succeeded={providerSuccesses}, failed={providerFailures}.");
 
             // Publish a machine-readable source audit alongside generated subscriptions.
             // This separates network reachability from parser yield and unique contribution.
             string Csv(string value) => "\"" + (value ?? "").Replace("\"", "\"\"") + "\"";
-            var sourceReport = new StringBuilder("url,fetch_successes,raw_bytes,raw_lines,extracted_lines,parsed,unique,provider_successes,provider_failures,fetch_elapsed_ms,parse_elapsed_ms,status\n");
+            var sourceReport = new StringBuilder("url,fetch_successes,raw_bytes,raw_lines,extracted_lines,parsed,unique,corroborated,provider_successes,provider_failures,fetch_elapsed_ms,parse_elapsed_ms,status\n");
             foreach (var kv in sourceStats.OrderBy(k => k.Key, StringComparer.OrdinalIgnoreCase))
             {
                 var st = kv.Value;
@@ -1478,6 +1481,7 @@ namespace ProxyCollector.Collector
                     .Append(fetchSuccesses).Append(',').Append(rawBytes).Append(',').Append(sourceRawLineCount).Append(',')
                     .Append(extractedLines).Append(',').Append(parsed).Append(',')
                     .Append(Volatile.Read(ref st.Unique)).Append(',')
+                    .Append(Volatile.Read(ref st.Corroborated)).Append(',')
                     .Append(providerSuccessCount).Append(',').Append(providerFailureCount).Append(',')
                     .Append(Volatile.Read(ref st.FetchElapsedMs)).Append(',')
                     .Append(st.ParseElapsedMs).Append(',')
@@ -1552,8 +1556,7 @@ namespace ProxyCollector.Collector
             catch (Exception ex) { LogWarning($"Xray deep check failed (non-fatal): {ex.Message}"); }
             GroupEnd();
 
-            // v6.15: second vantage via Cloudflare Worker — dormant (one log line)
-            // until WORKER_URL/WORKER_AUTH secrets exist. Fork-safe by construction.
+            // Optional second vantage through the separately deployed authenticated Worker.
             GroupStart("🌐 Edge verification (Cloudflare vantage — promotion only)");
             try { await EdgeVerifyAsync(alive, countryCache); }
             catch (Exception ex) { LogWarning($"Edge verification failed (non-fatal): {ex.Message}"); }

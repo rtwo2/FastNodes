@@ -50,6 +50,31 @@
     "uri": "ss://e30=@example.net:8388"
   },
   {
+    "name": "ss_invalid_port_text",
+    "valid": false,
+    "uri": "ss://YWVzLTEyOC1nY206cHc=@example.net:abc"
+  },
+  {
+    "name": "ss_invalid_port_zero",
+    "valid": false,
+    "uri": "ss://YWVzLTEyOC1nY206cHc=@example.net:0"
+  },
+  {
+    "name": "ss_invalid_unspecified_host",
+    "valid": false,
+    "uri": "ss://YWVzLTEyOC1nY206cHc=@0.0.0.0:8388"
+  },
+  {
+    "name": "ss_invalid_host_underscore",
+    "valid": false,
+    "uri": "ss://YWVzLTEyOC1nY206cHc=@bad_host.example.net:8388"
+  },
+  {
+    "name": "ss_sip002_plugin_slash_query_valid",
+    "valid": true,
+    "uri": "ss://YWVzLTEyOC1nY206cHc=@example.net:8388/?plugin=obfs-local"
+  },
+  {
     "name": "ss_empty_host_invalid",
     "valid": false,
     "uri": "ss://YWVzLTEyOC1nY206cHc=@:8388"

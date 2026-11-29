@@ -297,7 +297,7 @@ def _ss_identity(line: str) -> tuple | None:
             main, _marker, _query = decoded.partition("/?")
             if "@" not in main:
                 return None
-            decoded_credential, host_port = main.split("@", 1)
+            decoded_credential, host_port = main.rsplit("@", 1)
             host_port = host_port.rstrip("/")
         if ":" not in decoded_credential:
             return None

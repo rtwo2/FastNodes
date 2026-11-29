@@ -9,6 +9,8 @@ MAX_FILE_BYTES = 90 * MIB  # Below GitHub's 100 MiB per-file hard limit.
 MIN_EVERYTHING_LINES = 10_000
 MIN_TOP_LINES = 100
 MIN_RETAINED = 0.65
+MIN_IDENTITY_MIGRATION_RETAINED = 0.35
+LEGACY_IDENTITY_VERSION = "legacy-unspecified"
 CATEGORY_WARNING_RETAINED = 0.75
 KEY_OUTPUTS = ("everything.txt", "top.txt", "verified.txt", "stable.txt",
                "ipv4_only.txt", "ipv6_only.txt", "top_ipv6.txt",
@@ -40,13 +42,28 @@ def inspect_tree(root: pathlib.Path) -> dict:
         files[rel] = item
     return {"total_files": len(files), "total_bytes": sum(v["bytes"] for v in files.values()), "files": files}
 
-def capture_baseline(root: pathlib.Path, output: pathlib.Path) -> dict:
+def read_identity_version(path: pathlib.Path | None) -> str:
+    if path is None or not path.exists():
+        return LEGACY_IDENTITY_VERSION
+    if not path.is_file():
+        raise HealthError(f"identity-version marker is not a file: {path}")
+    value = path.read_text(encoding="utf-8").strip()
+    if not value:
+        raise HealthError(f"identity-version marker is empty: {path}")
+    return value
+
+
+def capture_baseline(root: pathlib.Path, output: pathlib.Path,
+                     identity_version_file: pathlib.Path | None = None) -> dict:
     tree = inspect_tree(root)
+    identity_version = read_identity_version(identity_version_file)
     value = {"schema_version": 1, "captured_at": datetime.now(timezone.utc).isoformat(),
+             "identity_version": identity_version,
              "total_files": tree["total_files"], "total_bytes": tree["total_bytes"], "files": tree["files"]}
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
-    print(f"Captured previous output baseline: {tree['total_files']} files, {tree['total_bytes'] / MIB:.1f} MiB")
+    print(f"Captured previous output baseline: {tree['total_files']} files, "
+          f"{tree['total_bytes'] / MIB:.1f} MiB; identity policy={identity_version}")
     return value
 
 def feed_line_count(files: dict, name: str) -> int:
@@ -64,10 +81,19 @@ def over_limit_files(files: dict, maximum: int = MAX_FILE_BYTES) -> list[tuple[s
                    if int(row.get("bytes", 0)) > maximum), key=lambda pair: pair[1], reverse=True)
 
 def evaluate(root: pathlib.Path, baseline: dict | None = None,
-             maximum: int = MAX_FILE_BYTES) -> tuple[dict, list[str]]:
+             maximum: int = MAX_FILE_BYTES,
+             identity_version: str | None = None) -> tuple[dict, list[str]]:
     current = inspect_tree(root)
     files = current["files"]
     previous = (baseline or {}).get("files", {})
+    baseline_identity_version = (baseline or {}).get("identity_version", LEGACY_IDENTITY_VERSION)
+    current_identity_version = identity_version or baseline_identity_version
+    identity_migration_detected = (
+        baseline is not None and baseline_identity_version != current_identity_version
+    )
+    retention_floor = (
+        MIN_IDENTITY_MIGRATION_RETAINED if identity_migration_detected else MIN_RETAINED
+    )
     errors, warnings = [], []
     for name, size in over_limit_files(files, maximum):
         errors.append(f"{name} is {size / MIB:.1f} MiB, over {maximum / MIB:.1f} MiB file ceiling")
@@ -89,10 +115,19 @@ def evaluate(root: pathlib.Path, baseline: dict | None = None,
         errors.append(f"top.txt has {top.get('lines', 0):,} lines; minimum is {MIN_TOP_LINES}")
 
     old_count = feed_line_count(previous, "everything.txt")
-    required = max(MIN_EVERYTHING_LINES, math.ceil(old_count * MIN_RETAINED))
+    required = max(MIN_EVERYTHING_LINES, math.ceil(old_count * retention_floor))
     if old_count >= MIN_EVERYTHING_LINES and everything_count < required:
+        floor_label = "identity-migration" if identity_migration_detected else "normal"
         errors.append(f"catastrophic everything collection regression: {old_count:,} -> {everything_count:,} lines "
-                      f"({everything_count / old_count:.1%} retained; need at least {required:,})")
+                      f"({everything_count / old_count:.1%} retained; need at least {required:,} "
+                      f"under the {floor_label} {retention_floor:.0%} floor)")
+
+    if identity_migration_detected:
+        warnings.append(
+            f"endpoint identity policy changed: {baseline_identity_version} -> {current_identity_version}; "
+            f"using the migration-only {retention_floor:.0%} Everything retention floor for this run. "
+            f"The normal {MIN_RETAINED:.0%} floor resumes after this policy marker is published."
+        )
 
     old_total = int((baseline or {}).get("total_bytes", 0) or 0)
     if old_total and current["total_bytes"] > old_total * 1.5 and current["total_bytes"] - old_total > 100 * MIB:
@@ -199,7 +234,14 @@ def evaluate(root: pathlib.Path, baseline: dict | None = None,
         "baseline_captured_at": (baseline or {}).get("captured_at"),
         "limits": {"max_file_bytes": maximum, "min_everything_lines": MIN_EVERYTHING_LINES,
                    "min_top_lines": MIN_TOP_LINES, "minimum_everything_retained_fraction": MIN_RETAINED,
+                   "identity_migration_minimum_everything_retained_fraction": MIN_IDENTITY_MIGRATION_RETAINED,
                    "category_regression_warning_retained_fraction": CATEGORY_WARNING_RETAINED},
+        "identity_policy": {
+            "baseline_version": baseline_identity_version,
+            "current_version": current_identity_version,
+            "migration_detected": identity_migration_detected,
+            "retention_floor": retention_floor,
+        },
         "current": {"total_files": current["total_files"], "total_bytes": current["total_bytes"],
                     "total_mib": round(current["total_bytes"] / MIB, 2), "largest_files": largest},
         "outputs": keys, "feed_contraction": feed_contraction,
@@ -221,7 +263,8 @@ def self_test() -> None:
         (root / "curated.txt").write_text("c\n" * 40, encoding="utf-8")
         (root / "ipv6_only.txt").write_text("v6\n" * 1_000, encoding="utf-8")
         snap = inspect_tree(root)
-        baseline = {"captured_at": "test", "total_bytes": snap["total_bytes"], "files": dict(snap["files"])}
+        baseline = {"captured_at": "test", "identity_version": "canonical-host-port-v1",
+                    "total_bytes": snap["total_bytes"], "files": dict(snap["files"])}
         baseline["files"]["everything.txt"] = {"bytes": snap["files"]["everything.txt"]["bytes"] * 2, "lines": 15_000}
         baseline["files"]["everything_part2.txt"] = {"bytes": snap["files"]["everything_part2.txt"]["bytes"] * 2, "lines": 10_000}
         baseline["files"]["stable.txt"] = {"bytes": 400, "lines": 200}
@@ -229,6 +272,16 @@ def self_test() -> None:
         report, errors = evaluate(root, baseline)
         assert not errors, errors
         assert report["outputs"]["everything.txt"]["lines"] == 20_000
+
+        legacy_baseline = dict(baseline)
+        legacy_baseline["identity_version"] = LEGACY_IDENTITY_VERSION
+        migration_report, migration_errors = evaluate(
+            root, legacy_baseline, identity_version="canonical-host-port-v1"
+        )
+        assert not migration_errors, migration_errors
+        assert migration_report["identity_policy"]["migration_detected"]
+        assert migration_report["identity_policy"]["retention_floor"] == MIN_IDENTITY_MIGRATION_RETAINED
+        assert any("migration-only 35%" in warning for warning in migration_report["warnings"])
         assert report["feed_contraction"]["stable.txt"]["retention_fraction"] == 0.5
         assert report["feed_contraction"]["curated.txt"]["retention_fraction"] == 0.4
         assert any("QUALITY REVIEW: curated.txt" in warning for warning in report["warnings"])
@@ -251,6 +304,18 @@ def self_test() -> None:
         (root / "everything_part2.txt").write_text("n\n" * 4_000, encoding="utf-8")
         _, errors = evaluate(root, baseline)
         assert any("catastrophic everything collection regression" in x for x in errors), errors
+        migration_floor_baseline = dict(legacy_baseline)
+        migration_floor_baseline["files"] = dict(legacy_baseline["files"])
+        migration_floor_baseline["files"]["everything.txt"] = {
+            **migration_floor_baseline["files"]["everything.txt"], "lines": 30_000
+        }
+        migration_floor_baseline["files"]["everything_part2.txt"] = {
+            **migration_floor_baseline["files"]["everything_part2.txt"], "lines": 20_000
+        }
+        _, migration_floor_errors = evaluate(
+            root, migration_floor_baseline, identity_version="canonical-host-port-v1"
+        )
+        assert any("identity-migration 35% floor" in x for x in migration_floor_errors), migration_floor_errors
         assert over_limit_files({"large.bin": {"bytes": 11}}, 10) == [("large.bin", 11)]
         print("Collection-health self-tests passed: baseline, catastrophic drop, and size ceiling.")
 
@@ -261,17 +326,24 @@ def main() -> int:
     capture = sub.add_parser("capture")
     capture.add_argument("--root", default="sub")
     capture.add_argument("--output", required=True)
+    capture.add_argument("--identity-version-file")
     check = sub.add_parser("check")
     check.add_argument("--root", default="sub")
     check.add_argument("--baseline")
     check.add_argument("--report")
+    check.add_argument("--identity-version-file")
     args = parser.parse_args()
     if args.self_test:
         self_test()
         return 0
     try:
+        identity_version_file = (
+            pathlib.Path(args.identity_version_file) if args.identity_version_file else None
+        )
         if args.command == "capture":
-            capture_baseline(pathlib.Path(args.root), pathlib.Path(args.output))
+            capture_baseline(
+                pathlib.Path(args.root), pathlib.Path(args.output), identity_version_file
+            )
             return 0
         if args.command == "check":
             baseline = None
@@ -279,7 +351,12 @@ def main() -> int:
                 with pathlib.Path(args.baseline).open(encoding="utf-8") as stream: baseline = json.load(stream)
                 if baseline.get("schema_version") != 1 or not isinstance(baseline.get("files"), dict):
                     raise HealthError("output baseline has an unsupported schema")
-            report, errors = evaluate(pathlib.Path(args.root), baseline)
+            current_identity_version = (
+                read_identity_version(identity_version_file) if identity_version_file else None
+            )
+            report, errors = evaluate(
+                pathlib.Path(args.root), baseline, identity_version=current_identity_version
+            )
             if args.report:
                 dest = pathlib.Path(args.report)
                 dest.parent.mkdir(parents=True, exist_ok=True)

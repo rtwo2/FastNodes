@@ -57,7 +57,7 @@ jobs:
 
       - name: Capture previous output baseline
         if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}
-        run: python3 scripts/check_collection_health.py capture --root sub --output /tmp/fastnodes-output-baseline.json
+        run: python3 scripts/check_collection_health.py capture --root sub --output /tmp/fastnodes-output-baseline.json --identity-version-file state/endpoint-identity-version.txt
 
       - name: Build ProxyCollector
         shell: bash
@@ -1323,9 +1323,17 @@ jobs:
             --output sub/diagnostics/ranking-calibration-notes.md \
             --min-sample 50
 
+      - name: Record current endpoint identity policy
+        if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p state
+          printf '%s\\n' 'canonical-host-port-v1' > state/endpoint-identity-version.txt
+
       - name: Check collection regression and output-size ceilings
         if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}
-        run: python3 scripts/check_collection_health.py check --root sub --baseline /tmp/fastnodes-output-baseline.json --report /tmp/fastnodes-output-health.json
+        run: python3 scripts/check_collection_health.py check --root sub --baseline /tmp/fastnodes-output-baseline.json --report /tmp/fastnodes-output-health.json --identity-version-file state/endpoint-identity-version.txt
 
       - name: Validate generated subscriptions before publishing
         if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}
@@ -1437,8 +1445,8 @@ jobs:
           # Compare the generated tree and published documentation with the exact
           # output snapshot restored at the start of this run.
           git add -f -A -- sub state
-          git add README.md DATA-TERMS.md LICENSE docs/EDGE-WORKER-CONTRACT.md docs/REPOSITORY-OPERATIONS.md
-          if git diff --cached --quiet refs/remotes/origin/outputs -- sub state README.md DATA-TERMS.md LICENSE docs/EDGE-WORKER-CONTRACT.md docs/REPOSITORY-OPERATIONS.md; then
+          git add README.md DATA-TERMS.md LICENSE docs/EDGE-WORKER-CONTRACT.md docs/REPOSITORY-OPERATIONS.md docs/FASTNODES-SOFTWARE-MANUAL.md docs/PRODUCTION-REVIEW-2026-11-29.md
+          if git diff --cached --quiet refs/remotes/origin/outputs -- sub state README.md DATA-TERMS.md LICENSE docs/EDGE-WORKER-CONTRACT.md docs/REPOSITORY-OPERATIONS.md docs/FASTNODES-SOFTWARE-MANUAL.md docs/PRODUCTION-REVIEW-2026-11-29.md; then
             echo "No output changes — skipping publication"
             exit 0
           fi
@@ -1448,12 +1456,12 @@ jobs:
           PROXY_COUNT=$(awk 'END { print NR }' "${EVERYTHING_FILES[@]}")
           OUTPUT_BASE_SHA=$(cat /tmp/fastnodes-output-base-sha)
 
-          # Publish only the generated snapshot, persistent collector state and
-          # the user-facing terms/docs. Source history remains intact on main.
+          # Publish the generated snapshot, persistent collector state, terms,
+          # operational notes and full manual. Source history remains intact on main.
           git checkout --orphan fastnodes-output
           git rm -rf --cached -q . || true
           git add -f -A -- sub state
-          git add README.md DATA-TERMS.md LICENSE docs/EDGE-WORKER-CONTRACT.md docs/REPOSITORY-OPERATIONS.md
+          git add README.md DATA-TERMS.md LICENSE docs/EDGE-WORKER-CONTRACT.md docs/REPOSITORY-OPERATIONS.md docs/FASTNODES-SOFTWARE-MANUAL.md docs/PRODUCTION-REVIEW-2026-11-29.md
           git commit -m "FastNodes output update $(date +'%Y-%m-%d %H:%M UTC') — ${PROXY_COUNT} profiles"
 
           git fetch origin outputs

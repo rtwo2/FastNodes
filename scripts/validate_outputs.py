@@ -139,35 +139,72 @@ def wireguard_uri_identity(line: str) -> tuple | None:
         return None
 
 
-def _vmess_json_identity(line: str) -> tuple | None:
-    """Validate opaque VMess JSON, returning only its canonical endpoint key."""
+def _vmess_json_validation(line: str) -> tuple[tuple[str, int] | None, str | None]:
+    """Validate VMess JSON using the same endpoint, ID and alterId rules as the collector."""
     try:
         payload = _decode_strict_urlsafe_base64(line.split("://", 1)[1].split("#", 1)[0])
         root = json.loads(payload)
-        if not isinstance(root, dict):
-            return None
-        host = str(root.get("add", "") or "").strip()
-        if not _is_valid_share_host(host):
-            return None
-        port = int(root.get("port", 443) or 443)
-        if not 1 <= port <= 65535:
-            return None
-        credential = str(root.get("id", "") or "")
-        if not credential:
-            return None
-        if len(credential.encode("utf-8")) >= 30 and not re.fullmatch(
-            r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}",
-            credential,
-        ):
-            return None
-        aid = int(root.get("aid", 0) or 0)
-        if aid < 0:
-            return None
-        return _normalize_identity_host(host), port
-    except (ValueError, UnicodeError, json.JSONDecodeError):
-        return None
+    except json.JSONDecodeError:
+        return None, "VMess payload is not valid JSON"
+    except UnicodeError:
+        return None, "VMess Base64 payload contains invalid UTF-8"
+    except ValueError:
+        return None, "VMess payload is not valid Base64"
+
+    if not isinstance(root, dict):
+        return None, "VMess payload must decode to a JSON object"
+
+    host = root.get("add", "")
+    if not isinstance(host, str) or not _is_valid_share_host(host):
+        return None, "VMess add/host is not a valid IP address or DNS hostname"
+
+    raw_port = root.get("port", "443")
+    if raw_port is None:
+        raw_port = "443"
+    if isinstance(raw_port, bool):
+        return None, "VMess port must be an integer from 1 to 65535"
+    if isinstance(raw_port, int):
+        port = raw_port
+    elif isinstance(raw_port, str) and re.fullmatch(r"[+-]?\\d+", raw_port.strip()):
+        port = int(raw_port.strip())
+    else:
+        return None, "VMess port must be an integer from 1 to 65535"
+    if not 1 <= port <= 65535:
+        return None, "VMess port must be an integer from 1 to 65535"
+
+    credential = root.get("id", "")
+    if not isinstance(credential, str) or not credential.strip():
+        return None, "VMess JSON is missing its authentication ID"
+    try:
+        credential_length = len(credential.encode("utf-8"))
+    except UnicodeError:
+        return None, "VMess authentication ID is not valid UTF-8"
+    if credential_length >= 30 and not re.fullmatch(
+        r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}",
+        credential,
+    ):
+        return None, "VMess authentication ID must be a UUID or shorter than 30 UTF-8 bytes"
+
+    raw_aid = root.get("aid", 0)
+    if raw_aid is None:
+        aid = 0
+    elif isinstance(raw_aid, bool):
+        return None, "VMess alterId must be an integer from 0 to 65535"
+    elif isinstance(raw_aid, int):
+        aid = raw_aid
+    elif isinstance(raw_aid, str) and re.fullmatch(r"[+-]?\\d+", raw_aid.strip()):
+        aid = int(raw_aid.strip())
+    else:
+        return None, "VMess alterId must be an integer from 0 to 65535"
+    if not 0 <= aid <= 65535:
+        return None, "VMess alterId must be an integer from 0 to 65535"
+
+    return (_normalize_identity_host(host), port), None
 
 
+def _vmess_json_identity(line: str) -> tuple | None:
+    identity, _reason = _vmess_json_validation(line)
+    return identity
 def _is_valid_ss_method(method: str) -> bool:
     """Accept cipher-token syntax without limiting subscription methods to Xray's probe set."""
     return re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", method) is not None
@@ -314,27 +351,8 @@ def _ssr_invalid_reason(line: str) -> str:
 
 
 def _vmess_invalid_reason(line: str) -> str:
-    try:
-        payload = _decode_strict_urlsafe_base64(line.split("://", 1)[1].split("#", 1)[0])
-        root = json.loads(payload)
-        if not isinstance(root, dict):
-            return "VMess payload must decode to a JSON object"
-        if not str(root.get("add", "") or "").strip():
-            return "VMess JSON is missing the add/host field"
-        if not str(root.get("id", "") or ""):
-            return "VMess JSON is missing its authentication ID"
-        port = int(root.get("port", 443) or 443)
-        if not 1 <= port <= 65535:
-            return "VMess port must be an integer from 1 to 65535"
-    except UnicodeError:
-        return "Base64 payload contains invalid UTF-8"
-    except json.JSONDecodeError:
-        return "VMess payload is not valid JSON"
-    except (ValueError, IndexError):
-        return "invalid VMess Base64 payload or port"
-    return "invalid VMess host or authentication ID"
-
-
+    _identity, reason = _vmess_json_validation(line)
+    return reason or "VMess JSON share link is invalid"
 def _ssr_identity(line: str) -> tuple | None:
     """Validate SSR's opaque fields and return only canonical host + port."""
     try:

@@ -242,6 +242,7 @@ def _ss_invalid_reason(line: str) -> str:
             if "@" not in decoded_credential_and_endpoint:
                 return "legacy payload must contain method:password@endpoint"
             decoded_credential, host_port = decoded_credential_and_endpoint.rsplit("@", 1)
+            host_port = host_port.rstrip("/")
 
         if ":" not in decoded_credential:
             return "credential is missing the cipher:password separator"
@@ -270,7 +271,7 @@ def _ss_invalid_reason(line: str) -> str:
                 return "IPv6 endpoint must be bracketed as [address]:port"
         if not _is_valid_share_host(host) or host == "0.0.0.0":
             return "endpoint host is empty, invalid, or unspecified"
-        if not port_text.isdigit() or not 1 <= int(port_text) <= 65535:
+        if not port_text.isascii() or not port_text.isdigit() or not 1 <= int(port_text) <= 65535:
             return "endpoint port must be an integer from 1 to 65535"
     except UnicodeError:
         return "Base64 payload contains invalid UTF-8"
@@ -297,6 +298,7 @@ def _ss_identity(line: str) -> tuple | None:
             if "@" not in main:
                 return None
             decoded_credential, host_port = main.split("@", 1)
+            host_port = host_port.rstrip("/")
         if ":" not in decoded_credential:
             return None
         cipher, password = decoded_credential.split(":", 1)

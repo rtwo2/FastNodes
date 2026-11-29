@@ -264,6 +264,14 @@ def self_test() -> None:
             if idx < 2:
                 rows.append((removed_feed, 1, 500, 10, 5, 5, 0, 1, 0, 0, 0, 40, 4, "healthy"))
             create_csv(source_csv, rows)
+            if idx == 2:
+                # Simulate the two pre-feature snapshots already stored on outputs:
+                # missing advertised_unique must not be interpreted as a zero.
+                legacy = json.loads(history.read_text(encoding="utf-8"))
+                for snapshot in legacy["snapshots"]:
+                    for source in snapshot["sources"].values():
+                        source.pop("advertised_unique", None)
+                history.write_text(json.dumps(legacy, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
             process(source_csv, history, output, captured_at=f"2026-01-0{idx + 1}T00:00:00Z")
         with output.open("r", encoding="utf-8", newline="") as stream:
             rows = {r["url"]: r for r in csv.DictReader(stream)}
@@ -271,7 +279,7 @@ def self_test() -> None:
         assert rows[rejected_content]["classification"] == "recurring-rejected-content", rows[rejected_content]
         assert rows[redundant]["classification"] == "repeated-zero-unique", rows[redundant]
         assert rows[overlap_only]["classification"] == "overlap-only", rows[overlap_only]
-        assert rows[overlap_only]["average_advertised_unique"] == "10.0" and rows[overlap_only]["advertised_unique_observed_runs"] == "3", rows[overlap_only]
+        assert rows[overlap_only]["average_advertised_unique"] == "10.0" and rows[overlap_only]["advertised_unique_observed_runs"] == "1", rows[overlap_only]
         assert rows[contributor]["classification"] == "contributing", rows[contributor]
         assert rows[provider_failure]["classification"] == "recurring-provider-failure", rows[provider_failure]
         assert rows[provider_failure]["provider_failure_runs"] == "3", rows[provider_failure]

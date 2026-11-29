@@ -138,7 +138,7 @@ namespace ProxyCollector.Collector
 
             return ascii.Split('.').All(label =>
                 label.Length is > 0 and <= 63 &&
-                Regex.IsMatch(label, @"\\A[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\z",
+                Regex.IsMatch(label, @"\A[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\z",
                     RegexOptions.CultureInvariant));
         }
 

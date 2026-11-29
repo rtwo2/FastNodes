@@ -289,11 +289,11 @@ internal static class Program
         Checks.Equal(2, distinctProviderUrls.Count,
             "provider URL dedup preserves case-sensitive paths while collapsing exact repeats");
 
-        using (var workerResponseDocument = JsonDocument.Parse("{\\"workerVersion\\":\\"fastnodes-worker-v3.5.0\\"}"))
+        using (var workerResponseDocument = JsonDocument.Parse("""{"workerVersion":"fastnodes-worker-v3.5.0"}"""))
             Checks.Equal("fastnodes-worker-v3.5.0",
                 CollectorType.ReadEdgeWorkerBuild(workerResponseDocument.RootElement),
                 "edge collector reads the deployed Worker build label");
-        using (var legacyWorkerResponseDocument = JsonDocument.Parse("{\\"results\\":[]}"))
+        using (var legacyWorkerResponseDocument = JsonDocument.Parse("""{"results":[]}"""))
             Checks.Equal("unreported",
                 CollectorType.ReadEdgeWorkerBuild(legacyWorkerResponseDocument.RootElement),
                 "legacy Worker responses are identified as unreported, not silently assumed current");

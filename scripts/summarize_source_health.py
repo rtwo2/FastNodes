@@ -153,7 +153,7 @@ def self_test() -> None:
             '"https://raw.githubusercontent.com/alpha/repo/main/a.txt",1,1000,100,40,35,30,20,0,2,0,100,20,healthy\n'
             '"https://raw.githubusercontent.com/alpha/repo/main/b.txt",1,500,50,20,20,20,0,3,0,1,300,80,healthy-with-provider-errors\n'
             '"https://raw.githubusercontent.com/beta/repo/main/nodes.txt",1,900,60,30,25,100,0,0,0,0,200,40,healthy\n'
-            '"https://example.test/feed",0,0,0,0,0,0,0,0,0,0,0,10,0,fetch-failed\n', encoding="utf-8")
+            '"https://example.test/feed",0,0,0,0,0,0,0,0,0,0,10,0,fetch-failed\n', encoding="utf-8")
         report = render(path)
         assert "Sources listed: **4**" in report
         assert "github.com/alpha/repo" in report

@@ -230,7 +230,7 @@ def self_test() -> None:
     def create_csv(path: pathlib.Path, rows: list[tuple]) -> None:
         fields = [
             "url", "fetch_successes", "raw_bytes", "raw_lines", "extracted_lines", "parsed",
-            "unique", "advertised_unique", "corroborated", "provider_successes", "provider_failures", "fetch_elapsed_ms",
+            "advertised_unique", "unique", "corroborated", "provider_successes", "provider_failures", "fetch_elapsed_ms",
             "parse_elapsed_ms", "status",
         ]
         with path.open("w", encoding="utf-8", newline="") as stream:
@@ -262,7 +262,7 @@ def self_test() -> None:
                 (overlap_only, 1, 900, 20, 10, 10, 10, 0, 0, 0, 0, 60 + idx, 10, "healthy"),
             ]
             if idx < 2:
-                rows.append((removed_feed, 1, 500, 10, 5, 5, 1, 0, 0, 40, 4, "healthy"))
+                rows.append((removed_feed, 1, 500, 10, 5, 5, 0, 1, 0, 0, 0, 40, 4, "healthy"))
             create_csv(source_csv, rows)
             process(source_csv, history, output, captured_at=f"2026-01-0{idx + 1}T00:00:00Z")
         with output.open("r", encoding="utf-8", newline="") as stream:
@@ -283,7 +283,7 @@ def self_test() -> None:
         assert rows[removed_feed]["last_seen_utc"] == "2026-01-02T00:00:00Z", rows[removed_feed]
         persisted = json.loads(history.read_text(encoding="utf-8"))
         assert len(persisted["snapshots"]) == 3
-        print("Source-health trend self-tests passed: removed feeds, unparsed/rejected content, provider failures, corroborating-only feeds, repeated zero contribution and useful sources.")
+        print("Source-health trend self-tests passed: legacy history compatibility, removed feeds, unparsed/rejected content, provider failures, corroborating-only and overlap-only feeds, repeated zero contribution and useful sources.")
 
 
 def main() -> int:

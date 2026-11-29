@@ -978,6 +978,12 @@ def self_test() -> None:
             raise ValidationError(
                 f"shared fixture {fixture['name']}: expected valid={fixture['valid']}, got {actual}"
             )
+        expected_reason = fixture.get("reason")
+        if expected_reason and expected_reason not in _vmess_invalid_reason(fixture["uri"]):
+            raise ValidationError(
+                f"shared fixture {fixture['name']}: expected diagnostic containing "
+                f"{expected_reason!r}, got {_vmess_invalid_reason(fixture['uri'])!r}"
+            )
 
     good = [
         "vless://uuid@example.com:443?security=tls",

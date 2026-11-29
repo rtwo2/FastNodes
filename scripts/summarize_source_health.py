@@ -155,7 +155,7 @@ def self_test() -> None:
             '"https://raw.githubusercontent.com/beta/repo/main/nodes.txt",1,900,60,30,25,100,0,0,0,0,200,40,healthy\n'
             '"https://example.test/feed",0,0,0,0,0,0,0,0,0,0,0,10,0,fetch-failed\n', encoding="utf-8")
         report = render(path)
-        assert "Sources listed: **3**" in report
+        assert "Sources listed: **4**" in report
         assert "github.com/alpha/repo" in report
         assert "Highest order-independent per-feed endpoint coverage" in report
         assert "Highest first-winner host+port contribution (order-dependent attribution)" in report

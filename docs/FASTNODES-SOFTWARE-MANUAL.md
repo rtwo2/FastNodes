@@ -761,7 +761,9 @@ The native/QUIC reservation is likewise applied only while processing the source
 
 IPv6 preference cannot displace a stronger verification class. For example, an unverified IPv6 candidate does not outrank a full Xray round-trip pass simply because it supports IPv6.
 
-If the IPv6 pool or diversity groups cannot fill the reservation, the remaining output is backfilled in evidence order without bypassing the caps. These are targets, not guarantees; diversity limits remain active throughout selection.
+After every lane has received its normal quota pass, the selector checks whether the IPv6 target is still short and unused output capacity remains. In that case, it makes a second IPv6-only backfill pass in the same evidence-lane order: full round-trip, partial connectivity, then source/stability. This gives eligible IPv6 candidates left behind by a lane's quota limit a chance to use otherwise-unused shortlist capacity before ordinary backfill. The pass never replaces an already-selected node, bypasses a diversity cap, or lets a lower-evidence IPv6 candidate take priority over a higher-evidence one.
+
+Any capacity still unused after this IPv6 pass is backfilled in evidence order. These are targets, not guarantees; diversity limits remain active throughout selection.
 
 ## 11.5 Independent Top IPv6 selection
 
@@ -785,7 +787,7 @@ A feed can be smaller than its maximum because:
 - The IPv6-capable pool is too small.
 - The current run did not produce enough positive evidence.
 
-The selector prefers an honestly smaller feed over filling the feed with duplicates or allowing a single provider or hostname family to dominate. Collection logs now report each evidence lane's target and actual count, the IPv6 reservation target/result, and the number of unselected candidates that would exceed each diversity cap when measured against the final shortlist. Cap-blocked counts are overlapping diagnostic signals, not unique candidate counts. These reports do not relax quotas or caps.
+The selector prefers an honestly smaller feed over filling the feed with duplicates or allowing a single provider or hostname family to dominate. Collection logs report each evidence lane's target and actual count, the IPv6 candidate pool and selected/target counts, individually cap-eligible IPv6 candidates left unselected, and IPv6 candidates blocked by each diversity dimension. They also report the number of unselected candidates that would exceed each diversity cap when measured against the final shortlist. Cap-blocked counts are overlapping diagnostic signals, not unique candidate counts; individually eligible candidates are measured against the final cap state and are not a promise that all can be added together. These reports do not relax quotas or caps.
 
 ---
 

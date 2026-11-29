@@ -1355,6 +1355,9 @@ namespace ProxyCollector.Collector
                 if (!sourceSpool.HasSource(sourceIndex)) continue;
 
                 long parseSourceStartedAt = Stopwatch.GetTimestamp();
+                // Count each valid canonical host+port once within this feed. Unlike
+                // Unique, this is independent of which source appeared earlier.
+                var advertisedEndpointPorts = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var line in sourceSpool.ReadSourceLines(sourceIndex))
                 {
                     processed++;
@@ -1380,6 +1383,7 @@ namespace ProxyCollector.Collector
                     }
 
                     string key = p.EndpointPortKey;
+                    if (advertisedEndpointPorts.Add(key)) sourceStats[url].AdvertisedUnique++;
                     string sourceGroup = GetSourceDiversityGroup(url);
                     if (!byEndpointPort.TryGetValue(key, out var kept))
                     {
@@ -1459,13 +1463,14 @@ namespace ProxyCollector.Collector
             }
             int providerFailures = sourceStats.Values.Sum(st => Volatile.Read(ref st.ProviderFailures));
             int providerSuccesses = sourceStats.Values.Sum(st => Volatile.Read(ref st.ProviderSuccesses));
+            int advertisedUniqueTotal = sourceStats.Values.Sum(st => Volatile.Read(ref st.AdvertisedUnique));
             int corroboratedTotal = sourceStats.Values.Sum(st => Volatile.Read(ref st.Corroborated));
-            LogInfo($"Source health: {sourceStats.Count} sources — {healthyCount} yielded parsed proxies, {fetchFailed} fetch-failed, {emptyBody} empty-body, {unparsedContent} fetched-but-unparsed, {parseGap} extracted-but-rejected; first-winner contributions={sourceStats.Values.Sum(st => Volatile.Read(ref st.Unique))}, distinct-source corroborations={corroboratedTotal}; nested provider fetches succeeded={providerSuccesses}, failed={providerFailures}.");
+            LogInfo($"Source health: {sourceStats.Count} sources — {healthyCount} yielded parsed proxies, {fetchFailed} fetch-failed, {emptyBody} empty-body, {unparsedContent} fetched-but-unparsed, {parseGap} extracted-but-rejected; per-feed advertised unique endpoint associations={advertisedUniqueTotal}, first-winner contributions={sourceStats.Values.Sum(st => Volatile.Read(ref st.Unique))}, distinct-source corroborations={corroboratedTotal}; nested provider fetches succeeded={providerSuccesses}, failed={providerFailures}.");
 
             // Publish a machine-readable source audit alongside generated subscriptions.
             // This separates network reachability from parser yield and unique contribution.
             string Csv(string value) => "\"" + (value ?? "").Replace("\"", "\"\"") + "\"";
-            var sourceReport = new StringBuilder("url,fetch_successes,raw_bytes,raw_lines,extracted_lines,parsed,unique,corroborated,provider_successes,provider_failures,fetch_elapsed_ms,parse_elapsed_ms,status\n");
+            var sourceReport = new StringBuilder("url,fetch_successes,raw_bytes,raw_lines,extracted_lines,parsed,advertised_unique,unique,corroborated,provider_successes,provider_failures,fetch_elapsed_ms,parse_elapsed_ms,status\n");
             foreach (var kv in sourceStats.OrderBy(k => k.Key, StringComparer.OrdinalIgnoreCase))
             {
                 var st = kv.Value;
@@ -1480,6 +1485,7 @@ namespace ProxyCollector.Collector
                 sourceReport.Append(Csv(kv.Key)).Append(',')
                     .Append(fetchSuccesses).Append(',').Append(rawBytes).Append(',').Append(sourceRawLineCount).Append(',')
                     .Append(extractedLines).Append(',').Append(parsed).Append(',')
+                    .Append(Volatile.Read(ref st.AdvertisedUnique)).Append(',')
                     .Append(Volatile.Read(ref st.Unique)).Append(',')
                     .Append(Volatile.Read(ref st.Corroborated)).Append(',')
                     .Append(providerSuccessCount).Append(',').Append(providerFailureCount).Append(',')

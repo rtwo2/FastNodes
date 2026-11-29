@@ -755,11 +755,13 @@ Hostname diversity uses a Public Suffix List parser where available, with a fall
 
 ## 11.4 IPv6 reservation in top.txt
 
-top.txt has a 20% IPv6-capable target share. The selector tries to fill that reservation while preserving evidence priority and all diversity controls.
+top.txt has a 20% IPv6-capable target share. Selection processes the evidence lanes in priority order: full Xray round-trip, partial TLS/edge connectivity, then source/stability or probe-limited evidence. The IPv6 target is filled inside each lane before that lane's remaining candidates are considered; a lower-evidence IPv6 candidate cannot consume source or other diversity capacity before a higher-evidence lane gets its selection pass.
+
+The native/QUIC reservation is likewise applied only while processing the source/stability lane. It cannot consume diversity capacity ahead of current full-roundtrip or partial-connectivity candidates.
 
 IPv6 preference cannot displace a stronger verification class. For example, an unverified IPv6 candidate does not outrank a full Xray round-trip pass simply because it supports IPv6.
 
-If the IPv6 pool or diversity groups cannot fill the reservation, the remaining output is backfilled without bypassing the caps.
+If the IPv6 pool or diversity groups cannot fill the reservation, the remaining output is backfilled in evidence order without bypassing the caps. These are targets, not guarantees; diversity limits remain active throughout selection.
 
 ## 11.5 Independent Top IPv6 selection
 

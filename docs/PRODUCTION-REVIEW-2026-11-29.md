@@ -87,6 +87,91 @@ from one run. The two GitVerse feeds each failed in 7/14 snapshots but fetched
 successfully in #1206; `free-sub.indevs.in/star` failed in this run and only 3/14
 snapshots, so keep all three under observation rather than deleting them.
 
+## Follow-up production review — Run #1207 after PR #108
+
+**Run:** [Collect Proxies #1207](https://github.com/rtwo2/FastNodes/actions/runs/46258280439)  
+**Commit:** [`8762320833a0326b95770f1d6960dbd7f9669d92`](https://github.com/rtwo2/FastNodes/commit/8762320833a0326b95770f1d6960dbd7f9669d92)  
+**Result:** Successful collection, output validation, final Cloudflare/WARP audit and publication.
+
+| Metric | Run #1207 |
+|---|---:|
+| Configured source URLs | 1,206 |
+| Sources yielding parsed proxies | 1,205 |
+| Per-feed advertised unique endpoint associations | 1,133,596 |
+| First-winner host+port contributions | 189,352 |
+| Distinct-source corroborations | 463,371 |
+| TLS handshakes | 17,046 / 67,162 |
+| Full Xray round trips | 464 / 2,644 |
+| Cloudflare-edge TLS confirmations | 67 / 750 |
+| Cloudflare exclusions before output generation | 39,311 |
+| Final-output Cloudflare/WARP entries removed | 1,989 |
+| `top.txt` | 1,000 (42 full, 764 partial, 194 source/stability) |
+| `top.txt` IPv6 entries | 203 / 200 target |
+| `everything.txt` | 106,745 |
+| `verified.txt` | 464 |
+| `verified_tls.txt` | 16,557 |
+| `top_ipv6.txt` / `ipv6_only.txt` | 430 / 1,507 |
+| WireGuard exports | 46 parsed / 46 emitted |
+
+The final Cloudflare/WARP audit passed. The edge Worker reported
+`fastnodes-worker-v3.5.0`; 67/750 samples completed TLS from that vantage, and
+there were zero TLS handshake failures after confirmed TCP+SNI and zero
+SNI-unconfirmed-after-TCP results. Edge failures remain promotion-only and do not
+justify a Worker change.
+
+### Source coverage and concentration
+
+The new order-independent `advertised_unique` metric now appears in the source
+report. Its total is a feed/endpoint association count, not a count of globally
+unique nodes, because the same endpoint can appear in several feeds. It currently
+has only one observed production snapshot, so it is too early to use its trend as
+a basis for another source reorder.
+
+First-winner attribution remains concentrated: the three largest upstream
+repository groups account for 139,594 of 189,352 first-winner contributions
+(73.7%). That is precisely why first-winner counts must not be used alone as a
+measure of source value. Continue using advertised coverage, independent
+corroboration and fetch reliability together. One top-level source failed again
+(`gitverse.ru/.../MishaLan.txt`, HTTP 429 after retries); retain it for now because
+it has historical contribution and corroboration.
+
+### Top-feed selection finding
+
+The new per-lane diagnostics report:
+
+| Evidence lane | Candidates | Selected | Target | Final-state cap pressure |
+|---|---:|---:|---:|---|
+| Full Xray round-trip | 464 | 42 | 550 | 422 source / 355 protocol |
+| Partial TLS/edge | 16,093 | 764 | 300 | 14,236 source / 204 hostname / 12,825 protocol |
+| Source/stability | 89,660 | 194 | 150 | 74,756 source / 54,684 protocol |
+
+Cap-pressure dimensions overlap and are evaluated against the final shortlist; they
+are not unique candidate counts or a precise record of which check rejected a
+candidate during selection.
+
+Code review found a separate priority inversion in the selector: it first made a
+global IPv6 reservation across all evidence lanes and then pre-added native/QUIC
+entries from the source/stability lane, before the ordinary lane-quota pass. These
+pre-passes mutate the same diversity counters used by every lane. As a result,
+lower-evidence IPv6/native entries can consume a source or protocol group's capacity
+before the full-roundtrip lane gets its normal fill pass. The follow-up fix moves
+both reservations inside their own evidence lane: full-roundtrip first, partial
+connectivity second, and source/stability last. Native/QUIC preference remains
+inside the source/stability lane. No diversity cap, lane target, score weight,
+source URL, output limit or safety gate is loosened.
+
+The full lane was also underfilled in #1206 (32/442) and the pre-reorder #1205 run
+had 135/486. The two post-reorder observations confirm that the issue deserves
+attention, but do not by themselves prove the source reorder caused it. The
+selection-order regression test now covers the priority inversion directly.
+
+### Calibration
+
+The latest repeat-test sample shows 397/413 (96.1%) success in the previous 100+
+score band, versus 21/1,549 (1.4%) in 40–59, 0/501 in 60–79 and 0/53 in 80–99.
+Keep score weights unchanged until multiple runs and adequate samples confirm that
+the calibration pattern persists.
+
 ## Recommendations carried forward
 
 - Collect at least two more successful production snapshots before evaluating the

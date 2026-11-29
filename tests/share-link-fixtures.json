@@ -90,6 +90,40 @@
     "uri": "vmess://eyJhZGQiOiAiZXhhbXBsZS5uZXQiLCAicG9ydCI6ICI0NDMifQ"
   },
   {
+    "name": "vmess_valid_max_aid",
+    "valid": true,
+    "uri": "vmess://eyJ2IjoiMiIsImFkZCI6ImV4YW1wbGUubmV0IiwicG9ydCI6IjQ0MyIsImlkIjoiMDEyMzQ1NjctODlhYi1jZGVmLTAxMjMtNDU2Nzg5YWJjZGVmIiwiYWlkIjo2NTUzNX0="
+  },
+  {
+    "name": "vmess_valid_null_aid",
+    "valid": true,
+    "uri": "vmess://eyJ2IjoiMiIsImFkZCI6ImV4YW1wbGUubmV0IiwicG9ydCI6IjQ0MyIsImlkIjoiMDEyMzQ1NjctODlhYi1jZGVmLTAxMjMtNDU2Nzg5YWJjZGVmIiwiYWlkIjpudWxsfQ=="
+  },
+  {
+    "name": "vmess_invalid_negative_aid",
+    "valid": false,
+    "uri": "vmess://eyJ2IjoiMiIsImFkZCI6ImV4YW1wbGUubmV0IiwicG9ydCI6IjQ0MyIsImlkIjoiMDEyMzQ1NjctODlhYi1jZGVmLTAxMjMtNDU2Nzg5YWJjZGVmIiwiYWlkIjotMX0=",
+    "reason": "VMess alterId must be an integer from 0 to 65535"
+  },
+  {
+    "name": "vmess_invalid_aid_overflow",
+    "valid": false,
+    "uri": "vmess://eyJ2IjoiMiIsImFkZCI6ImV4YW1wbGUubmV0IiwicG9ydCI6IjQ0MyIsImlkIjoiMDEyMzQ1NjctODlhYi1jZGVmLTAxMjMtNDU2Nzg5YWJjZGVmIiwiYWlkIjo2NTUzNn0=",
+    "reason": "VMess alterId must be an integer from 0 to 65535"
+  },
+  {
+    "name": "vmess_invalid_aid_text",
+    "valid": false,
+    "uri": "vmess://eyJ2IjoiMiIsImFkZCI6ImV4YW1wbGUubmV0IiwicG9ydCI6IjQ0MyIsImlkIjoiMDEyMzQ1NjctODlhYi1jZGVmLTAxMjMtNDU2Nzg5YWJjZGVmIiwiYWlkIjoibm90LWEtbnVtYmVyIn0=",
+    "reason": "VMess alterId must be an integer from 0 to 65535"
+  },
+  {
+    "name": "vmess_invalid_host_underscore",
+    "valid": false,
+    "uri": "vmess://eyJ2IjoiMiIsImFkZCI6ImJhZF9ob3N0LmV4YW1wbGUubmV0IiwicG9ydCI6IjQ0MyIsImlkIjoiMDEyMzQ1NjctODlhYi1jZGVmLTAxMjMtNDU2Nzg5YWJjZGVmIiwiYWlkIjowfQ==",
+    "reason": "VMess add/host is not a valid IP address or DNS hostname"
+  },
+  {
     "name": "vless_valid",
     "valid": true,
     "uri": "vless://e4514801-0d5a-42ba-869f-39bd605aef9e@example.net:443?security=tls&sni=front.example.net"

@@ -1634,7 +1634,7 @@ internal static class Program
         Checks.That(ssSchemeAlias is not null && ssSchemeAlias.Protocol == "ss",
             "the shadowsocks:// scheme alias uses the dedicated SIP002 parser");
         Checks.Equal(ss!.EndpointPortKey, ssSchemeAlias!.EndpointPortKey,
-            "ss:// and shadowsocks:// aliases share the same endpoint/SNI/auth selection identity");
+            "ss:// and shadowsocks:// aliases share the same canonical host+port identity");
 
         const string mieruSimpleShare =
             "mierus://alice:Pass%40Word@mieru.example.net?handshake-mode=HANDSHAKE_NO_WAIT&mtu=1400&multiplexing=MULTIPLEXING_HIGH&port=6666&port=9998-9999&profile=default&protocol=TCP&protocol=UDP&traffic-pattern=GgQIARAK#Mieru%20edge";

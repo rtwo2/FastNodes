@@ -1947,6 +1947,12 @@ internal static class Program
         Checks.Equal(globalStratifiedTop.Count,
             globalStratifiedTop.Select(CollectorType.GetCanonicalEndpointKey).Distinct(StringComparer.Ordinal).Count(),
             "global top never emits duplicate service profiles");
+        var exactLaneDiagnostics = CollectorType.AnalyzeTopSelection(
+            CollectorType.RankTopCandidates(globalStratifiedCandidates),
+            globalStratifiedTop, new HashSet<string>(StringComparer.Ordinal), 100, 0);
+        Checks.That(exactLaneDiagnostics.LaneTargets.SequenceEqual(new[] { 55, 30, 15 }) &&
+                    exactLaneDiagnostics.LaneSelected.SequenceEqual(new[] { 55, 30, 15 }),
+            "ranking diagnostics report exact evidence-lane targets and actual selection without changing quotas");
 
         var ipv6ProfileCandidates = new[]
         {
@@ -2101,6 +2107,10 @@ internal static class Program
             CollectorType.RankTopCandidates(diversityCandidates),
             new HashSet<string>(StringComparer.Ordinal), maxCount: 40, ipv6SharePercent: 0);
         Checks.Equal(40, diverseTop.Count, "diversity-aware selection fills the requested shortlist size");
+        var capDiagnostics = CollectorType.AnalyzeTopSelection(
+            diversityCandidates, diverseTop, new HashSet<string>(StringComparer.Ordinal), 40, 0);
+        Checks.That(capDiagnostics.SourceCapBlockedCandidates > 0,
+            "ranking diagnostics expose unselected candidates blocked by saturated source diversity caps");
         Checks.Equal(4, diverseTop.Select(x => x.SourceGroup).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
             "top shortlist preserves choice across source groups instead of one feed dominating");
         Checks.That(diverseTop.GroupBy(x => x.SourceGroup, StringComparer.OrdinalIgnoreCase).All(g => g.Count() <= 10),

@@ -107,16 +107,17 @@ def render(csv_path: pathlib.Path) -> str:
     for name, x in group_rank[:15]:
         lines.append(f"| {x['advertised_unique']:,} | {x['unique']:,} | {x['corroborated']:,} | {x['parsed']:,} | {x['sources']:,} | {x['failures']:,} | {cell(name)} |")
 
+    first_winner_group_rank = sorted(groups.items(), key=lambda kv: (-kv[1]["unique"], -kv[1]["corroborated"], -kv[1]["parsed"], kv[0]))
     positive_group_total = sum(x["unique"] for x in groups.values())
-    top_group_total = sum(x["unique"] for _, x in group_rank[:3])
-    largest_group_name, largest_group = group_rank[0] if group_rank else ("(none)", {"unique": 0})
+    top_group_total = sum(x["unique"] for _, x in first_winner_group_rank[:3])
+    largest_group_name, largest_group = first_winner_group_rank[0] if first_winner_group_rank else ("(none)", {"unique": 0})
     largest_share = largest_group["unique"] / positive_group_total if positive_group_total else 0.0
     top_three_share = top_group_total / positive_group_total if positive_group_total else 0.0
     lines += ["", "## Source concentration", "",
               "Concentration is based on first-contributor unique counts grouped by upstream repository/host. "
               "It is a review signal, not proof that a feed is redundant or unhealthy. The counts reflect first-winner "
               "host+port identities before downstream network-safety and publication filters.", "",
-              f"- Largest group: **{cell(largest_group_name)}** — **{largest_share:.1%}** of attributed unique configurations",
+              f"- Largest first-winner group: **{cell(largest_group_name)}** — **{largest_share:.1%}** of attributed unique configurations",
               f"- Top three groups combined: **{top_three_share:.1%}**"]
     if largest_share > 0.25:
         lines.append("- **Review warning:** one upstream group contributes more than 25% of attributed unique configurations; check whether its output dominates candidate diversity.")
@@ -151,7 +152,8 @@ def self_test() -> None:
             "url,fetch_successes,raw_bytes,raw_lines,extracted_lines,parsed,advertised_unique,unique,corroborated,provider_successes,provider_failures,fetch_elapsed_ms,parse_elapsed_ms,status\n"
             '"https://raw.githubusercontent.com/alpha/repo/main/a.txt",1,1000,100,40,35,30,20,0,2,0,100,20,healthy\n'
             '"https://raw.githubusercontent.com/alpha/repo/main/b.txt",1,500,50,20,20,20,0,3,0,1,300,80,healthy-with-provider-errors\n'
-            '"https://example.test/feed",0,0,0,0,0,0,0,0,0,0,10,0,fetch-failed\n', encoding="utf-8")
+            '"https://raw.githubusercontent.com/beta/repo/main/nodes.txt",1,900,60,30,25,100,0,0,0,0,200,40,healthy\n'
+            '"https://example.test/feed",0,0,0,0,0,0,0,0,0,0,0,10,0,fetch-failed\n', encoding="utf-8")
         report = render(path)
         assert "Sources listed: **3**" in report
         assert "github.com/alpha/repo" in report
@@ -161,7 +163,7 @@ def self_test() -> None:
         assert "First-winner unique canonical host+port contributions (source-order dependent)" in report
         assert "DNS/IP alias collapse" not in report
         assert "## Source concentration" in report
-        assert "Largest group:" in report and "**100.0%**" in report
+        assert "Largest first-winner group: **github.com/alpha/repo**" in report and "**100.0%**" in report
         assert "more than 25%" in report
         assert "fetch-failed" in report and "20" in report
         assert "Parsed sources adding no first-contributor nodes this run: **1**" in report

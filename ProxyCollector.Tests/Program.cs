@@ -934,7 +934,6 @@ internal static class Program
             "vmess://" + Convert.ToBase64String(Encoding.UTF8.GetBytes(malformedVmessJson))) is null,
             "overlength non-UUID Base64-JSON VMess IDs are rejected");
 
-        const string vmessTestUuid = "01234567-89ab-cdef-0123-456789abcdef";
         foreach (string invalidAidJson in new[]
         {
             """{"add":"bad-aid.example.net","port":"443","id":"01234567-89ab-cdef-0123-456789abcdef","aid":"not-a-number"}""",

@@ -1013,22 +1013,45 @@ namespace ProxyCollector.Collector
             int[] targets = { fullTarget, partialTarget, sourceTarget };
 
             int remainingIpv6 = ipv6Target;
-            for (int lane = 0; lane < lanes.Length && remainingIpv6 > 0; lane++)
-            {
-                int laneQuota = Math.Min(remainingIpv6, targets[lane]);
-                int added = Add(lanes[lane].Where(x => ipv6Links.Contains(x.Link)), laneQuota);
-                remainingIpv6 -= added;
-            }
-
             int nativeTarget = Math.Min(sourceTarget, (int)Math.Ceiling(outputCount * 0.10));
-            int nativeAlready = selected.Count(x => GetTopEvidenceLane(x) == 2 && IsTopProbeLimitedProtocol(x));
-            if (nativeAlready < nativeTarget)
-                Add(lanes[2].Where(IsTopProbeLimitedProtocol), nativeTarget - nativeAlready);
 
+            // Process the evidence lanes in priority order before allowing a lower lane
+            // to consume any shared diversity capacity. IPv6 and native-protocol
+            // preferences are applied only inside their own lane, not as global pre-passes.
             for (int lane = 0; lane < lanes.Length && selected.Count < outputCount; lane++)
             {
                 int already = selected.Count(x => GetTopEvidenceLane(x) == lane);
                 int remaining = Math.Max(0, targets[lane] - already);
+                if (remaining <= 0) continue;
+
+                // QUIC/native-tunnel candidates belong to the source/stability lane.
+                // Reserve their share there so they cannot pre-empt full Xray or
+                // partial-connectivity candidates that have stronger current evidence.
+                if (lane == 2)
+                {
+                    int nativeAlready = selected.Count(x =>
+                        GetTopEvidenceLane(x) == 2 && IsTopProbeLimitedProtocol(x));
+                    int nativeRemaining = Math.Max(0, nativeTarget - nativeAlready);
+                    if (nativeRemaining > 0)
+                    {
+                        int nativeAdded = Add(lanes[lane].Where(IsTopProbeLimitedProtocol),
+                            Math.Min(nativeRemaining, remaining));
+                        remaining -= nativeAdded;
+                    }
+                }
+
+                // Fill the global IPv6 target within the current evidence lane. Recount
+                // after the native reservation because a native candidate may also be IPv6.
+                remainingIpv6 = Math.Max(0,
+                    ipv6Target - selected.Count(x => ipv6Links.Contains(x.Link)));
+                if (remainingIpv6 > 0 && remaining > 0)
+                {
+                    int ipv6Added = Add(lanes[lane].Where(x => ipv6Links.Contains(x.Link)),
+                        Math.Min(remainingIpv6, remaining));
+                    remaining -= ipv6Added;
+                    remainingIpv6 -= ipv6Added;
+                }
+
                 if (remaining > 0) Add(lanes[lane], remaining);
             }
 

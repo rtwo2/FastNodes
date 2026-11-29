@@ -203,6 +203,7 @@ namespace ProxyCollector.Collector
                        $"unique host+port endpoints {topDistinctProfiles}; lanes: {topLaneSummary}; " +
                        $"score range {top.LastOrDefault()?.Score ?? 0}–{top.FirstOrDefault()?.Score ?? 0}");
             LogInfo($"top.txt allocation: full-roundtrip={topSelectionDiagnostics.LaneSelected[0]}/{topSelectionDiagnostics.LaneTargets[0]}, partial-connectivity={topSelectionDiagnostics.LaneSelected[1]}/{topSelectionDiagnostics.LaneTargets[1]}, source/stability={topSelectionDiagnostics.LaneSelected[2]}/{topSelectionDiagnostics.LaneTargets[2]}; IPv6={topSelectionDiagnostics.Ipv6Selected}/{topSelectionDiagnostics.Ipv6Target}; unique eligible candidates={topSelectionDiagnostics.CandidateCount}.");
+            LogInfo($"top.txt IPv6 reservation diagnostics: candidates={topSelectionDiagnostics.Ipv6CandidateCount}, selected={topSelectionDiagnostics.Ipv6Selected}/{topSelectionDiagnostics.Ipv6Target}, cap-eligible-unselected={topSelectionDiagnostics.Ipv6EligibleUnselectedCandidates}, cap-blocked={topSelectionDiagnostics.Ipv6CapBlockedCandidates} (source={topSelectionDiagnostics.Ipv6SourceCapBlockedCandidates}, provider={topSelectionDiagnostics.Ipv6ProviderCapBlockedCandidates}, hostname={topSelectionDiagnostics.Ipv6HostnameCapBlockedCandidates}, transport={topSelectionDiagnostics.Ipv6TransportCapBlockedCandidates}, protocol={topSelectionDiagnostics.Ipv6ProtocolCapBlockedCandidates}; dimensions overlap).");
             LogInfo($"top.txt unselected candidates over each final diversity cap (overlap possible): source={topSelectionDiagnostics.SourceCapBlockedCandidates}, provider={topSelectionDiagnostics.ProviderCapBlockedCandidates}, hostname={topSelectionDiagnostics.HostnameCapBlockedCandidates}, transport={topSelectionDiagnostics.TransportCapBlockedCandidates}, protocol={topSelectionDiagnostics.ProtocolCapBlockedCandidates}.");
             string[] topLaneNames = { "full-roundtrip", "partial-connectivity", "source/stability" };
             for (int lane = 0; lane < topLaneNames.Length; lane++)
@@ -732,7 +733,15 @@ namespace ProxyCollector.Collector
             public int CandidateCount { get; set; }
             public int RequestedCount { get; set; }
             public int Ipv6Target { get; set; }
+            public int Ipv6CandidateCount { get; set; }
             public int Ipv6Selected { get; set; }
+            public int Ipv6EligibleUnselectedCandidates { get; set; }
+            public int Ipv6CapBlockedCandidates { get; set; }
+            public int Ipv6SourceCapBlockedCandidates { get; set; }
+            public int Ipv6ProviderCapBlockedCandidates { get; set; }
+            public int Ipv6HostnameCapBlockedCandidates { get; set; }
+            public int Ipv6TransportCapBlockedCandidates { get; set; }
+            public int Ipv6ProtocolCapBlockedCandidates { get; set; }
             public int[] LaneTargets { get; set; } = new int[3];
             public int[] LaneCandidateCounts { get; set; } = new int[3];
             public int[] LaneSelected { get; set; } = new int[3];
@@ -773,6 +782,7 @@ namespace ProxyCollector.Collector
             diagnostics.CandidateCount = ranked.Count;
             diagnostics.RequestedCount = outputCount;
             diagnostics.Ipv6Target = (int)Math.Ceiling(outputCount * ipv6SharePercent / 100.0);
+            diagnostics.Ipv6CandidateCount = ranked.Count(x => ipv6Links.Contains(x.Link));
             diagnostics.Ipv6Selected = selected.Count(x => ipv6Links.Contains(x.Link));
 
             int fullTarget = (int)Math.Round(outputCount * 0.55, MidpointRounding.AwayFromZero);
@@ -819,11 +829,24 @@ namespace ProxyCollector.Collector
             {
                 if (selectedKeys.Contains(GetCanonicalEndpointKey(candidate))) continue;
                 int lane = GetTopEvidenceLane(candidate);
+                bool ipv6Candidate = ipv6Links.Contains(candidate.Link);
                 bool sourceBlocked = OverCap(sourceCounts, candidate.SourceGroup, sourceCap);
                 bool providerBlocked = OverCap(providerCounts, candidate.ProviderGroup, providerCap);
                 bool hostnameBlocked = OverCap(hostnameCounts, candidate.HostGroup, hostnameCap);
                 bool transportBlocked = OverCap(transportCounts, candidate.TransportGroup, transportCap);
                 bool protocolBlocked = OverCap(protocolCounts, NormalizeProto(candidate.Proto), protocolCap);
+                bool anyCapBlocked = sourceBlocked || providerBlocked || hostnameBlocked ||
+                    transportBlocked || protocolBlocked;
+                if (ipv6Candidate)
+                {
+                    if (sourceBlocked) diagnostics.Ipv6SourceCapBlockedCandidates++;
+                    if (providerBlocked) diagnostics.Ipv6ProviderCapBlockedCandidates++;
+                    if (hostnameBlocked) diagnostics.Ipv6HostnameCapBlockedCandidates++;
+                    if (transportBlocked) diagnostics.Ipv6TransportCapBlockedCandidates++;
+                    if (protocolBlocked) diagnostics.Ipv6ProtocolCapBlockedCandidates++;
+                    if (anyCapBlocked) diagnostics.Ipv6CapBlockedCandidates++;
+                    else diagnostics.Ipv6EligibleUnselectedCandidates++;
+                }
                 if (sourceBlocked)
                 {
                     diagnostics.SourceCapBlockedCandidates++;
@@ -849,7 +872,7 @@ namespace ProxyCollector.Collector
                     diagnostics.ProtocolCapBlockedCandidates++;
                     diagnostics.LaneProtocolCapBlockedCandidates[lane]++;
                 }
-                if (sourceBlocked || providerBlocked || hostnameBlocked || transportBlocked || protocolBlocked)
+                if (anyCapBlocked)
                     diagnostics.LaneCapBlockedCandidates[lane]++;
             }
             return diagnostics;
@@ -1055,7 +1078,21 @@ namespace ProxyCollector.Collector
                 if (remaining > 0) Add(lanes[lane], remaining);
             }
 
-            // Scarce lanes are backfilled in evidence order without bypassing any cap.
+            // If lane quotas left room while the IPv6 target is still short, give
+            // remaining IPv6 candidates another opportunity before ordinary backfill.
+            // Keep the same evidence-lane order and the exact same diversity checks:
+            // a lower-evidence IPv6 candidate can never pre-empt a higher-evidence one.
+            for (int lane = 0; lane < lanes.Length && selected.Count < outputCount; lane++)
+            {
+                int selectedIpv6 = selected.Count(x => ipv6Links.Contains(x.Link));
+                int ipv6Deficit = Math.Max(0, ipv6Target - selectedIpv6);
+                if (ipv6Deficit == 0) break;
+
+                Add(lanes[lane].Where(x => ipv6Links.Contains(x.Link)),
+                    Math.Min(ipv6Deficit, outputCount - selected.Count));
+            }
+
+            // Remaining scarce capacity is backfilled in evidence order without bypassing any cap.
             if (selected.Count < outputCount) Add(ranked, outputCount - selected.Count);
 
             return selected

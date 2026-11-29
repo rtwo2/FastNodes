@@ -1078,22 +1078,22 @@ namespace ProxyCollector.Collector
                 if (remaining > 0) Add(lanes[lane], remaining);
             }
 
-            // If lane quotas left room while the IPv6 target is still short, give
-            // remaining IPv6 candidates another opportunity before ordinary backfill.
-            // Keep the same evidence-lane order and the exact same diversity checks:
-            // a lower-evidence IPv6 candidate can never pre-empt a higher-evidence one.
+            // Revisit unused capacity lane by lane. Within each lane, prefer remaining
+            // IPv6 candidates while the global target is short, then consider that same
+            // lane's other candidates. This preserves evidence priority across lanes.
             for (int lane = 0; lane < lanes.Length && selected.Count < outputCount; lane++)
             {
                 int selectedIpv6 = selected.Count(x => ipv6Links.Contains(x.Link));
                 int ipv6Deficit = Math.Max(0, ipv6Target - selectedIpv6);
-                if (ipv6Deficit == 0) break;
+                if (ipv6Deficit > 0)
+                {
+                    Add(lanes[lane].Where(x => ipv6Links.Contains(x.Link)),
+                        Math.Min(ipv6Deficit, outputCount - selected.Count));
+                }
 
-                Add(lanes[lane].Where(x => ipv6Links.Contains(x.Link)),
-                    Math.Min(ipv6Deficit, outputCount - selected.Count));
+                if (selected.Count < outputCount)
+                    Add(lanes[lane], outputCount - selected.Count);
             }
-
-            // Remaining scarce capacity is backfilled in evidence order without bypassing any cap.
-            if (selected.Count < outputCount) Add(ranked, outputCount - selected.Count);
 
             return selected
                 .OrderBy(GetTopEvidenceLane)

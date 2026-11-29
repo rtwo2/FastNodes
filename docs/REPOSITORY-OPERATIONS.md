@@ -48,6 +48,36 @@ publication step uses a force-with-lease check against the output-branch SHA cap
 at the beginning of the run, preventing an overlapping run from overwriting a newer
 publication.
 
+## Output-health baseline and identity-policy transitions
+
+The output snapshot stores `state/endpoint-identity-version.txt` alongside the
+generated feeds and history. The workflow reads this marker before collection,
+records it in the temporary output baseline, then writes the current value
+(`canonical-host-port-v1`) before running the health gate.
+
+A missing/legacy marker compared with the current marker activates a migration-only
+Everything retention floor of 35% for that collection. This is intentionally lower
+than the normal same-policy 65% floor because changing from profile-specific
+identities to one canonical host+port representative can shrink the catalogue.
+The absolute 10,000-line Everything minimum, top-feed minimum, per-file size ceiling,
+generated-subscription validation, and final Cloudflare/WARP audit are not bypassed.
+After a validated snapshot containing the new marker is published, the normal 65%
+retention floor applies again. If the run fails before publication, the old marker
+remains on `outputs` and the migration allowance remains pending.
+
+Do not delete the baseline, reset history, or lower the normal threshold merely to
+silence a failed collection. Review the saved output-health report and identity
+marker first.
+
+## Latest production review: 29 November 2026
+
+[Run #1200 review](PRODUCTION-REVIEW-2026-11-29.md) documents the first collection
+after PR #102. It completed the collector pipeline, but failed the legacy 65%
+Everything comparison: 107,254 entries versus 242,297 in the previous
+profile-identity snapshot. Structural subscription validation, the final
+Cloudflare/WARP audit, and output publication were skipped; the previous public
+snapshot remained intact.
+
 ## Recovery
 
 If a collection run fails before publication, the previous `outputs` branch remains

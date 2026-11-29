@@ -5,8 +5,8 @@
 
 **A complete guide to the collector, verification pipeline, subscriptions, ranking, and maintenance**
 
-Edition 1.2 · 29 November 2026  
-Implementation baseline: `4d1704e5a074bd5c7f4e44b535bb0c38a70fbb6c`  
+Edition 1.3 · 29 November 2026  
+Implementation baseline: `d2b0caa13d8a64d82c395e5d9e78c08d49d73163`  
 Collector source version: v6.24 · Cloudflare Worker source: v3.4
 
 [Repository](https://github.com/rtwo2/FastNodes) · [Subscriptions](https://github.com/rtwo2/FastNodes/tree/outputs/sub) · [Collection Actions](https://github.com/rtwo2/FastNodes/actions/workflows/collect.yml)
@@ -16,7 +16,7 @@ Collector source version: v6.24 · Cloudflare Worker source: v3.4
 ---
 
 > **Document status**  
-> This manual describes the proposed canonical host+port deduplication implementation based on the main commit above. The README remains the quick-start page; this manual is the deeper reference. When code or workflow behavior changes, update the corresponding section here in the same pull request.
+> This manual describes the implemented canonical host+port deduplication policy and the production safeguards reviewed against the main commit above. The README remains the quick-start page; this manual is the deeper reference. When code or workflow behavior changes, update the corresponding section here in the same pull request.
 
 ## Document control
 
@@ -25,10 +25,10 @@ Collector source version: v6.24 · Cloudflare Worker source: v3.4
 | Project | FastNodes |
 | Repository | rtwo2/FastNodes |
 | Document | Software & Operations Manual |
-| Edition | 1.2 |
+| Edition | 1.3 |
 | Published format | Markdown source |
 | Last reviewed against source | 29 November 2026 |
-| Main baseline | `4d1704e5a074bd5c7f4e44b535bb0c38a70fbb6c` |
+| Main baseline | `d2b0caa13d8a64d82c395e5d9e78c08d49d73163` |
 | Runtime | .NET 10 |
 | Primary automation | GitHub Actions |
 | Generated-data branch | outputs |
@@ -814,7 +814,7 @@ A stable profile is not necessarily reachable now. Stability means repeated pres
 
 History keys are hashes of the canonical host+port pair, not of protocol or credentials.
 
-The previous release used profile-specific hashes. There is no safe one-to-one mapping from every old credential/protocol profile to the new shared host+port key, so the collector deliberately does not guess. New endpoint histories start from the first run after this change; older profile-specific records age out through the existing missed-run grace period. Stability and verification streaks rebuild under the new key.
+The previous release used profile-specific hashes. There is no safe one-to-one mapping from every old credential/protocol profile to the new shared host+port key, so the collector deliberately does not guess. New endpoint histories start from the first run after this change; older profile-specific records age out through the existing missed-run grace period. Stability and verification streaks rebuild under the new key. The first production collection after this policy change can therefore legitimately report zero stable nodes: representatives need three consecutive appearances before entering `stable.txt`. Until stability rebuilds, `curated.txt` may contain mostly candidates admitted by its trusted-source path.
 
 ## 12.4 Verified snapshot rotation
 
@@ -888,17 +888,19 @@ Do not convert not-tested into failed when analyzing results. A timeout, missing
 
 ## 14.2 Collection-health safeguards
 
-The collection-health script compares the newly generated output tree with a baseline captured at the start of a full run.
+The collection-health script compares the newly generated output tree with the previous snapshot restored from the `outputs` branch. The baseline records the value of `state/endpoint-identity-version.txt`, so the health gate knows which identity policy produced the previous snapshot.
 
 Current hard checks include:
 
-- everything.txt must exist.
-- The combined Everything population must meet its minimum line floor.
-- top.txt must exist and meet its minimum line floor.
-- The Everything population must not collapse below the required baseline-retention floor.
-- Individual files must remain below the configured file-size ceiling.
+- `everything.txt` must exist and the combined Everything population must meet the 10,000-line minimum.
+- `top.txt` must exist and meet its 100-line minimum.
+- Every individual file must remain below the configured 90 MiB ceiling.
+- Under the same identity policy, Everything must retain at least 65% of its prior line count.
+- When the persisted identity marker changes (for example, from a legacy snapshot to `canonical-host-port-v1`), the first transition run uses a migration-only 35% retention floor instead of 65%. The absolute 10,000-line minimum, top-feed minimum, file-size ceiling, generated-subscription validation, and final Cloudflare/WARP audit remain active.
 
-Large unexplained reductions in secondary categories such as stable, curated, IPv4, IPv6, and top IPv6 are reported as warnings rather than automatically treated as fatal. Those populations can legitimately vary with source coverage, probe outcomes, history, and diversity.
+The workflow writes the current identity marker before the health check but publishes it only with a fully validated output snapshot. If the run fails before publication, the previous marker on `outputs` is unchanged and the migration allowance remains pending. After a successful publication under `canonical-host-port-v1`, the normal 65% floor applies to every subsequent same-policy run.
+
+Large reductions in secondary categories such as stable, curated, IPv4, IPv6, and top IPv6 remain warnings rather than automatic failures. They still require review: the first host+port history run can legitimately have no stable nodes, and the curated feed can contract until history rebuilds. See [the production review for 29 November 2026](PRODUCTION-REVIEW-2026-11-29.md) for the first post-migration collection data.
 
 ## 14.3 Structural output validation
 
@@ -1428,6 +1430,8 @@ Persistent state includes:
       history.json
       verified_last.txt
       ranking-baseline.json
+      source-health-history.json
+      endpoint-identity-version.txt
 
 The exact state files present can vary with initialization and collection history.
 
@@ -1458,7 +1462,7 @@ The exact state files present can vary with initialization and collection histor
 
 <div align="center">
 
-**FastNodes · Software & Operations Manual · Edition 1.0**
+**FastNodes · Software & Operations Manual · Edition 1.3**
 
 *Collected globally. Verified honestly. Shared openly.*
 

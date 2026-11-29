@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Summarize per-source fetch, parse, and unique exact-configuration diagnostics."""
+"""Summarize per-source fetch, parse, and first-winner host+port diagnostics."""
 from __future__ import annotations
 import argparse, csv, pathlib, sys
 from collections import Counter, defaultdict
@@ -64,17 +64,17 @@ def render(csv_path: pathlib.Path) -> str:
         f"- Downloaded bytes: **{total_bytes / (1024 * 1024):,.1f} MiB**",
         f"- Extracted proxy-like lines: **{extracted:,}**",
         f"- Parsed configurations before global deduplication/filtering: **{parsed:,}**",
-        f"- First-contributor unique exact configurations (before DNS/IP alias collapse): **{unique:,}**",
+        f"- First-winner unique canonical host+port contributions: **{unique:,}**",
         f"- Nested provider fetches: **{provider_ok:,} succeeded / {provider_bad:,} failed**",
         f"- Fetched but unparsed sources: **{len(fetched_unparsed):,}**",
         f"- Parsed sources adding no first-contributor nodes this run: **{len(parsed_zero_unique):,}**",
-        "", "The unique metric counts exact canonical configurations first accepted from each feed during parsing. It is measured before DNS/IP alias collapse and later safety filters, so it is not a count of final published service profiles. First-contributor counts follow deterministic source priority, but change as feeds change. A zero-unique source is not automatically redundant or safe to remove; compare multiple runs first.",
+        "", "The unique metric counts canonical advertised host+port identities first accepted from each feed after deterministic source/line priority is applied. A later protocol, credential, SNI or transport variant of an already accepted host+port does not add another unique contribution. These counts are measured before downstream DNS, address-safety, TCP and output-boundary filters, so they are not final published feed counts. First-contributor counts change as feeds change. A zero-unique source is not automatically redundant or safe to remove; compare multiple runs first.",
         "", "## Status counts", "", "| Status | Sources |", "|---|---:|"
     ]
     for name, count in sorted(statuses.items(), key=lambda x: (-x[1], x[0])):
         lines.append(f"| {cell(name)} | {count:,} |")
     rank = sorted(rows, key=lambda r: (-number(r, "unique"), -number(r, "parsed"), r.get("url", "")))
-    lines += ["", "## Highest unique exact-configuration contribution", "", "| Unique exact configs | Parsed | Extracted | Status | Source |", "|---:|---:|---:|---|---|"]
+    lines += ["", "## Highest first-winner host+port contribution", "", "| Unique host+port endpoints | Parsed | Extracted | Status | Source |", "|---:|---:|---:|---|---|"]
     positive = [r for r in rank if number(r, "unique") > 0][:15]
     if not positive: lines.append("| — | — | — | — | No positive unique contributions |")
     for r in positive:
@@ -99,8 +99,8 @@ def render(csv_path: pathlib.Path) -> str:
     top_three_share = top_group_total / positive_group_total if positive_group_total else 0.0
     lines += ["", "## Source concentration", "",
               "Concentration is based on first-contributor unique counts grouped by upstream repository/host. "
-              "It is a review signal, not proof that a feed is redundant or unhealthy; the counts are collected "
-              "before later DNS/IP alias collapse and filtering.", "",
+              "It is a review signal, not proof that a feed is redundant or unhealthy. The counts reflect first-winner "
+              "host+port identities before downstream network-safety and publication filters.", "",
               f"- Largest group: **{cell(largest_group_name)}** — **{largest_share:.1%}** of attributed unique configurations",
               f"- Top three groups combined: **{top_three_share:.1%}**"]
     if largest_share > 0.25:
@@ -140,7 +140,9 @@ def self_test() -> None:
         report = render(path)
         assert "Sources listed: **3**" in report
         assert "github.com/alpha/repo" in report
-        assert "Highest unique exact-configuration contribution" in report
+        assert "Highest first-winner host+port contribution" in report
+        assert "First-winner unique canonical host+port contributions" in report
+        assert "DNS/IP alias collapse" not in report
         assert "## Source concentration" in report
         assert "Largest group:" in report and "**100.0%**" in report
         assert "more than 25%" in report

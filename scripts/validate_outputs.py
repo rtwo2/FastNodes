@@ -165,7 +165,7 @@ def _vmess_json_validation(line: str) -> tuple[tuple[str, int] | None, str | Non
         return None, "VMess port must be an integer from 1 to 65535"
     if isinstance(raw_port, int):
         port = raw_port
-    elif isinstance(raw_port, str) and re.fullmatch(r"[+-]?\\d+", raw_port.strip()):
+    elif isinstance(raw_port, str) and re.fullmatch(r"[+-]?\d+", raw_port.strip()):
         port = int(raw_port.strip())
     else:
         return None, "VMess port must be an integer from 1 to 65535"
@@ -192,7 +192,7 @@ def _vmess_json_validation(line: str) -> tuple[tuple[str, int] | None, str | Non
         return None, "VMess alterId must be an integer from 0 to 65535"
     elif isinstance(raw_aid, int):
         aid = raw_aid
-    elif isinstance(raw_aid, str) and re.fullmatch(r"[+-]?\\d+", raw_aid.strip()):
+    elif isinstance(raw_aid, str) and re.fullmatch(r"[+-]?\d+", raw_aid.strip()):
         aid = int(raw_aid.strip())
     else:
         return None, "VMess alterId must be an integer from 0 to 65535"
@@ -205,6 +205,8 @@ def _vmess_json_validation(line: str) -> tuple[tuple[str, int] | None, str | Non
 def _vmess_json_identity(line: str) -> tuple | None:
     identity, _reason = _vmess_json_validation(line)
     return identity
+
+
 def _is_valid_ss_method(method: str) -> bool:
     """Accept cipher-token syntax without limiting subscription methods to Xray's probe set."""
     return re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", method) is not None

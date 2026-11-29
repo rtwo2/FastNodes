@@ -2036,6 +2036,113 @@ internal static class Program
                     .All(x => x.SourceGroup == reservationSharedSource),
             "the full-roundtrip lane receives the shared source group's available cap before lower evidence lanes");
 
+        // A quota-limited source/stability lane can stop its first IPv6 pass after
+        // filling the lane's 15% target. When a stronger lane was diversity-constrained,
+        // output capacity remains for backfill; that backfill must try remaining IPv6
+        // candidates in evidence order before higher-scoring non-IPv6 entries.
+        var ipv6BackfillCandidates = new List<ProxyCollector.Collector.FinalProxy>();
+        for (int i = 0; i < 4; i++)
+        {
+            ipv6BackfillCandidates.Add(new ProxyCollector.Collector.FinalProxy
+            {
+                Link = $"vless://full-{i}@ipv6-full-{i}.example.net:443",
+                Host = $"ipv6-full-{i}.example.net", Port = "443", Proto = "vless",
+                SourceGroup = $"ipv6-full-source-{i}",
+                XrayVerified = true, Score = 2000 - i
+            });
+        }
+        for (int i = 0; i < 30; i++)
+        {
+            ipv6BackfillCandidates.Add(new ProxyCollector.Collector.FinalProxy
+            {
+                Link = $"vless://partial-{i}@ipv6-partial-{i}.example.net:443",
+                Host = $"ipv6-partial-{i}.example.net", Port = "443", Proto = "vless",
+                SourceGroup = $"ipv6-partial-source-{i}",
+                TlsVerified = true, Score = 1500 - i
+            });
+        }
+
+        var ipv6BackfillLinks = new HashSet<string>(StringComparer.Ordinal);
+        const string ipv6BackfillSharedSource = "ipv6-backfill-shared-source";
+        for (int i = 0; i < 5; i++)
+        {
+            string link = $"vless://shared-{i}@ipv6-shared-{i}.example.net:443";
+            ipv6BackfillCandidates.Add(new ProxyCollector.Collector.FinalProxy
+            {
+                Link = link, Host = $"ipv6-shared-{i}.example.net", Port = "443", Proto = "vless",
+                SourceGroup = ipv6BackfillSharedSource,
+                IsStable = true, SourceCount = 2, Score = 1000 - i
+            });
+            ipv6BackfillLinks.Add(link);
+        }
+        for (int i = 0; i < 10; i++)
+        {
+            string link = $"vless://unique-{i}@ipv6-unique-{i}.example.net:443";
+            ipv6BackfillCandidates.Add(new ProxyCollector.Collector.FinalProxy
+            {
+                Link = link, Host = $"ipv6-unique-{i}.example.net", Port = "443", Proto = "vless",
+                SourceGroup = $"ipv6-backfill-unique-source-{i}",
+                IsStable = true, SourceCount = 2, Score = 990 - i
+            });
+            ipv6BackfillLinks.Add(link);
+        }
+        var ipv6BackfillTailLinks = new List<string>();
+        for (int i = 0; i < 5; i++)
+        {
+            string link = $"vless://tail-{i}@ipv6-tail-{i}.example.net:443";
+            ipv6BackfillCandidates.Add(new ProxyCollector.Collector.FinalProxy
+            {
+                Link = link, Host = $"ipv6-tail-{i}.example.net", Port = "443", Proto = "vless",
+                SourceGroup = $"ipv6-backfill-tail-source-{i}",
+                IsStable = true, SourceCount = 2, Score = 10 - i
+            });
+            ipv6BackfillLinks.Add(link);
+            ipv6BackfillTailLinks.Add(link);
+        }
+
+        string ipv6CapBlockedLink = "vless://shared-overflow@ipv6-shared-overflow.example.net:443";
+        ipv6BackfillCandidates.Add(new ProxyCollector.Collector.FinalProxy
+        {
+            Link = ipv6CapBlockedLink, Host = "ipv6-shared-overflow.example.net", Port = "443",
+            Proto = "vless", SourceGroup = ipv6BackfillSharedSource,
+            IsStable = true, SourceCount = 2, Score = 0
+        });
+        ipv6BackfillLinks.Add(ipv6CapBlockedLink);
+
+        for (int i = 0; i < 52; i++)
+        {
+            ipv6BackfillCandidates.Add(new ProxyCollector.Collector.FinalProxy
+            {
+                Link = $"vless://non-ipv6-{i}@non-ipv6-{i}.example.net:443",
+                Host = $"non-ipv6-{i}.example.net", Port = "443", Proto = "vless",
+                SourceGroup = $"ipv6-backfill-non-ipv6-source-{i}",
+                IsStable = true, SourceCount = 2, Score = 100 - i
+            });
+        }
+
+        var ipv6BackfillTop = CollectorType.SelectTopWithIpv6Diversity(
+            CollectorType.RankTopCandidates(ipv6BackfillCandidates),
+            ipv6BackfillLinks, maxCount: 100, ipv6SharePercent: 20);
+        Checks.Equal(100, ipv6BackfillTop.Count,
+            "IPv6-aware backfill preserves the requested shortlist size");
+        Checks.Equal(20, ipv6BackfillTop.Count(x => ipv6BackfillLinks.Contains(x.Link)),
+            "remaining output capacity is used to close the IPv6 target before ordinary backfill");
+        Checks.That(ipv6BackfillTailLinks.All(link => ipv6BackfillTop.Any(x => x.Link == link)),
+            "lower-score but diversity-eligible IPv6 candidates are not displaced by ordinary non-IPv6 backfill");
+        Checks.That(!ipv6BackfillTop.Any(x => x.Link == ipv6CapBlockedLink),
+            "IPv6 backfill continues to enforce source diversity caps");
+        var ipv6BackfillDiagnostics = CollectorType.AnalyzeTopSelection(
+            CollectorType.RankTopCandidates(ipv6BackfillCandidates),
+            ipv6BackfillTop, ipv6BackfillLinks, maxCount: 100, ipv6SharePercent: 20);
+        Checks.Equal(21, ipv6BackfillDiagnostics.Ipv6CandidateCount,
+            "IPv6 diagnostics report the complete unique IPv6 candidate pool");
+        Checks.Equal(1, ipv6BackfillDiagnostics.Ipv6CapBlockedCandidates,
+            "IPv6 diagnostics isolate candidates blocked by final diversity caps");
+        Checks.Equal(1, ipv6BackfillDiagnostics.Ipv6SourceCapBlockedCandidates,
+            "IPv6 diagnostics identify source-cap pressure specifically");
+        Checks.Equal(0, ipv6BackfillDiagnostics.Ipv6EligibleUnselectedCandidates,
+            "IPv6 diagnostics report no individually cap-eligible candidate left unselected");
+
         var ipv6ProfileCandidates = new[]
         {
             new ProxyCollector.Collector.FinalProxy

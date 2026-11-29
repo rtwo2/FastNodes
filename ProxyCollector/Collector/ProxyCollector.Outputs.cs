@@ -188,6 +188,7 @@ namespace ProxyCollector.Collector
             // must not substitute a different credential from the master catalogue.
             var topCandidates = RankTopCandidates(catalogueProfiles);
             var top = SelectTopWithIpv6Diversity(topCandidates, ipv6Links, maxCount: 1000, ipv6SharePercent: 20);
+            var topSelectionDiagnostics = AnalyzeTopSelection(topCandidates, top, ipv6Links, 1000, 20);
             await WriteSubscriptionPartsAsync(Path.Combine(sub, "top"), top.Select(x => x.Link));
             int topIpv6Count = top.Count(x => ipv6Links.Contains(x.Link));
             string topLaneSummary = string.Join(", ", top
@@ -201,6 +202,8 @@ namespace ProxyCollector.Collector
                        $"IPv6 {topIpv6Count}, native/QUIC probe-limited {topNativeCount}, " +
                        $"unique host+port endpoints {topDistinctProfiles}; lanes: {topLaneSummary}; " +
                        $"score range {top.LastOrDefault()?.Score ?? 0}–{top.FirstOrDefault()?.Score ?? 0}");
+            LogInfo($"top.txt allocation: full-roundtrip={topSelectionDiagnostics.LaneSelected[0]}/{topSelectionDiagnostics.LaneTargets[0]}, partial-connectivity={topSelectionDiagnostics.LaneSelected[1]}/{topSelectionDiagnostics.LaneTargets[1]}, source/stability={topSelectionDiagnostics.LaneSelected[2]}/{topSelectionDiagnostics.LaneTargets[2]}; IPv6={topSelectionDiagnostics.Ipv6Selected}/{topSelectionDiagnostics.Ipv6Target}; unique eligible candidates={topSelectionDiagnostics.CandidateCount}.");
+            LogInfo($"top.txt unselected candidates blocked by saturated diversity caps (overlap possible): source={topSelectionDiagnostics.SourceCapBlockedCandidates}, provider={topSelectionDiagnostics.ProviderCapBlockedCandidates}, hostname={topSelectionDiagnostics.HostnameCapBlockedCandidates}, transport={topSelectionDiagnostics.TransportCapBlockedCandidates}, protocol={topSelectionDiagnostics.ProtocolCapBlockedCandidates}.");
             if (top.Count < 1000)
                 LogWarning($"top.txt contains {top.Count}/1000 entries: strict endpoint and diversity caps left no additional eligible profiles.");
 
@@ -717,6 +720,96 @@ namespace ProxyCollector.Collector
             int shareCap = Math.Max(1, (int)Math.Ceiling(outputCount * maximumSharePercent / 100.0));
             int balancedCap = Math.Max(1, (int)Math.Ceiling(outputCount / (double)groups));
             return Math.Min(outputCount, Math.Max(shareCap, balancedCap));
+        }
+
+        internal sealed class TopSelectionDiagnostics
+        {
+            public int CandidateCount { get; set; }
+            public int RequestedCount { get; set; }
+            public int Ipv6Target { get; set; }
+            public int Ipv6Selected { get; set; }
+            public int[] LaneTargets { get; set; } = new int[3];
+            public int[] LaneSelected { get; set; } = new int[3];
+            // Counts are overlapping: a candidate may exceed several dimensions at once.
+            public int SourceCapBlockedCandidates { get; set; }
+            public int ProviderCapBlockedCandidates { get; set; }
+            public int HostnameCapBlockedCandidates { get; set; }
+            public int TransportCapBlockedCandidates { get; set; }
+            public int ProtocolCapBlockedCandidates { get; set; }
+        }
+
+        // Explain diversity pressure after selection without changing shortlist ordering,
+        // lane quotas, IPv6 reservation, or cap behavior. Counts are candidates that are
+        // absent from the final shortlist and would exceed a cap given the final selection.
+        internal static TopSelectionDiagnostics AnalyzeTopSelection(
+            IEnumerable<FinalProxy> rankedCandidates,
+            IReadOnlyList<FinalProxy> selected,
+            ISet<string> ipv6Links,
+            int maxCount = 1000,
+            int ipv6SharePercent = 20)
+        {
+            var diagnostics = new TopSelectionDiagnostics();
+            if (maxCount <= 0 || ipv6SharePercent is < 0 or > 100)
+                return diagnostics;
+
+            var ranked = rankedCandidates
+                .Where(x => !string.IsNullOrWhiteSpace(x.Link))
+                .GroupBy(GetCanonicalEndpointKey, StringComparer.Ordinal)
+                .Select(group => group.First())
+                .ToList();
+            int outputCount = Math.Min(maxCount, ranked.Count);
+            diagnostics.CandidateCount = ranked.Count;
+            diagnostics.RequestedCount = outputCount;
+            diagnostics.Ipv6Target = (int)Math.Ceiling(outputCount * ipv6SharePercent / 100.0);
+            diagnostics.Ipv6Selected = selected.Count(x => ipv6Links.Contains(x.Link));
+
+            int fullTarget = (int)Math.Round(outputCount * 0.55, MidpointRounding.AwayFromZero);
+            int partialTarget = (int)Math.Round(outputCount * 0.30, MidpointRounding.AwayFromZero);
+            diagnostics.LaneTargets = new[] { fullTarget, partialTarget, outputCount - fullTarget - partialTarget };
+            diagnostics.LaneSelected = Enumerable.Range(0, 3)
+                .Select(lane => selected.Count(x => GetTopEvidenceLane(x) == lane))
+                .ToArray();
+
+            int sourceCap = DiversityCap(ranked, x => x.SourceGroup, outputCount, 5);
+            int providerCap = DiversityCap(ranked, x => x.ProviderGroup, outputCount, 8);
+            int hostnameCap = DiversityCap(ranked, x => x.HostGroup, outputCount, 2);
+            int transportCap = DiversityCap(ranked, x => x.TransportGroup, outputCount, 30);
+            int protocolCap = DiversityCap(ranked, x => NormalizeProto(x.Proto), outputCount, 60);
+
+            static Dictionary<string, int> Counts(
+                IReadOnlyList<FinalProxy> rows, Func<FinalProxy, string> keySelector)
+            {
+                var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                foreach (var row in rows)
+                {
+                    string key = keySelector(row);
+                    if (string.IsNullOrWhiteSpace(key)) continue;
+                    counts.TryGetValue(key, out int count);
+                    counts[key] = count + 1;
+                }
+                return counts;
+            }
+
+            var selectedKeys = selected.Select(GetCanonicalEndpointKey).ToHashSet(StringComparer.Ordinal);
+            var sourceCounts = Counts(selected, x => x.SourceGroup);
+            var providerCounts = Counts(selected, x => x.ProviderGroup);
+            var hostnameCounts = Counts(selected, x => x.HostGroup);
+            var transportCounts = Counts(selected, x => x.TransportGroup);
+            var protocolCounts = Counts(selected, x => NormalizeProto(x.Proto));
+
+            static bool OverCap(Dictionary<string, int> counts, string key, int cap) =>
+                !string.IsNullOrWhiteSpace(key) && counts.TryGetValue(key, out int count) && count >= cap;
+
+            foreach (var candidate in ranked)
+            {
+                if (selectedKeys.Contains(GetCanonicalEndpointKey(candidate))) continue;
+                if (OverCap(sourceCounts, candidate.SourceGroup, sourceCap)) diagnostics.SourceCapBlockedCandidates++;
+                if (OverCap(providerCounts, candidate.ProviderGroup, providerCap)) diagnostics.ProviderCapBlockedCandidates++;
+                if (OverCap(hostnameCounts, candidate.HostGroup, hostnameCap)) diagnostics.HostnameCapBlockedCandidates++;
+                if (OverCap(transportCounts, candidate.TransportGroup, transportCap)) diagnostics.TransportCapBlockedCandidates++;
+                if (OverCap(protocolCounts, NormalizeProto(candidate.Proto), protocolCap)) diagnostics.ProtocolCapBlockedCandidates++;
+            }
+            return diagnostics;
         }
 
         internal static List<FinalProxy> DeduplicateFinalProxies(IEnumerable<FinalProxy> proxies)

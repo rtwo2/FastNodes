@@ -1972,8 +1972,9 @@ internal static class Program
             CollectorType.RankTopCandidates(globalStratifiedCandidates),
             globalStratifiedTop, new HashSet<string>(StringComparer.Ordinal), 100, 0);
         Checks.That(exactLaneDiagnostics.LaneTargets.SequenceEqual(new[] { 55, 30, 15 }) &&
+                    exactLaneDiagnostics.LaneCandidateCounts.SequenceEqual(new[] { 100, 100, 100 }) &&
                     exactLaneDiagnostics.LaneSelected.SequenceEqual(new[] { 55, 30, 15 }),
-            "ranking diagnostics report exact evidence-lane targets and actual selection without changing quotas");
+            "ranking diagnostics distinguish full lane candidate availability from the configured selection targets");
 
         var ipv6ProfileCandidates = new[]
         {
@@ -2130,8 +2131,11 @@ internal static class Program
         Checks.Equal(40, diverseTop.Count, "diversity-aware selection fills the requested shortlist size");
         var capDiagnostics = CollectorType.AnalyzeTopSelection(
             diversityCandidates, diverseTop, new HashSet<string>(StringComparer.Ordinal), 40, 0);
-        Checks.That(capDiagnostics.SourceCapBlockedCandidates > 0,
-            "ranking diagnostics expose unselected candidates blocked by saturated source diversity caps");
+        Checks.That(capDiagnostics.SourceCapBlockedCandidates > 0 &&
+                    capDiagnostics.LaneCandidateCounts[1] == diversityCandidates.Count &&
+                    capDiagnostics.LaneSourceCapBlockedCandidates[1] > 0 &&
+                    capDiagnostics.LaneCapBlockedCandidates[1] > 0,
+            "ranking diagnostics attribute saturated source-cap pressure to the affected evidence lane");
         Checks.Equal(4, diverseTop.Select(x => x.SourceGroup).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
             "top shortlist preserves choice across source groups instead of one feed dominating");
         Checks.That(diverseTop.GroupBy(x => x.SourceGroup, StringComparer.OrdinalIgnoreCase).All(g => g.Count() <= 10),

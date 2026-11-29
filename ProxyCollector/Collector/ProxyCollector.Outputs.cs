@@ -204,6 +204,11 @@ namespace ProxyCollector.Collector
                        $"score range {top.LastOrDefault()?.Score ?? 0}–{top.FirstOrDefault()?.Score ?? 0}");
             LogInfo($"top.txt allocation: full-roundtrip={topSelectionDiagnostics.LaneSelected[0]}/{topSelectionDiagnostics.LaneTargets[0]}, partial-connectivity={topSelectionDiagnostics.LaneSelected[1]}/{topSelectionDiagnostics.LaneTargets[1]}, source/stability={topSelectionDiagnostics.LaneSelected[2]}/{topSelectionDiagnostics.LaneTargets[2]}; IPv6={topSelectionDiagnostics.Ipv6Selected}/{topSelectionDiagnostics.Ipv6Target}; unique eligible candidates={topSelectionDiagnostics.CandidateCount}.");
             LogInfo($"top.txt unselected candidates over each final diversity cap (overlap possible): source={topSelectionDiagnostics.SourceCapBlockedCandidates}, provider={topSelectionDiagnostics.ProviderCapBlockedCandidates}, hostname={topSelectionDiagnostics.HostnameCapBlockedCandidates}, transport={topSelectionDiagnostics.TransportCapBlockedCandidates}, protocol={topSelectionDiagnostics.ProtocolCapBlockedCandidates}.");
+            string[] topLaneNames = { "full-roundtrip", "partial-connectivity", "source/stability" };
+            for (int lane = 0; lane < topLaneNames.Length; lane++)
+            {
+                LogInfo($"top.txt {topLaneNames[lane]} lane cap pressure (final-state, overlapping): candidates={topSelectionDiagnostics.LaneCandidateCounts[lane]}, selected={topSelectionDiagnostics.LaneSelected[lane]}, target={topSelectionDiagnostics.LaneTargets[lane]}, cap-blocked={topSelectionDiagnostics.LaneCapBlockedCandidates[lane]} (source={topSelectionDiagnostics.LaneSourceCapBlockedCandidates[lane]}, provider={topSelectionDiagnostics.LaneProviderCapBlockedCandidates[lane]}, hostname={topSelectionDiagnostics.LaneHostnameCapBlockedCandidates[lane]}, transport={topSelectionDiagnostics.LaneTransportCapBlockedCandidates[lane]}, protocol={topSelectionDiagnostics.LaneProtocolCapBlockedCandidates[lane]}).");
+            }
             if (top.Count < 1000)
                 LogWarning($"top.txt contains {top.Count}/1000 entries: strict endpoint and diversity caps left no additional eligible profiles.");
 
@@ -729,7 +734,14 @@ namespace ProxyCollector.Collector
             public int Ipv6Target { get; set; }
             public int Ipv6Selected { get; set; }
             public int[] LaneTargets { get; set; } = new int[3];
+            public int[] LaneCandidateCounts { get; set; } = new int[3];
             public int[] LaneSelected { get; set; } = new int[3];
+            public int[] LaneCapBlockedCandidates { get; set; } = new int[3];
+            public int[] LaneSourceCapBlockedCandidates { get; set; } = new int[3];
+            public int[] LaneProviderCapBlockedCandidates { get; set; } = new int[3];
+            public int[] LaneHostnameCapBlockedCandidates { get; set; } = new int[3];
+            public int[] LaneTransportCapBlockedCandidates { get; set; } = new int[3];
+            public int[] LaneProtocolCapBlockedCandidates { get; set; } = new int[3];
             // Counts are overlapping: a candidate may exceed several dimensions at once.
             public int SourceCapBlockedCandidates { get; set; }
             public int ProviderCapBlockedCandidates { get; set; }
@@ -766,6 +778,9 @@ namespace ProxyCollector.Collector
             int fullTarget = (int)Math.Round(outputCount * 0.55, MidpointRounding.AwayFromZero);
             int partialTarget = (int)Math.Round(outputCount * 0.30, MidpointRounding.AwayFromZero);
             diagnostics.LaneTargets = new[] { fullTarget, partialTarget, outputCount - fullTarget - partialTarget };
+            diagnostics.LaneCandidateCounts = Enumerable.Range(0, 3)
+                .Select(lane => ranked.Count(x => GetTopEvidenceLane(x) == lane))
+                .ToArray();
             diagnostics.LaneSelected = Enumerable.Range(0, 3)
                 .Select(lane => selected.Count(x => GetTopEvidenceLane(x) == lane))
                 .ToArray();
@@ -803,11 +818,39 @@ namespace ProxyCollector.Collector
             foreach (var candidate in ranked)
             {
                 if (selectedKeys.Contains(GetCanonicalEndpointKey(candidate))) continue;
-                if (OverCap(sourceCounts, candidate.SourceGroup, sourceCap)) diagnostics.SourceCapBlockedCandidates++;
-                if (OverCap(providerCounts, candidate.ProviderGroup, providerCap)) diagnostics.ProviderCapBlockedCandidates++;
-                if (OverCap(hostnameCounts, candidate.HostGroup, hostnameCap)) diagnostics.HostnameCapBlockedCandidates++;
-                if (OverCap(transportCounts, candidate.TransportGroup, transportCap)) diagnostics.TransportCapBlockedCandidates++;
-                if (OverCap(protocolCounts, NormalizeProto(candidate.Proto), protocolCap)) diagnostics.ProtocolCapBlockedCandidates++;
+                int lane = GetTopEvidenceLane(candidate);
+                bool sourceBlocked = OverCap(sourceCounts, candidate.SourceGroup, sourceCap);
+                bool providerBlocked = OverCap(providerCounts, candidate.ProviderGroup, providerCap);
+                bool hostnameBlocked = OverCap(hostnameCounts, candidate.HostGroup, hostnameCap);
+                bool transportBlocked = OverCap(transportCounts, candidate.TransportGroup, transportCap);
+                bool protocolBlocked = OverCap(protocolCounts, NormalizeProto(candidate.Proto), protocolCap);
+                if (sourceBlocked)
+                {
+                    diagnostics.SourceCapBlockedCandidates++;
+                    diagnostics.LaneSourceCapBlockedCandidates[lane]++;
+                }
+                if (providerBlocked)
+                {
+                    diagnostics.ProviderCapBlockedCandidates++;
+                    diagnostics.LaneProviderCapBlockedCandidates[lane]++;
+                }
+                if (hostnameBlocked)
+                {
+                    diagnostics.HostnameCapBlockedCandidates++;
+                    diagnostics.LaneHostnameCapBlockedCandidates[lane]++;
+                }
+                if (transportBlocked)
+                {
+                    diagnostics.TransportCapBlockedCandidates++;
+                    diagnostics.LaneTransportCapBlockedCandidates[lane]++;
+                }
+                if (protocolBlocked)
+                {
+                    diagnostics.ProtocolCapBlockedCandidates++;
+                    diagnostics.LaneProtocolCapBlockedCandidates[lane]++;
+                }
+                if (sourceBlocked || providerBlocked || hostnameBlocked || transportBlocked || protocolBlocked)
+                    diagnostics.LaneCapBlockedCandidates[lane]++;
             }
             return diagnostics;
         }

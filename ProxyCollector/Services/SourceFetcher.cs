@@ -431,6 +431,7 @@ public sealed class SourceFetchStatistics
     public int RawLines;
     public int Lines;
     public int Parsed;
+    public int AdvertisedUnique;
     public int Unique;
     public int Corroborated;
     public int ProviderSuccesses;

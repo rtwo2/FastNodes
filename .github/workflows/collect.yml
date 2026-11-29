@@ -100,9 +100,11 @@ jobs:
           WORKER_AUTH: ${{ secrets.WORKER_AUTH }}
           SourcesLimit: ${{ inputs.source_limit || '0' }}
           Sources: |
-            # Priority is recalculated from the latest 14-run source-health history.
-            # Order favors repeat fetch/parse reliability and first-winner unique contributions,
-            # while retaining independent-source corroboration and parsed-volume evidence.
+            # This is a maintenance-managed priority snapshot; production runs update the
+            # 14-run diagnostics but do not rewrite this static list automatically.
+            # Compare per-feed advertised_unique (order-independent), cross-group corroboration
+            # and reliability. First-winner unique counts are attribution-only and change when
+            # this order changes; never use them alone to promote or remove a source.
             # Feeds are interleaved by upstream repository/host to avoid mirror-family domination.
             # This is deterministic attribution priority, not a live availability or node-quality claim.
             https://raw.githubusercontent.com/sevcator/5ubscrpt10n/main/protocols/vl.txt

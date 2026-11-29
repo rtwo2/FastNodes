@@ -33,6 +33,71 @@ This was a migration-handling gap in the output-health gate, not a build, parser
 
 The 2,295,195 count represents lower-priority same-host+port duplicates discarded during parsing. Different protocols, passwords, UUIDs, SNI, transports, paths and WireGuard keys no longer create multiple public entries for the same canonical host+port. The retained entry is the first valid candidate in workflow source-list order and source-line order.
 
+## Follow-up production review — Run #1206 after PR #107
+
+**Run:** [Collect Proxies #1206](https://github.com/rtwo2/FastNodes/actions/runs/46254641261)  
+**Commit:** [`a619fae471a81f13bd0398c9f6db7f96784e3c04`](https://github.com/rtwo2/FastNodes/commit/a619fae471a81f13bd0398c9f6db7f96784e3c04)  
+**Result:** Successful collection, validation, audit and publication.
+
+| Metric | Run #1206 |
+|---|---:|
+| Configured source URLs | 1,206 |
+| Sources yielding parsed configurations | 1,205 |
+| Extracted proxy lines | 2,691,720 |
+| First-winner contributions | 189,573 |
+| Distinct-source corroborations | 463,935 |
+| Fetch-failed sources | 1 |
+| TLS handshakes | 17,088 / 67,347 |
+| Full Xray round trips | 442 / 2,635 |
+| Cloudflare-edge TLS confirmations | 64 / 750 |
+| Cloudflare exclusions before output generation | 39,299 |
+| Final-output Cloudflare/WARP entries removed | 1,989 |
+| `top.txt` | 1,000 (32 full, 773 partial, 195 source/stability) |
+| `top.txt` IPv6 entries | 203 / 200 target |
+| `everything.txt` | 107,160 |
+| Published output tree | 473 files, 176.1 MiB |
+
+The final Cloudflare/WARP audit passed; all generated subscriptions were validated.
+The external Worker reported `fastnodes-worker-v3.5.0`. Edge confirmations improved
+from 2/750 in the preceding run to 64/750, with zero SNI-unconfirmed-after-TCP
+results and zero TLS handshake failures after confirmed TCP+SNI. This does not justify
+a Worker change based on this run.
+
+The full Xray pass pool declined from 486 to 442 nodes. More importantly, only 32
+of the 1,000 top-feed slots were full-roundtrip despite 442 full Xray successes;
+partial-connectivity and source/stability filled the remainder. Existing diagnostics
+only reported aggregate diversity-cap pressure (91,886 source-cap and 67,911
+protocol-cap blocked candidates, overlapping). They could not attribute this
+pressure to each evidence lane. The follow-up PR therefore adds per-lane,
+per-dimension final-state cap diagnostics without relaxing any cap or changing
+selection behavior.
+
+The source reorder was applied for only this one production run. First-winner
+contributions changed from 189,631 to 189,573 and corroborations from 464,813 to
+463,935; these aggregate totals are close, but one snapshot is insufficient to judge
+the reorder. The first-winner metric is inherently order-dependent, so the follow-up
+also records per-feed distinct advertised endpoint coverage independently of source
+order. It preserves historical trend compatibility by averaging only snapshots that
+actually contain the new field.
+
+Calibration remains strongly separated: 359/410 (87.6%) of previously 100+ score
+nodes passed a current Xray round trip, compared with 18/1,274 (1.4%) in 40–59 and
+1/423 (0.2%) in 60–79. The report remains advisory; do not change ranking weights
+from one run. The two GitVerse feeds each failed in 7/14 snapshots but fetched
+successfully in #1206; `free-sub.indevs.in/star` failed in this run and only 3/14
+snapshots, so keep all three under observation rather than deleting them.
+
+## Recommendations carried forward
+
+- Collect at least two more successful production snapshots before evaluating the
+  source reorder or revisiting score weights.
+- Use the new per-feed advertised-coverage trend alongside fetch health and
+  independent-source corroboration when refreshing source priority.
+- Use the new per-lane cap-pressure report to identify whether source/protocol/other
+  constraints explain the full-roundtrip lane shortfall before adjusting any limits.
+- Keep the 100%-strict subscription, identity, size, minimum-entry and final
+  Cloudflare/WARP safety gates unchanged.
+
 The 107,254 final count is not explained by deduplication alone: downstream DNS and address-safety checks, TCP refusal filtering, and the final Cloudflare/WARP guard also reduce the candidate population. The run log reports 23,639 nodes removed for confirmed NXDOMAIN hosts, 39,005 Cloudflare exclusions, 135 private/bogon/blacklisted targets, 17,481 nodes removed after all resolved addresses refused TCP, and 1,988 additional converted entries rejected at the final-output boundary. These are stage-local counts; do not sum them as though they are necessarily disjoint.
 
 ## Generated feeds and verification evidence

@@ -303,6 +303,13 @@ internal static class Program
                     !CollectorType.IsExpectedEdgeWorkerBuild("unreported"),
             "stale or absent Worker build labels are flagged");
 
+        Checks.That(ProxyCollector.Services.SourceFetcher.IsKnownUnavailableNestedProviderUrl(
+                "https://raw.githubusercontent.com/Delta-Kronecker/V2ray-Config/main/config/reality/reality.yaml"),
+            "known recurring 404 provider is skipped precisely");
+        Checks.That(!ProxyCollector.Services.SourceFetcher.IsKnownUnavailableNestedProviderUrl(
+                "https://raw.githubusercontent.com/Delta-Kronecker/V2ray-Config/main/config/reality/reality.yaml?mirror=1"),
+            "provider skip does not spill over to other URLs or query variants");
+
         var expectedEdgeBatchIds = new HashSet<int> { 10, 11 };
         Checks.That(CollectorType.IsValidEdgeResultId(10, expectedEdgeBatchIds, 25),
             "a result ID inside the current Worker batch is accepted");

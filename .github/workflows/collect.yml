@@ -488,7 +488,6 @@ jobs:
             https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/filtered/subs/hysteria2.txt
             https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/filtered/subs/trojan.txt
             https://raw.githubusercontent.com/liketolivefree/kobabi/main/clash_mt_ir_prov_spr.yaml
-            https://raw.githubusercontent.com/liketolivefree/kobabi/main/clash_mt_ir_prov_f.yaml
             https://raw.githubusercontent.com/Idolvpn/Automate-V2ray-Config-Collector/main/configs/mix_sub.txt
             https://raw.githubusercontent.com/frank-vpl/servers/refs/heads/main/irbox
             https://raw.githubusercontent.com/mehrtat/vless-collector/main/vless.txt
@@ -550,6 +549,7 @@ jobs:
             https://raw.githubusercontent.com/Hidashimora/free-vpn-anti-rkn/main/configs/26.2.txt
             https://raw.githubusercontent.com/Hidashimora/free-vpn-anti-rkn/main/configs/14.2.txt
             https://raw.githubusercontent.com/VOID-Anonymity/V.O.I.D-VPN_Bypass/refs/heads/main/url_work.txt
+            # Keep despite intermittent HTTP 429 responses: historical contribution means throttling alone is not proof of a dead feed.
             https://gitverse.ru/api/repos/MishaLan/MishaLan/raw/branch/master/MishaLan.txt
             https://raw.githubusercontent.com/zieng2/wl/main/vless_universal.txt
             https://raw.githubusercontent.com/hiztin/VLESS-PO-GRIBI/main/deploy/subscriptions/1.txt

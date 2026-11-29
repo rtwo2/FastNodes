@@ -43,7 +43,7 @@ namespace ProxyCollector.Collector
                 return null;
             if (protocol == "vmess" &&
                 (!IsValidVmessCredential(parsed.Credential) ||
-                 !IsValidVmessHost(parsed.Host) ||
+                 !IsValidShareHost(parsed.Host) ||
                  parsed.Aid is < 0 or > 65535))
                 return null;
 
@@ -120,9 +120,9 @@ namespace ProxyCollector.Collector
                (Guid.TryParseExact(credential, "D", out _) ||
                 Encoding.UTF8.GetByteCount(credential) < 30);
 
-        // Keep VMess JSON endpoint validation aligned with scripts/validate_outputs.py.
-        // VMess's "add" is an IP literal or DNS hostname, never a URL/path or label fragment.
-        internal static bool IsValidVmessHost(string? host)
+        // Share-link endpoint validation aligned with scripts/validate_outputs.py.
+        // Endpoints are IP literals or DNS hostnames, never URL/path fragments or label fragments.
+        internal static bool IsValidShareHost(string? host)
         {
             string value = (host ?? "").Trim().Trim('[', ']').TrimEnd('.');
             if (value.Length == 0 || value.Any(ch => char.IsWhiteSpace(ch) || char.IsControl(ch)))
@@ -140,6 +140,14 @@ namespace ProxyCollector.Collector
                 label.Length is > 0 and <= 63 &&
                 Regex.IsMatch(label, @"\A[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\z",
                     RegexOptions.CultureInvariant));
+        }
+
+        internal static bool IsValidSharePort(string? port)
+        {
+            return !string.IsNullOrEmpty(port) &&
+                   port.All(ch => ch is >= '0' and <= '9') &&
+                   int.TryParse(port, NumberStyles.None, CultureInfo.InvariantCulture, out int value) &&
+                   value is >= 1 and <= 65535;
         }
 
         private static ParsedProxy? ParseProxyLineCore(string line)
@@ -777,6 +785,7 @@ namespace ProxyCollector.Collector
 
                     int qIdx = hostPart.IndexOf('?');
                     string hostPort = qIdx >= 0 ? hostPart[..qIdx] : hostPart;
+                    hostPort = hostPort.TrimEnd('/');
                     string query = qIdx >= 0 ? hostPart[(qIdx + 1)..] : "";
 
                     int colonIdx = hostPort.LastIndexOf(':');
@@ -789,7 +798,7 @@ namespace ProxyCollector.Collector
                     // Python's independent output validator correctly rejects that form.
                     if (host.Contains(':') && !bracketedIpv6) return null;
                     if (bracketedIpv6) host = host[1..^1];   // [2001:db8::1] → bare literal
-                    if (string.IsNullOrEmpty(host) || host == "0.0.0.0") return null;
+                    if (!IsValidShareHost(host) || host == "0.0.0.0" || !IsValidSharePort(port)) return null;
 
                     var q = ParseQuery(query);
                     return new ParsedProxy
@@ -816,6 +825,7 @@ namespace ProxyCollector.Collector
                 // a valid port such as 8388 becomes the non-numeric token "8388/?...".
                 int legacyQuery = hostPort2.IndexOf("/?", StringComparison.Ordinal);
                 if (legacyQuery >= 0) hostPort2 = hostPort2[..legacyQuery];
+                hostPort2 = hostPort2.TrimEnd('/');
 
                 int c2 = userPart2.IndexOf(':');
                 if (c2 <= 0) return null;
@@ -830,7 +840,7 @@ namespace ProxyCollector.Collector
                 bool bracketedIpv6Legacy = host2.StartsWith('[') && host2.EndsWith(']');
                 if (host2.Contains(':') && !bracketedIpv6Legacy) return null;
                 if (bracketedIpv6Legacy) host2 = host2[1..^1];
-                if (string.IsNullOrEmpty(host2) || host2 == "0.0.0.0") return null;
+                if (!IsValidShareHost(host2) || host2 == "0.0.0.0" || !IsValidSharePort(port2)) return null;
 
                 return new ParsedProxy
                 {

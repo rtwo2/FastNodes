@@ -20,6 +20,32 @@ The first valid candidate in the workflow's configured source-list order wins. T
 
 Later duplicates may contribute to the selected node's distinct-source count, but cannot replace its link or transfer verification/source-tested evidence. Even if the first winner fails a later probe, a lower-priority duplicate is not promoted.
 
+## Source order and source-quality metrics
+
+The URL list in `.github/workflows/collect.yml` is a static, maintenance-managed
+priority snapshot. A production collection updates source-health history, but does
+not automatically rewrite the URL order. Fetches run in parallel; parsing/replay is
+serial in configured URL order and source line order.
+
+The source-health report keeps three distinct signals:
+
+- `advertised_unique`: distinct valid canonical host+port identities within one
+  feed. It is independent of source-list order. Summing it across feeds counts
+  feed/endpoint associations, so the same endpoint may be present in several feeds.
+- `unique`: identities first accepted from that feed after replay ordering. This
+  is intentionally order-dependent attribution, not an intrinsic measure of feed
+  quality; changing the URL order changes which feed receives the first-winner credit.
+- `corroborated`: endpoint/source-group associations where a later, distinct
+  upstream group confirms an endpoint. Multiple URLs from one upstream repository
+  remain one group.
+
+Use per-feed advertised coverage, cross-group corroboration, fetch/parse reliability,
+and multiple snapshots when reviewing the source list. Never remove a feed merely
+because it has zero first-winner contribution: it may be a useful overlap or
+independent corroborator. The 14-run trend report leaves historical snapshots that
+predate `advertised_unique` out of that metric's average rather than treating missing
+legacy values as zero.
+
 DNS is used for safety, GeoIP and address-family classification only. The same key is used for parser deduplication, presence history, every subscription feed, WireGuard exports and the independent output validator. Historical profile-hash records are not migrated to the new endpoint key; they age out under the existing grace period and new streaks start at the next collection.
 
 ## Recommended GitHub settings

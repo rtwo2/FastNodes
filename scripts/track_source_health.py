@@ -19,13 +19,13 @@ REQUIRED = {
 }
 NUMERIC_FIELDS = (
     "fetch_successes", "raw_bytes", "raw_lines", "extracted_lines", "parsed", "unique",
-    "provider_successes", "provider_failures", "fetch_elapsed_ms", "parse_elapsed_ms",
+    "corroborated", "provider_successes", "provider_failures", "fetch_elapsed_ms", "parse_elapsed_ms",
 )
 OUTPUT_FIELDS = (
     "url", "snapshots_seen", "fetch_success_runs", "fetch_failed_runs", "parse_success_runs",
-    "unparsed_runs", "provider_failure_runs", "parsed_zero_unique_runs",
-    "latest_status", "latest_parsed", "latest_unique",
-    "average_parsed", "average_unique", "latest_fetch_elapsed_ms", "max_fetch_elapsed_ms",
+    "unparsed_runs", "provider_failure_runs", "parsed_zero_unique_runs", "corroborating_runs",
+    "latest_status", "latest_parsed", "latest_unique", "latest_corroborated",
+    "average_parsed", "average_unique", "average_corroborated", "latest_fetch_elapsed_ms", "max_fetch_elapsed_ms",
     "latest_parse_elapsed_ms", "classification", "last_seen_utc", "present_in_latest_run",
 )
 
@@ -103,6 +103,8 @@ def classify(values: list[dict], latest: dict, fetch_failures: int, parse_succes
         latest["status"] in {"provider-failed-or-unparsed", "healthy-with-provider-errors"}
     ):
         return "recurring-provider-failure"
+    if latest.get("unique", 0) == 0 and latest.get("corroborated", 0) > 0:
+        return "corroborating"
     if parse_successes >= 3 and parsed_zero_unique >= max(3, math.ceil(seen * 0.75)):
         return "repeated-zero-unique"
     if latest["unique"] > 0:
@@ -132,6 +134,7 @@ def render_trends(snapshots: list[dict]) -> str:
         parse_successes = sum(v["parsed"] > 0 for v in values)
         unparsed = sum(v["status"] in {"fetched-but-unparsed", "extracted-but-rejected"} for v in values)
         parsed_zero_unique = sum(v["parsed"] > 0 and v["unique"] == 0 for v in values)
+        corroborating_runs = sum(v.get("corroborated", 0) > 0 for v in values)
         provider_failure_runs = sum(v.get("provider_failures", 0) > 0 for v in values)
         classification = (
             classify(values, latest, fetch_failures, parse_successes,
@@ -147,11 +150,14 @@ def render_trends(snapshots: list[dict]) -> str:
             "unparsed_runs": unparsed,
             "provider_failure_runs": provider_failure_runs,
             "parsed_zero_unique_runs": parsed_zero_unique,
+            "corroborating_runs": corroborating_runs,
             "latest_status": latest["status"],
             "latest_parsed": latest["parsed"],
             "latest_unique": latest["unique"],
+            "latest_corroborated": latest.get("corroborated", 0),
             "average_parsed": round(sum(v["parsed"] for v in values) / len(values), 2),
             "average_unique": round(sum(v["unique"] for v in values) / len(values), 2),
+            "average_corroborated": round(sum(v.get("corroborated", 0) for v in values) / len(values), 2),
             "latest_fetch_elapsed_ms": latest.get("fetch_elapsed_ms", 0),
             "max_fetch_elapsed_ms": max(v.get("fetch_elapsed_ms", 0) for v in values),
             "latest_parse_elapsed_ms": latest.get("parse_elapsed_ms", 0),
@@ -164,11 +170,12 @@ def render_trends(snapshots: list[dict]) -> str:
         "recurring-rejected-content": 0,
         "recurring-fetch-failure": 1,
         "recurring-provider-failure": 2,
-        "repeated-zero-unique": 3,
-        "intermittent-no-unique": 4,
-        "monitor": 5,
-        "contributing": 6,
-        "removed-from-current-list": 7,
+        "corroborating": 3,
+        "repeated-zero-unique": 4,
+        "intermittent-no-unique": 5,
+        "monitor": 6,
+        "contributing": 7,
+        "removed-from-current-list": 8,
     }
     rows.sort(key=lambda row: (
         priority.get(row["classification"], 99),
@@ -215,7 +222,7 @@ def self_test() -> None:
     def create_csv(path: pathlib.Path, rows: list[tuple]) -> None:
         fields = [
             "url", "fetch_successes", "raw_bytes", "raw_lines", "extracted_lines", "parsed",
-            "unique", "provider_successes", "provider_failures", "fetch_elapsed_ms",
+            "unique", "corroborated", "provider_successes", "provider_failures", "fetch_elapsed_ms",
             "parse_elapsed_ms", "status",
         ]
         with path.open("w", encoding="utf-8", newline="") as stream:
@@ -228,6 +235,7 @@ def self_test() -> None:
     redundant = "https://example.test/duplicate.txt"
     contributor = "https://example.test/useful.txt"
     provider_failure = "https://example.test/profile-with-providers.yaml"
+    corroborator = "https://example.test/corroborator.txt"
     removed_feed = "https://example.test/removed-from-current-list.txt"
     with tempfile.TemporaryDirectory() as tmp:
         root = pathlib.Path(tmp)
@@ -236,11 +244,12 @@ def self_test() -> None:
         for idx in range(3):
             source_csv = root / f"source-health-{idx}.csv"
             rows = [
-                (unparsed_feed, 1, 1000, 20, 0, 0, 0, 0, 0, 100 + idx, 0, "fetched-but-unparsed"),
-                (rejected_content, 1, 1000, 20, 12, 0, 0, 0, 0, 90 + idx, 5, "extracted-but-rejected"),
-                (redundant, 1, 1000, 20, 15, 10, 0, 0, 0, 200 + idx, 20, "healthy"),
-                (contributor, 1, 1000, 20, 10, 10, 4, 0, 0, 50 + idx, 10, "healthy"),
-                (provider_failure, 1, 1200, 30, 0, 0, 0, 0, 2, 80 + idx, 10, "provider-failed-or-unparsed"),
+                (unparsed_feed, 1, 1000, 20, 0, 0, 0, 0, 0, 0, 100 + idx, 0, "fetched-but-unparsed"),
+                (rejected_content, 1, 1000, 20, 12, 0, 0, 0, 0, 0, 90 + idx, 5, "extracted-but-rejected"),
+                (redundant, 1, 1000, 20, 15, 10, 0, 0, 0, 0, 200 + idx, 20, "healthy"),
+                (contributor, 1, 1000, 20, 10, 10, 4, 0, 0, 0, 50 + idx, 10, "healthy"),
+                (provider_failure, 1, 1200, 30, 0, 0, 0, 0, 0, 2, 80 + idx, 10, "provider-failed-or-unparsed"),
+                (corroborator, 1, 1000, 20, 10, 10, 0, 2, 0, 0, 70 + idx, 10, "healthy"),
             ]
             if idx < 2:
                 rows.append((removed_feed, 1, 500, 10, 5, 5, 1, 0, 0, 40, 4, "healthy"))
@@ -254,12 +263,15 @@ def self_test() -> None:
         assert rows[contributor]["classification"] == "contributing", rows[contributor]
         assert rows[provider_failure]["classification"] == "recurring-provider-failure", rows[provider_failure]
         assert rows[provider_failure]["provider_failure_runs"] == "3", rows[provider_failure]
+        assert rows[corroborator]["classification"] == "corroborating", rows[corroborator]
+        assert rows[corroborator]["latest_unique"] == "0" and rows[corroborator]["latest_corroborated"] == "2", rows[corroborator]
+        assert rows[corroborator]["corroborating_runs"] == "3", rows[corroborator]
         assert rows[removed_feed]["classification"] == "removed-from-current-list", rows[removed_feed]
         assert rows[removed_feed]["present_in_latest_run"] == "false", rows[removed_feed]
         assert rows[removed_feed]["last_seen_utc"] == "2026-01-02T00:00:00Z", rows[removed_feed]
         persisted = json.loads(history.read_text(encoding="utf-8"))
         assert len(persisted["snapshots"]) == 3
-        print("Source-health trend self-tests passed: removed feeds, unparsed/rejected content, provider failures, repeated zero contribution, useful source.")
+        print("Source-health trend self-tests passed: removed feeds, unparsed/rejected content, provider failures, corroborating-only feeds, repeated zero contribution and useful sources.")
 
 
 def main() -> int:

@@ -46,12 +46,14 @@ def render(csv_path: pathlib.Path) -> str:
     extracted = sum(number(r, "extracted_lines") for r in rows)
     parsed = sum(number(r, "parsed") for r in rows)
     unique = sum(number(r, "unique") for r in rows)
+    corroborated = sum(number(r, "corroborated") for r in rows)
     provider_ok = sum(number(r, "provider_successes") for r in rows)
     provider_bad = sum(number(r, "provider_failures") for r in rows)
     yielded = sum(number(r, "parsed") > 0 for r in rows)
     failed = sum((r.get("status") or "").strip() == "fetch-failed" for r in rows)
     fetched_unparsed = [r for r in rows if (r.get("status") or "").strip() == "fetched-but-unparsed"]
     parsed_zero_unique = [r for r in rows if number(r, "parsed") > 0 and number(r, "unique") == 0]
+    corroborating_only = [r for r in parsed_zero_unique if number(r, "corroborated") > 0]
     slow_fetch = sorted((r for r in rows if number(r, "fetch_elapsed_ms") > 0),
                         key=lambda r: (-number(r, "fetch_elapsed_ms"), r.get("url", "")))[:10]
     slow_parse = sorted((r for r in rows if number(r, "parse_elapsed_ms") > 0),
@@ -65,32 +67,35 @@ def render(csv_path: pathlib.Path) -> str:
         f"- Extracted proxy-like lines: **{extracted:,}**",
         f"- Parsed configurations before global deduplication/filtering: **{parsed:,}**",
         f"- First-winner unique canonical host+port contributions: **{unique:,}**",
+        f"- Distinct-source corroboration associations: **{corroborated:,}**",
         f"- Nested provider fetches: **{provider_ok:,} succeeded / {provider_bad:,} failed**",
         f"- Fetched but unparsed sources: **{len(fetched_unparsed):,}**",
         f"- Parsed sources adding no first-contributor nodes this run: **{len(parsed_zero_unique):,}**",
-        "", "The unique metric counts canonical advertised host+port identities first accepted from each feed after deterministic source/line priority is applied. A later protocol, credential, SNI or transport variant of an already accepted host+port does not add another unique contribution. These counts are measured before downstream DNS, address-safety, TCP and output-boundary filters, so they are not final published feed counts. First-contributor counts change as feeds change. A zero-unique source is not automatically redundant or safe to remove; compare multiple runs first.",
+        f"- Of those, sources adding independent corroboration: **{len(corroborating_only):,}**",
+        "", "The unique metric counts canonical advertised host+port identities first accepted from each feed after deterministic source/line priority is applied. Corroborated counts endpoint/source-group associations where a later feed came from an upstream group not already represented for that endpoint. Multiple URLs from the same upstream repository do not count as independent groups. Both metrics are measured before downstream DNS, address-safety, TCP and output-boundary filters, so they are not final published feed counts. A zero-unique source can still add corroboration and is not automatically redundant or safe to remove; compare both metrics and multiple runs first.",
         "", "## Status counts", "", "| Status | Sources |", "|---|---:|"
     ]
     for name, count in sorted(statuses.items(), key=lambda x: (-x[1], x[0])):
         lines.append(f"| {cell(name)} | {count:,} |")
     rank = sorted(rows, key=lambda r: (-number(r, "unique"), -number(r, "parsed"), r.get("url", "")))
-    lines += ["", "## Highest first-winner host+port contribution", "", "| Unique host+port endpoints | Parsed | Extracted | Status | Source |", "|---:|---:|---:|---|---|"]
+    lines += ["", "## Highest first-winner host+port contribution", "", "| Unique endpoints | Corroborated | Parsed | Extracted | Status | Source |", "|---:|---:|---:|---:|---|---|"]
     positive = [r for r in rank if number(r, "unique") > 0][:15]
-    if not positive: lines.append("| — | — | — | — | No positive unique contributions |")
+    if not positive: lines.append("| — | — | — | — | — | No positive unique contributions |")
     for r in positive:
-        lines.append(f"| {number(r, 'unique'):,} | {number(r, 'parsed'):,} | {number(r, 'extracted_lines'):,} | "
+        lines.append(f"| {number(r, 'unique'):,} | {number(r, 'corroborated'):,} | {number(r, 'parsed'):,} | {number(r, 'extracted_lines'):,} | "
                      f"{cell(r.get('status', ''))} | {cell(r.get('url', ''))} |")
-    groups = defaultdict(lambda: {"sources": 0, "parsed": 0, "unique": 0, "failures": 0})
+    groups = defaultdict(lambda: {"sources": 0, "parsed": 0, "unique": 0, "corroborated": 0, "failures": 0})
     for r in rows:
         x = groups[group_source(r.get("url", ""))]
         x["sources"] += 1
         x["parsed"] += number(r, "parsed")
         x["unique"] += number(r, "unique")
+        x["corroborated"] += number(r, "corroborated")
         x["failures"] += int((r.get("status") or "").strip() == "fetch-failed")
-    lines += ["", "## Repository/host contribution", "", "| Unique | Parsed | Feeds | Fetch failures | Source group |", "|---:|---:|---:|---:|---|"]
+    lines += ["", "## Repository/host contribution", "", "| Unique | Corroborated | Parsed | Feeds | Fetch failures | Source group |", "|---:|---:|---:|---:|---:|---|"]
     group_rank = sorted(groups.items(), key=lambda kv: (-kv[1]["unique"], -kv[1]["parsed"], kv[0]))
     for name, x in group_rank[:15]:
-        lines.append(f"| {x['unique']:,} | {x['parsed']:,} | {x['sources']:,} | {x['failures']:,} | {cell(name)} |")
+        lines.append(f"| {x['unique']:,} | {x['corroborated']:,} | {x['parsed']:,} | {x['sources']:,} | {x['failures']:,} | {cell(name)} |")
 
     positive_group_total = sum(x["unique"] for x in groups.values())
     top_group_total = sum(x["unique"] for _, x in group_rank[:3])
@@ -133,10 +138,10 @@ def self_test() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         path = pathlib.Path(tmp) / "source-health.csv"
         path.write_text(
-            "url,fetch_successes,raw_bytes,raw_lines,extracted_lines,parsed,unique,provider_successes,provider_failures,fetch_elapsed_ms,parse_elapsed_ms,status\n"
-            '"https://raw.githubusercontent.com/alpha/repo/main/a.txt",1,1000,100,40,35,20,2,0,100,20,healthy\n'
-            '"https://raw.githubusercontent.com/alpha/repo/main/b.txt",1,500,50,20,20,0,0,1,300,80,healthy-with-provider-errors\n'
-            '"https://example.test/feed",0,0,0,0,0,0,0,0,10,0,fetch-failed\n', encoding="utf-8")
+            "url,fetch_successes,raw_bytes,raw_lines,extracted_lines,parsed,unique,corroborated,provider_successes,provider_failures,fetch_elapsed_ms,parse_elapsed_ms,status\n"
+            '"https://raw.githubusercontent.com/alpha/repo/main/a.txt",1,1000,100,40,35,20,0,2,0,100,20,healthy\n'
+            '"https://raw.githubusercontent.com/alpha/repo/main/b.txt",1,500,50,20,20,0,3,0,1,300,80,healthy-with-provider-errors\n'
+            '"https://example.test/feed",0,0,0,0,0,0,0,0,0,10,0,fetch-failed\n', encoding="utf-8")
         report = render(path)
         assert "Sources listed: **3**" in report
         assert "github.com/alpha/repo" in report
@@ -148,6 +153,8 @@ def self_test() -> None:
         assert "more than 25%" in report
         assert "fetch-failed" in report and "20" in report
         assert "Parsed sources adding no first-contributor nodes this run: **1**" in report
+        assert "Of those, sources adding independent corroboration: **1**" in report
+        assert "Distinct-source corroboration associations: **3**" in report
         assert "Slowest source fetch/provider processing" in report
         assert "Slowest source parsing/deduplication" in report
         print("Source-health summary self-tests passed.")

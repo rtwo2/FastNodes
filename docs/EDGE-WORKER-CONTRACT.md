@@ -1,9 +1,10 @@
 # Cloudflare edge Worker contract
 
-The collector sends edge probes to the externally deployed Worker configured by the
-GitHub Actions secrets `WORKER_URL` and `WORKER_AUTH`. The versioned Worker source is
-[`cloudflare/fastnodes-worker.js`](../cloudflare/fastnodes-worker.js); deployment remains
-a separate Cloudflare operation and must be updated independently of the collector.
+The collector sends edge probes to the separately deployed Worker configured by the
+GitHub Actions secrets `WORKER_URL` and `WORKER_AUTH`. The maintained Worker source is
+[`cloudflare/fastnodes-worker.js`](../cloudflare/fastnodes-worker.js); its testable handler
+lives in [`cloudflare/worker-core.mjs`](../cloudflare/worker-core.mjs). Deployment remains
+a separate Cloudflare operation.
 
 ## Request
 
@@ -15,82 +16,112 @@ The collector sends a JSON object containing a `targets` array. Each target has:
 - `tls`: `true`
 - `sni`: effective TLS server name; this may differ from `host`
 
-The Worker must keep the endpoint address and TLS SNI separate. It must connect to
-`host:port` and use `sni` as the TLS server name. It must not replace a custom SNI
-with the endpoint hostname.
+The Worker connects to `host:port` and applies `sni` as the TLS server name. It must not
+replace a custom SNI with the endpoint hostname. The Worker accepts at most 25 targets
+per request and rejects an oversized batch with HTTP 413 rather than silently truncating it.
 
-## Concurrency and timing
+## Runtime and resource limits
 
-The Worker accepts up to 25 targets per request but runs at most four probes at once.
-Cloudflare documents a six-connection simultaneous-outgoing limit per Worker
-invocation; raw TCP/TLS sockets stay open until the probe finishes, so the Worker keeps
-headroom rather than creating 25 sockets with `Promise.all`. The four-second probe
-timeout starts after a target acquires a concurrency slot. Time spent waiting in the
-local queue is not counted against the network timeout.
+The checked-in [Wrangler configuration](../cloudflare/wrangler.toml) pins the Worker
+compatibility date to `2026-08-04`. That date enables Cloudflare's Node.js compatibility
+runtime by default, which the Worker needs for the supported `node:tls.connect()` and
+`node:net.isIP()` APIs. Cloudflare documents `node:tls.connect()` as supported and the
+TLS API as partially supported; this Worker uses only the documented `connect()` path.
 
-The Worker reports Cloudflare policy blocks as `tcp: blocked-address`. This is a
-vantage/policy outcome, not a TLS handshake failure and not a node-removal signal.
+The Worker:
+
+- Runs at most four active probes concurrently.
+- Uses a four-second timeout per active probe; queue waiting is not charged to that timer.
+- Uses the Cloudflare `cloudflare:sockets` API for plain TCP and `node:tls.connect()` for TLS.
+- Requires `socket.authorized === true` for a TLS pass.
+- Never disables certificate verification.
+- Bounds error-reason text to 250 characters.
+- Reports Cloudflare policy blocks separately as `tcp: blocked-address`.
+
+The four-probe cap leaves headroom beneath Cloudflare's documented simultaneous outgoing
+connection limit. Do not increase it without reviewing the platform socket limits and
+the real deployment behavior.
 
 ## Response
 
-Return a JSON object with a `results` array. Each result must include:
+Return a JSON object containing:
+
+- `workerVersion`: deployment build label (normally `fastnodes-worker-v3.5.0`)
+- `results`: one result for every accepted target, in request order
+
+Each result includes:
 
 - `id`: the exact target ID
-- `tcp`: a non-empty status string; `ok` means the endpoint TCP connection was established
-  - Other statuses include `blocked-address`, `cf-blocked`, `refused`, `timeout`, `dns`, and `error`
-- `tls`: a TLS status string when the TLS outcome is known
-- `sni`: the exact SNI value actually configured for the TLS handshake, when the handshake was reached and an SNI hostname was sent
+- `tcp`: non-empty connection status; `ok` means TCP was established
+- `tls`: `ok` or `failed` when a TLS result is known
+- `sni`: the exact DNS SNI configured for the TLS handshake, only after TCP connects and a DNS SNI was applied
+- `reason`: bounded diagnostic text when an outcome includes an error
 
-The Worker must echo `sni` only after it has configured that value for the handshake.
-Echoing the request value without applying it is not valid evidence. Do not invent an SNI
-echo when the TCP connection did not establish or when no SNI hostname was sent.
+A pre-TCP failure has a non-`ok` `tcp` result and no SNI echo. Once TCP connects, a
+custom-SNI hostname is echoed only after it has been applied to the TLS connection.
+If the TLS handshake then fails, the result can still confirm the applied SNI.
 
-A result whose `tcp` status is not `ok` is a connection/vantage outcome: the collector
-records the reported connection error but leaves the node **not tested** by the edge TLS
-stage. Missing SNI on such a result is expected and is not counted as an SNI-confirmation
-failure. Once `tcp` is `ok`, the collector requires SNI confirmation for a custom SNI
-before it evaluates the TLS outcome. A confirmed TLS handshake failure is a tested failure;
-a pre-TCP connection failure is not.
+## Certificate-validation distinction
+
+The Worker reports TLS success only when the certificate is authorized. The collector's
+ordinary `verified_tls.txt` stage is intentionally more permissive: it accepts a completed
+TLS handshake even when a free endpoint presents a self-signed or otherwise untrusted
+certificate. Therefore an edge TLS pass and a collector TLS pass are **not identical tests**.
+Both are partial-connectivity evidence; neither proves a working proxy tunnel. A full Xray
+round-trip remains the strongest current-run evidence.
 
 ## Collector acceptance rules
 
-- A result ID outside the current batch is ignored.
+- A result ID outside the current batch, a duplicate ID, or an invalid status is ignored.
 - Missing or malformed TCP status is not credited.
-- If the requested SNI differs from the endpoint hostname, an exact case-insensitive
+- If requested SNI differs from the endpoint hostname, an exact case-insensitive
   `sni` echo is mandatory.
-- A legacy result without an `sni` field is accepted only when the intended SNI is
-  the endpoint hostname.
-- A mismatch leaves the node **not tested**; it is never counted as a verification
-  failure and never causes the node to be removed.
+- A legacy response without an SNI field is accepted only when intended SNI equals the endpoint hostname.
+- Pre-TCP failures are vantage/connectivity outcomes, not TLS failures.
+- Missing or mismatched SNI after TCP leaves the node not-tested by the edge TLS stage.
+- Edge failures do not remove nodes from the broad catalogue.
 
-## Controlled deployment test
+The collector logs the Worker build label. The expected label for this source revision is
+`fastnodes-worker-v3.5.0`; an absent or different value is a deployment mismatch warning,
+not an automatic node-removal or collection-failure condition. The label is configured
+metadata, not a cryptographic attestation of the deployed script bytes.
 
-The repository tests the collector's response validation rules, but it cannot prove that
-the separately deployed Worker uses the requested SNI. The Worker source and deployment
-are external to this repository; a successful CI run is not an end-to-end Worker test.
+## Automated and controlled tests
 
-Use a controlled TLS endpoint that records the ClientHello SNI and exercise this matrix:
+Run the Worker core tests locally with:
+
+```bash
+node --test cloudflare/worker-core.test.mjs
+```
+
+These tests exercise authentication, request validation, the 25-target limit, concurrency,
+custom-SNI application/echo, IP-literal SNI omission, TLS handshake errors, and certificate
+authorization. CI runs the same tests.
+
+Unit tests exercise the exact handler and probe logic but cannot prove that the external
+Cloudflare service has been deployed with this source. After every Worker deployment, use
+a controlled TLS endpoint that records ClientHello SNI:
 
 | Scenario | Expected Worker result | Collector interpretation |
 |---|---|---|
-| TCP succeeds; custom SNI is applied; TLS succeeds | `tcp: ok`, `tls: ok`, exact `sni` echo | Edge-verified |
-| TCP succeeds; custom SNI is applied; TLS fails | `tcp: ok`, TLS failure, exact `sni` echo | Tested failure; not removed |
-| TCP fails before TLS | Non-`ok` `tcp` status; no SNI echo | Not tested by edge TLS |
+| TCP succeeds; custom SNI is applied; trusted TLS succeeds | `tcp: ok`, `tls: ok`, exact `sni` echo | Edge-verified |
+| TCP succeeds; custom SNI is applied; TLS/certificate fails | `tcp: ok`, `tls: failed`, exact `sni` echo | Tested failure; not removed |
+| TCP fails before TLS | Non-`ok` `tcp`; no SNI echo | Not tested by edge TLS |
 | TCP succeeds but SNI is absent or mismatched | Missing or mismatched `sni` | Not tested; never credited |
 
-For the custom-SNI case, verify the recorded ClientHello rather than trusting an echoed
-request field alone. Repeat the test after every Worker deployment. This is the only
-way to prove that the external service actually applied the requested SNI.
+For custom SNI, inspect the recorded ClientHello rather than trusting the echoed response
+field alone. This is the only way to prove that the external service actually used the
+requested value.
 
 ## Deployment checklist
 
-1. Deploy the versioned source in [`cloudflare/fastnodes-worker.js`](../cloudflare/fastnodes-worker.js).
-2. Keep the Worker secret named `AUTH`; keep the matching value in GitHub Actions as `WORKER_AUTH`.
-3. Return the configured SNI in `results[].sni`.
-4. Run a controlled test with `host != sni`; verify the response echoes the requested
-   SNI and that the TLS handshake is performed using it.
-5. Keep `WORKER_AUTH` in GitHub Actions secrets and the Worker environment. Never
-   commit the secret or embed it in the request body.
+1. Deploy `cloudflare/fastnodes-worker.js` using `cloudflare/wrangler.toml`, supplying
+   the **existing** Worker name:
+   `npx wrangler deploy --config cloudflare/wrangler.toml --name YOUR_EXISTING_WORKER_NAME`.
+2. Keep the secret named `AUTH` in the Cloudflare Worker environment.
+3. Keep the matching value in GitHub Actions as `WORKER_AUTH`; keep the URL in `WORKER_URL`.
+4. Keep `WORKER_BUILD` set to the build label in `wrangler.toml`; increment it for each deployment.
+5. Run the Worker unit tests and the controlled `host != sni` ClientHello test.
+6. Confirm the next collection log reports `fastnodes-worker-v3.5.0` and credited custom-SNI evidence.
 
-Until the external Worker is upgraded, custom-SNI targets may consume probe slots but
-will remain unverified if the Worker returns a host-only or mismatched SNI result.
+Never commit the AUTH secret, embed it in source, or put it in the request body.

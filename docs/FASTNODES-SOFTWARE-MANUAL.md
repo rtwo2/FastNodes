@@ -432,7 +432,11 @@ A later duplicate may increase the selected node's distinct-source corroboration
 
 A source that returns zero usable nodes is not necessarily a network failure. It may be empty, unsupported, provider-only, or full of malformed profiles. The diagnostics separate these cases so source-list maintenance is evidence-based.
 
-The report also shows repository/host concentration. A single group above 25% or the top three above 55% is flagged for review, not automatic removal. First-contributor attribution is affected by source ordering and upstream overlap; use the 14-run source-health history and compare multiple collections before removing a feed. The output-health JSON records prior/current counts and retention fractions for `stable.txt`, `curated.txt`, and other key feeds. Large stable/curated contractions require checking streak-history migration, identity changes, TLS qualification, and trusted-source evidence before changing selection policy.
+The known recurring nested-provider HTTP 404 is handled narrowly: the exact Delta-Kronecker child URL is skipped, while the Kobabi parent configuration and its other nested providers remain enabled. The skip is logged as a known unavailable child, not counted as a failed whole source.
+
+The report also separates **first-winner unique endpoints** from **distinct-source corroboration associations**. A feed can add no first-winner endpoints yet still independently corroborate existing endpoints when it belongs to a different upstream repository/provider group. Multiple mirrors from the same repository are one group, not multiple independent sources. The trend report includes a `corroborating` classification for sources with zero latest unique winners but positive current corroboration. Do not remove a feed based only on zero unique contribution.
+
+The report also shows repository/host concentration. A single group above 25% or the top three above 55% is flagged for review, not automatic removal. First-contributor attribution is affected by source ordering and upstream overlap; use the 14-run source-health history and compare multiple collections before removing a feed. Intermittent HTTP 429 responses are throttling evidence, not proof that a feed is permanently gone; preserve historically useful feeds until sustained failure and replacement evidence justify removal. The output-health JSON records prior/current counts and retention fractions for `stable.txt`, `curated.txt`, and other key feeds. Large stable/curated contractions require checking streak-history migration, identity changes, TLS qualification, and trusted-source evidence before changing selection policy.
 
 ---
 
@@ -779,7 +783,7 @@ A feed can be smaller than its maximum because:
 - The IPv6-capable pool is too small.
 - The current run did not produce enough positive evidence.
 
-The selector prefers an honestly smaller feed over filling the feed with duplicates or allowing a single provider or hostname family to dominate.
+The selector prefers an honestly smaller feed over filling the feed with duplicates or allowing a single provider or hostname family to dominate. Collection logs now report each evidence lane's target and actual count, the IPv6 reservation target/result, and the number of unselected candidates that would exceed each diversity cap when measured against the final shortlist. Cap-blocked counts are overlapping diagnostic signals, not unique candidate counts. These reports do not relax quotas or caps.
 
 ---
 
@@ -868,7 +872,7 @@ Diagnostics are published under sub/diagnostics/ on the outputs branch.
 
 | Report | Purpose |
 |---|---|
-| source-health.csv | Per-source fetching, bytes, raw/extracted lines, parsed nodes, unique contributions, provider outcomes, and timing |
+| source-health.csv | Per-source fetching, bytes, raw/extracted lines, parsed nodes, first-winner unique endpoints, distinct-source corroboration, provider outcomes, and timing |
 | source-health-trends.csv | Source behavior across runs, including last-seen and current source-list membership |
 | ranking-calibration-summary.csv | How historical score bands performed on later Xray round-trip checks |
 | ranking-calibration-samples.csv | Matched prior/current profile-level calibration observations |
@@ -1008,7 +1012,7 @@ The Worker must not claim an SNI was applied merely by echoing the request. The 
 
 ## 16.3 Worker resource controls
 
-The checked-in Worker source currently:
+The checked-in Worker source is split into the Cloudflare adapter (`cloudflare/fastnodes-worker.js`) and a runtime-independent testable core (`cloudflare/worker-core.mjs`). The Worker currently:
 
 - Accepts POST only.
 - Requires authentication.
@@ -1020,14 +1024,16 @@ The checked-in Worker source currently:
 - Requires authorized certificate status for TLS success.
 - Does not disable certificate verification.
 - Bounds error-reason text returned to the collector.
+- Returns a configured `workerVersion` deployment label.
+- Rejects batches larger than 25 targets instead of silently truncating them.
 
 ## 16.4 Deployment verification
 
-Repository CI validates the collector's response acceptance code and the Worker source is version-controlled. Neither proves that the separately deployed service is running the same source.
+Repository CI runs `node --test cloudflare/worker-core.test.mjs` against the real testable Worker handler/probe logic and validates the collector's response acceptance code. Neither proves that the separately deployed service is running the same source. The Wrangler configuration pins compatibility date `2026-08-04` for the Node.js APIs used by `node:tls.connect()` and `node:net.isIP()`. The Worker requires an authorized certificate for an edge TLS pass; this is stricter than the collector's ordinary `verified_tls.txt` handshake-only test, which deliberately accepts untrusted certificates.
 
 After every Worker deployment:
 
-1. Deploy cloudflare/fastnodes-worker.js.
+1. Deploy cloudflare/fastnodes-worker.js with cloudflare/wrangler.toml, supplying the existing deployed Worker name (see [the Worker contract](EDGE-WORKER-CONTRACT.md)).
 2. Confirm that Cloudflare has the AUTH secret.
 3. Confirm that GitHub has WORKER_URL and WORKER_AUTH.
 4. Test with a controlled TLS endpoint where host and sni differ.
@@ -1082,6 +1088,7 @@ From the repository root:
     python3 scripts/track_source_health.py --self-test
     python3 scripts/summarize_ranking_calibration.py --self-test
     python3 scripts/audit_cloudflare_warp.py --self-test
+    node --test cloudflare/worker-core.test.mjs
 
 To validate an already-generated output directory:
 

@@ -289,6 +289,27 @@ internal static class Program
         Checks.Equal(2, distinctProviderUrls.Count,
             "provider URL dedup preserves case-sensitive paths while collapsing exact repeats");
 
+        using (var workerResponseDocument = JsonDocument.Parse("""{"workerVersion":"fastnodes-worker-v3.5.0"}"""))
+            Checks.Equal("fastnodes-worker-v3.5.0",
+                CollectorType.ReadEdgeWorkerBuild(workerResponseDocument.RootElement),
+                "edge collector reads the deployed Worker build label");
+        using (var legacyWorkerResponseDocument = JsonDocument.Parse("""{"results":[]}"""))
+            Checks.Equal("unreported",
+                CollectorType.ReadEdgeWorkerBuild(legacyWorkerResponseDocument.RootElement),
+                "legacy Worker responses are identified as unreported, not silently assumed current");
+        Checks.That(CollectorType.IsExpectedEdgeWorkerBuild("fastnodes-worker-v3.5.0"),
+            "the expected Worker deployment label is recognized");
+        Checks.That(!CollectorType.IsExpectedEdgeWorkerBuild("fastnodes-worker-v3.4") &&
+                    !CollectorType.IsExpectedEdgeWorkerBuild("unreported"),
+            "stale or absent Worker build labels are flagged");
+
+        Checks.That(ProxyCollector.Services.SourceFetcher.IsKnownUnavailableNestedProviderUrl(
+                "https://raw.githubusercontent.com/Delta-Kronecker/V2ray-Config/main/config/reality/reality.yaml"),
+            "known recurring 404 provider is skipped precisely");
+        Checks.That(!ProxyCollector.Services.SourceFetcher.IsKnownUnavailableNestedProviderUrl(
+                "https://raw.githubusercontent.com/Delta-Kronecker/V2ray-Config/main/config/reality/reality.yaml?mirror=1"),
+            "provider skip does not spill over to other URLs or query variants");
+
         var expectedEdgeBatchIds = new HashSet<int> { 10, 11 };
         Checks.That(CollectorType.IsValidEdgeResultId(10, expectedEdgeBatchIds, 25),
             "a result ID inside the current Worker batch is accepted");
@@ -1947,6 +1968,12 @@ internal static class Program
         Checks.Equal(globalStratifiedTop.Count,
             globalStratifiedTop.Select(CollectorType.GetCanonicalEndpointKey).Distinct(StringComparer.Ordinal).Count(),
             "global top never emits duplicate service profiles");
+        var exactLaneDiagnostics = CollectorType.AnalyzeTopSelection(
+            CollectorType.RankTopCandidates(globalStratifiedCandidates),
+            globalStratifiedTop, new HashSet<string>(StringComparer.Ordinal), 100, 0);
+        Checks.That(exactLaneDiagnostics.LaneTargets.SequenceEqual(new[] { 55, 30, 15 }) &&
+                    exactLaneDiagnostics.LaneSelected.SequenceEqual(new[] { 55, 30, 15 }),
+            "ranking diagnostics report exact evidence-lane targets and actual selection without changing quotas");
 
         var ipv6ProfileCandidates = new[]
         {
@@ -2101,6 +2128,10 @@ internal static class Program
             CollectorType.RankTopCandidates(diversityCandidates),
             new HashSet<string>(StringComparer.Ordinal), maxCount: 40, ipv6SharePercent: 0);
         Checks.Equal(40, diverseTop.Count, "diversity-aware selection fills the requested shortlist size");
+        var capDiagnostics = CollectorType.AnalyzeTopSelection(
+            diversityCandidates, diverseTop, new HashSet<string>(StringComparer.Ordinal), 40, 0);
+        Checks.That(capDiagnostics.SourceCapBlockedCandidates > 0,
+            "ranking diagnostics expose unselected candidates blocked by saturated source diversity caps");
         Checks.Equal(4, diverseTop.Select(x => x.SourceGroup).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
             "top shortlist preserves choice across source groups instead of one feed dominating");
         Checks.That(diverseTop.GroupBy(x => x.SourceGroup, StringComparer.OrdinalIgnoreCase).All(g => g.Count() <= 10),

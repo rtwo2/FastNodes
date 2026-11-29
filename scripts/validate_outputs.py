@@ -235,7 +235,7 @@ def _ss_invalid_reason(line: str) -> str:
                 if ":" not in user_part:
                     return "SIP002 user-info is neither valid Base64 nor cleartext method:password"
                 decoded_credential = unquote(user_part)
-            host_port = host_part.partition("?")[0]
+            host_port = host_part.partition("?")[0].rstrip("/")
         else:
             decoded = _decode_ss_base64(rest)
             decoded_credential_and_endpoint, _marker, _query = decoded.partition("/?")
@@ -286,6 +286,7 @@ def _ss_identity(line: str) -> tuple | None:
         if "@" in rest:
             user_part, host_part = rest.split("@", 1)
             host_port, _separator, _query = host_part.partition("?")
+            host_port = host_port.rstrip("/")
             try:
                 decoded_credential = _decode_ss_base64(user_part)
             except (ValueError, UnicodeError):
@@ -310,7 +311,7 @@ def _ss_identity(line: str) -> tuple | None:
             host, separator, port_text = host_port.rpartition(":")
             if not separator or ":" in host:
                 return None
-        if not _is_valid_share_host(host) or host == "0.0.0.0" or not port_text.isdigit():
+        if not _is_valid_share_host(host) or host == "0.0.0.0" or not port_text.isascii() or not port_text.isdigit():
             return None
         port = int(port_text)
         if not 1 <= port <= 65535:

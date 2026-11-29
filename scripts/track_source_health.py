@@ -271,7 +271,7 @@ def self_test() -> None:
                 for snapshot in legacy["snapshots"]:
                     for source in snapshot["sources"].values():
                         source.pop("advertised_unique", None)
-                history.write_text(json.dumps(legacy, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+                history.write_text(json.dumps(legacy, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             process(source_csv, history, output, captured_at=f"2026-01-0{idx + 1}T00:00:00Z")
         with output.open("r", encoding="utf-8", newline="") as stream:
             rows = {r["url"]: r for r in csv.DictReader(stream)}

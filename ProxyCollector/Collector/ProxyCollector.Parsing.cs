@@ -41,7 +41,10 @@ namespace ProxyCollector.Collector
             string protocol = parsed.Protocol.ToLowerInvariant();
             if (protocol == "vless" && !IsValidVlessCredential(parsed.Credential))
                 return null;
-            if (protocol == "vmess" && !IsValidVmessCredential(parsed.Credential))
+            if (protocol == "vmess" &&
+                (!IsValidVmessCredential(parsed.Credential) ||
+                 !IsValidVmessHost(parsed.Host) ||
+                 parsed.Aid is < 0 or > 65535))
                 return null;
 
             // Keep the original display metadata separately from the connection URI.
@@ -117,6 +120,28 @@ namespace ProxyCollector.Collector
                (Guid.TryParseExact(credential, "D", out _) ||
                 Encoding.UTF8.GetByteCount(credential) < 30);
 
+        // Keep VMess JSON endpoint validation aligned with scripts/validate_outputs.py.
+        // VMess's "add" is an IP literal or DNS hostname, never a URL/path or label fragment.
+        internal static bool IsValidVmessHost(string? host)
+        {
+            string value = (host ?? "").Trim().Trim('[', ']').TrimEnd('.');
+            if (value.Length == 0 || value.Any(ch => char.IsWhiteSpace(ch) || char.IsControl(ch)))
+                return false;
+            if (IPAddress.TryParse(value, out _))
+                return true;
+
+            string ascii;
+            try { ascii = new IdnMapping().GetAscii(value).ToLowerInvariant(); }
+            catch (ArgumentException) { return false; }
+            if (ascii.Length > 253)
+                return false;
+
+            return ascii.Split('.').All(label =>
+                label.Length is > 0 and <= 63 &&
+                Regex.IsMatch(label, @"\A[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\z",
+                    RegexOptions.CultureInvariant));
+        }
+
         private static ParsedProxy? ParseProxyLineCore(string line)
         {
             line = line.Trim();
@@ -165,11 +190,18 @@ namespace ProxyCollector.Collector
                         ? (sniEl.GetString() ?? "") : "";
                     string path = r.TryGetProperty("path", out var pathEl) ? (pathEl.GetString() ?? "") : "";
                     int aid = 0;
-                    if (r.TryGetProperty("aid", out var aidEl))
+                    if (r.TryGetProperty("aid", out var aidEl) &&
+                        aidEl.ValueKind != JsonValueKind.Null)
                     {
-                        if (aidEl.ValueKind == JsonValueKind.Number) aid = aidEl.GetInt32();
-                        else if (aidEl.ValueKind == JsonValueKind.String)
-                            int.TryParse(aidEl.GetString(), out aid);
+                        bool validAid = aidEl.ValueKind switch
+                        {
+                            JsonValueKind.Number => aidEl.TryGetInt32(out aid),
+                            JsonValueKind.String => int.TryParse(
+                                aidEl.GetString(), NumberStyles.Integer,
+                                CultureInfo.InvariantCulture, out aid),
+                            _ => false
+                        };
+                        if (!validAid || aid is < 0 or > 65535) return null;
                     }
 
                     if (string.IsNullOrEmpty(host) || host == "0.0.0.0") return null;

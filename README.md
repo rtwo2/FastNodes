@@ -107,7 +107,7 @@ The global feed also reserves its configured IPv6 share. When one evidence lane 
 
 **A test result is a snapshot, not a promise.** Reachability can change after collection, and results depend on the runner's network location. A node that fails from the runner may still work from your ISP or country.
 
-The Cloudflare edge check sends each target's effective TLS SNI separately from its endpoint hostname. A custom-SNI result is credited only when the Worker applies and echoes the exact requested SNI; legacy host-only responses remain valid only when endpoint hostname and SNI are identical. See [the Worker contract](docs/EDGE-WORKER-CONTRACT.md) before updating the external Worker.
+The Cloudflare edge check sends each target's effective TLS SNI separately from its endpoint hostname. A custom-SNI result is credited only when the Worker applies and echoes the exact requested SNI. The edge Worker also requires certificate authorization, so its pass is stricter than the handshake-only `verified_tls.txt` check. Its build label is logged by the collector; see [the Worker contract](docs/EDGE-WORKER-CONTRACT.md) and [Worker tests](cloudflare/worker-core.test.mjs) before deploying an update.
 
 ### Protocol note: Mieru
 
@@ -226,7 +226,7 @@ You can follow each collection in the [Actions workflow](https://github.com/rtwo
 
 | Report | What it tells you |
 |:--|:--|
-| [`source-health.csv`](https://github.com/rtwo2/FastNodes/blob/outputs/sub/diagnostics/source-health.csv) | Fetching, parsing, contribution, and provider outcomes per source |
+| [`source-health.csv`](https://github.com/rtwo2/FastNodes/blob/outputs/sub/diagnostics/source-health.csv) | Fetching, parsing, first-winner contribution, distinct-source corroboration, and provider outcomes per source |
 | [`source-health-trends.csv`](https://github.com/rtwo2/FastNodes/blob/outputs/sub/diagnostics/source-health-trends.csv) | Source health across recent runs, including last-seen time and whether each feed is still in the current source list |
 | [`ranking-calibration-summary.csv`](https://github.com/rtwo2/FastNodes/blob/outputs/sub/diagnostics/ranking-calibration-summary.csv) | How previous score bands performed in later Xray checks |
 | [`verification-status.csv.gz`](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/diagnostics/verification-status.csv.gz) | Candidate-level evidence, test status, and ranking details |

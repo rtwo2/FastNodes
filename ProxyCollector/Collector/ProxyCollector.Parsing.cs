@@ -130,17 +130,26 @@ namespace ProxyCollector.Collector
             return value.Length == 0 ? "none" : value;
         }
 
-        internal static bool IsSupportedVlessEncryptionForXray(string? encryption)
-        {
-            string value = NormalizeVlessEncryption(encryption);
-            if (value.Equals("none", StringComparison.OrdinalIgnoreCase)) return true;
+        internal static bool IsSupportedVlessEncryptionForXray(string? encryption) =>
+            TryGetVlessEncryptionAuthenticationKind(encryption, out _);
 
-            // Keep unsupported/future values in the source catalogue, but don't put a
-            // malformed VLESS Encryption string into the shared Xray test batch. Xray's
-            // detailed parser remains authoritative for padding and authentication data.
+        // The client's final VLESS Encryption block authenticates the server. Xray
+        // supports either a 32-byte X25519 key or a 1,184-byte ML-KEM-768 key here.
+        // The ML-KEM-768 handshake itself remains post-quantum secure in both cases.
+        internal static bool TryGetVlessEncryptionAuthenticationKind(
+            string? encryption, out string authenticationKind)
+        {
+            authenticationKind = "other";
+            string value = NormalizeVlessEncryption(encryption);
+            if (value.Equals("none", StringComparison.OrdinalIgnoreCase))
+            {
+                authenticationKind = "none";
+                return true;
+            }
+
             string[] blocks = value.Split('.', StringSplitOptions.None);
             if (blocks.Length < 4 ||
-                !blocks[0].Equals("mlkem768x25519plus", StringComparison.OrdinalIgnoreCase) ||
+                blocks[0] != "mlkem768x25519plus" ||
                 blocks[1] is not ("native" or "xorpub" or "random") ||
                 blocks[2] is not ("0rtt" or "1rtt") ||
                 blocks.Any(string.IsNullOrWhiteSpace) ||
@@ -148,13 +157,51 @@ namespace ProxyCollector.Collector
                 value.Any(char.IsControl))
                 return false;
 
+            // Padding is optional; when present it is padding.delay.padding
+            // repeated as needed. Xray requires the first padding probability
+            // to be 100% and its minimum length to be greater than zero.
+            int paddingTokenCount = blocks.Length - 4;
+            if (paddingTokenCount != 0 && paddingTokenCount % 2 == 0)
+                return false;
+            for (int i = 0; i < paddingTokenCount; i++)
+            {
+                string[] range = blocks[3 + i].Split('-', StringSplitOptions.None);
+                if (range.Length != 3 ||
+                    !int.TryParse(range[0], NumberStyles.None, CultureInfo.InvariantCulture, out int probability) ||
+                    !int.TryParse(range[1], NumberStyles.None, CultureInfo.InvariantCulture, out int minimum) ||
+                    !int.TryParse(range[2], NumberStyles.None, CultureInfo.InvariantCulture, out int maximum) ||
+                    probability is < 0 or > 100 || minimum < 0 || maximum < minimum)
+                    return false;
+
+                if (i == 0 && (probability != 100 || minimum == 0))
+                    return false;
+            }
+
             string authentication = blocks[^1];
-            // X25519 authentication material is 32 bytes (about 43 Base64URL
-            // characters); an ML-KEM-768 client key is much larger (about 1,580).
-            return authentication.Length is >= 40 and <= 2048 &&
-                   authentication.Length % 4 != 1 &&
-                   authentication.All(ch =>
-                       char.IsAsciiLetterOrDigit(ch) || ch is '-' or '_');
+            if (authentication.Length % 4 == 1 ||
+                !authentication.All(ch =>
+                    char.IsAsciiLetterOrDigit(ch) || ch is '-' or '_'))
+                return false;
+
+            string standardBase64 = authentication.Replace('-', '+').Replace('_', '/');
+            standardBase64 += new string('=', (4 - standardBase64.Length % 4) % 4);
+            try
+            {
+                byte[] key = Convert.FromBase64String(standardBase64);
+                if (key.Length == 32)
+                {
+                    authenticationKind = "x25519";
+                    return true;
+                }
+                if (key.Length == 1184)
+                {
+                    authenticationKind = "mlkem768";
+                    return true;
+                }
+            }
+            catch (FormatException) { }
+
+            return false;
         }
 
         // Share-link endpoint validation aligned with scripts/validate_outputs.py.

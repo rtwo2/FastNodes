@@ -120,6 +120,25 @@ namespace ProxyCollector.Collector
                (Guid.TryParseExact(credential, "D", out _) ||
                 Encoding.UTF8.GetByteCount(credential) < 30);
 
+        // VLESS Encryption is independent of the outer transport security. The
+        // complete client value is carried in the share URI's "encryption" query
+        // parameter; preserve it verbatim (apart from surrounding whitespace) so
+        // the Xray probe can use the same negotiated configuration as the client.
+        internal static string NormalizeVlessEncryption(string? encryption)
+        {
+            string value = (encryption ?? "").Trim();
+            return value.Length == 0 ? "none" : value;
+        }
+
+        internal static bool IsSupportedVlessEncryptionForXray(string? encryption)
+        {
+            string value = NormalizeVlessEncryption(encryption);
+            if (value.Equals("none", StringComparison.OrdinalIgnoreCase)) return true;
+            return value.StartsWith("mlkem768x25519plus.", StringComparison.OrdinalIgnoreCase) &&
+                   !value.Any(char.IsWhiteSpace) &&
+                   !value.Any(char.IsControl);
+        }
+
         // Share-link endpoint validation aligned with scripts/validate_outputs.py.
         // Endpoints are IP literals or DNS hostnames, never URL/path fragments or label fragments.
         internal static bool IsValidShareHost(string? host)
@@ -351,6 +370,9 @@ namespace ProxyCollector.Collector
                     PresharedKey = presharedKey,
                     Network    = net,
                     Security   = sec,
+                    VlessEncryption = scheme == "vless"
+                        ? NormalizeVlessEncryption(q.GetValueOrDefault("encryption", "none"))
+                        : "",
                     Sni        = sni,
                     Path       = path,
                     Pbk        = pbk,

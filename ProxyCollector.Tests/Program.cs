@@ -958,6 +958,21 @@ internal static class Program
         Checks.That(CollectorType.IsSupportedVlessEncryptionForXray(
                 "mlkem768x25519plus.native.1rtt." + new string('A', 1579)),
             "full-size ML-KEM-768 authentication material is not incorrectly rejected by the probe guard");
+        Checks.That(!CollectorType.IsSupportedVlessEncryptionForXray(
+                "mlkem768x25519plus.native.1rtt." + new string('A', 44)),
+            "VLESS Encryption authentication keys with unsupported decoded lengths are rejected");
+        Checks.That(!CollectorType.IsSupportedVlessEncryptionForXray(
+                "mlkem768x25519plus.native.0rtt.50-111-1111." +
+                "ptjHQxBQxTJ9MWr2cd5qWIflBSACHOevTauCQwa_71U"),
+            "VLESS Encryption rejects a first padding block whose probability is not 100 percent");
+        Checks.That(CollectorType.TryGetVlessEncryptionAuthenticationKind(
+                mlkemClientEncryption, out string x25519AuthKind) && x25519AuthKind == "x25519",
+            "the documented 32-byte authentication token is identified as X25519 auth, not ML-KEM auth");
+        string mlkemAuthEncryption =
+            "mlkem768x25519plus.native.1rtt.100-111-1111." + new string('A', 1579);
+        Checks.That(CollectorType.TryGetVlessEncryptionAuthenticationKind(
+                mlkemAuthEncryption, out string mlkemAuthKind) && mlkemAuthKind == "mlkem768",
+            "a 1,184-byte authentication token is identified as ML-KEM-768 auth");
         Checks.That(!CollectorType.IsSupportedVlessEncryptionForXray("mlkem768x25519plus.native"),
             "an incomplete VLESS Encryption setting is skipped before it can poison a shared Xray batch");
         var vlessWsMlkemOutbound = CollectorType.BuildXrayOutbound(vlessWsMlkem, "vless-ws-mlkem")!;
@@ -988,6 +1003,16 @@ internal static class Program
             "the absence of outer TLS/REALITY is kept distinct from VLESS Encryption");
         Checks.Equal("mlkem768x25519plus", CollectorType.GetVlessEncryptionCategory(profileCategories),
             "ML-KEM VLESS Encryption receives its own category");
+        Checks.Equal("x25519",
+            CollectorType.GetVlessEncryptionAuthenticationCategory(profileCategories),
+            "authentication subfeeds distinguish the 32-byte X25519 token from ML-KEM authentication");
+        var mlkemAuthenticatedProfile = new ProxyCollector.Collector.FinalProxy
+        {
+            Proto = "vless", VlessEncryption = mlkemAuthEncryption
+        };
+        Checks.Equal("mlkem768",
+            CollectorType.GetVlessEncryptionAuthenticationCategory(mlkemAuthenticatedProfile),
+            "the 1,184-byte ML-KEM-768 authentication material receives its own sub-feed");
         Checks.Equal("vless-ws-none-mlkem768x25519plus",
             CollectorType.GetConnectionProfileCategory(profileCategories),
             "the combined profile category describes protocol, transport, outer security and VLESS Encryption");

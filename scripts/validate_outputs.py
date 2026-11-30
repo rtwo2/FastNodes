@@ -1396,7 +1396,11 @@ def self_test() -> None:
         different_key_path.unlink(missing_ok=True)
 
         exact_duplicate_path = wg_dir / "exact-duplicate.conf"
-        exact_duplicate_path.write_text(valid_conf, encoding="utf-8")
+        # Copy the already validated file byte-for-byte so this fixture can only
+        # exercise the semantic duplicate guard, not serialization differences.
+        exact_duplicate_path.write_bytes(wg_conf_path.read_bytes())
+        if validate_wireguard_conf(wg_conf_path) != validate_wireguard_conf(exact_duplicate_path):
+            raise ValidationError("self-test setup error: byte-identical WireGuard files had different profile identities")
         try:
             validate_wireguard_confs(root)
         except ValidationError as exc:

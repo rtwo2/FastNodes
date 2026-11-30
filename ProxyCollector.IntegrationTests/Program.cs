@@ -250,6 +250,37 @@ internal static class Program
                         tlsSettings = new { serverName = "custom-vless.example.invalid" }
                     }
                 },
+                new
+                {
+                    tag = "mlkem-ws-no-outer-tls-validation",
+                    protocol = "vless",
+                    settings = new
+                    {
+                        vnext = new[]
+                        {
+                            new
+                            {
+                                address = "vless-mlkem.example.invalid",
+                                port = 443,
+                                users = new[]
+                                {
+                                    new
+                                    {
+                                        id = "123e4567-e89b-12d3-a456-426614174000",
+                                        encryption = "mlkem768x25519plus.native.0rtt.100-111-1111.75-0-111.50-0-3333.ptjHQxBQxTJ9MWr2cd5qWIflBSACHOevTauCQwa_71U",
+                                        flow = "xtls-rprx-vision"
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    streamSettings = new
+                    {
+                        network = "ws",
+                        wsSettings = new { path = "/ws" },
+                        security = "none"
+                    }
+                },
                 new { tag = "direct", protocol = "freedom" }
             }
         };

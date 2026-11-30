@@ -16,7 +16,7 @@ Collector source version: v6.24 · Cloudflare Worker source: v3.4
 ---
 
 > **Document status**  
-> This manual describes the implemented canonical host+port deduplication policy and the production safeguards reviewed against the main commit above. The README remains the quick-start page; this manual is the deeper reference. When code or workflow behavior changes, update the corresponding section here in the same pull request.
+> This manual describes the implemented complete connection-profile identity, endpoint-level safety checks, verification evidence, and production safeguards. The README remains the quick-start page; this manual is the deeper reference. When code or workflow behavior changes, update the corresponding section here in the same pull request.
 
 ## Document control
 
@@ -71,7 +71,7 @@ FastNodes is an automated public proxy-configuration aggregator. It collects con
 The project is designed around four principles:
 
 1. **Coverage:** gather useful configurations from many independent public sources and supported formats.
-2. **Simple endpoint identity:** publish one profile for each canonical advertised host/IP + port, keeping the first valid occurrence in the configured workflow source-list order.
+2. **Connection-profile identity:** publish one profile for each complete normalized configuration, keeping the first exact occurrence in configured workflow source-list order. Endpoint-level DNS/TCP safety remains host/port based.
 3. **Evidence honesty:** distinguish a complete proxy round-trip from a TCP connection, TLS handshake, source reputation, or historical presence.
 4. **Safe publication:** validate generated files and run final safety checks before replacing the public output snapshot.
 
@@ -111,9 +111,10 @@ No account or local build is required to consume the published feeds.
 
 | Feed | Use it when… | Subscription URL |
 |---|---|---|
-| Top ranked | You want a balanced shortlist with the strongest current evidence first | [top.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top.txt) |
+| Top ranked | You want profiles that completed a full Xray proxy round-trip in the current run | [top.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top.txt) |
+| Discovery shortlist | You want a wider candidate pool without current Xray success | [top_discovery.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top_discovery.txt) |
 | Xray verified | You want profiles that completed the full Xray proxy round-trip in the latest run | [verified.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/verified.txt) |
-| Top IPv6 | Your network or client specifically needs IPv6-capable candidates | [top_ipv6.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top_ipv6.txt) |
+| Top IPv6 | You need IPv6-capable profiles with a current Xray round-trip pass | [top_ipv6.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top_ipv6.txt) |
 | Everything | You want the broadest filtered catalogue | [everything.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/everything.txt) |
 | Stable | You prefer profiles repeatedly observed across collection runs | [stable.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/stable.txt) |
 | Curated | You want upstream-tested-source or stable-and-TLS evidence | [curated.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/curated.txt) |
@@ -134,9 +135,9 @@ Some clients support only a subset of protocols. A mixed feed can therefore cont
 
 ## 2.3 Choosing a feed
 
-- Start with **top.txt** for the general-purpose shortlist.
-- Use **verified.txt** when full Xray evidence is more important than breadth. It can be empty or substantially smaller than other feeds.
-- Use **top_ipv6.txt** for an IPv6-focused shortlist.
+- Start with **top.txt** for the higher-confidence current-run Xray shortlist.
+- Use **verified.txt** for the complete current-run Xray success set. **top.txt** is its ranked subset; **top_discovery.txt** contains profiles without a current-run full Xray pass.
+- Use **top_ipv6.txt** for Xray-verified IPv6 profiles, or **top_ipv6_discovery.txt** for the wider IPv6 pool.
 - Use **everything.txt** for broad coverage, accepting that many entries have not passed a full proxy round-trip.
 - Use protocol-specific files when your client has limited protocol support.
 - Use individual WireGuard configuration files with a WireGuard-compatible application.
@@ -168,7 +169,7 @@ The main branch contains the source implementation, tests, scripts, documentatio
 | .github/workflows/ci.yml | Pull-request build and test workflow |
 | ProxyCollector/ | .NET collector application |
 | ProxyCollector/Collector/ProxyCollector.cs | Collection orchestration, network filters, probe stages, and profile/history logic |
-| ProxyCollector/Collector/ProxyCollector.Parsing.cs | Share-link parsing and canonical host+port extraction |
+| ProxyCollector/Collector/ProxyCollector.Parsing.cs | Share-link parsing and endpoint/profile identity canonicalization |
 | ProxyCollector/Collector/ProxyCollector.Outputs.cs | Ranking, output selection, serialization, validation-facing report generation, and WireGuard export logic |
 | ProxyCollector/Configuration/CollectorConfig.cs | Reads and normalizes the source-list environment variable |
 | ProxyCollector/Services/SourceFetcher.cs | Concurrent source and nested provider fetching |
@@ -177,7 +178,7 @@ The main branch contains the source implementation, tests, scripts, documentatio
 | ProxyCollector/Services/HappyEyeballsConnector.cs | Address-family connection ordering/racing |
 | ProxyCollector/Services/IPToCountryResolver.cs | DNS caching and GeoIP lookups |
 | ProxyCollector/Services/XrayConnectivityProbe.cs | Xray integration-probe support |
-| ProxyCollector.Tests/ | Parser, host+port deduplication, ranking, filtering, and regression assertions |
+| ProxyCollector.Tests/ | Parser, connection-profile deduplication, ranking, filtering, and regression assertions |
 | ProxyCollector.IntegrationTests/ | Network and Xray integration tests |
 | scripts/validate_outputs.py | Structural validation of generated subscriptions |
 | scripts/check_collection_health.py | Output regression, retention, and file-size checks |
@@ -227,9 +228,9 @@ https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/
 
 | File | Meaning |
 |---|---|
-| top.txt | Global ranked shortlist, with evidence lanes, IPv6 reservation, and diversity caps |
-| top_ipv6.txt | Independently ranked shortlist drawn from the IPv6-capable candidate pool |
-| everything.txt | Broad filtered catalogue, one first-source-priority representative per canonical host+port |
+| top.txt | Current-run full Xray round-trip successes only; ranked with IPv6 preference and diversity-aware backfill |
+| top_ipv6.txt | Current-run full Xray passes from the IPv6-capable candidate pool |
+| everything.txt | Broad filtered catalogue, one first-source-priority representative per complete connection profile |
 | stable.txt | Selected representatives present in at least three consecutive collection runs |
 | curated.txt | Profiles marked by the configured source-tested signal, or profiles that are both stable and TLS-verified |
 | verified.txt | Current-run full Xray proxy round-trip successes only |
@@ -238,7 +239,7 @@ https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/
 
 ### Important distinctions
 
-**everything.txt is not an all-input dump.** It contains parsed and filtered profiles, keeping only the first valid workflow-source occurrence for each canonical host+port. Invalid, unsafe, unsupported, or repeated host+port entries do not appear as separate published nodes.
+**everything.txt is not an all-input dump.** It contains parsed and safety-filtered connection profiles. Exact repeats collapse; distinct protocols, credentials, SNI, transport, encryption, paths, and unknown options survive even when host and port match.
 
 **verified.txt is current-run only.** An old success is never copied into this file merely because it worked in a previous run.
 
@@ -256,7 +257,7 @@ https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/
 
 A hostname can be present in both ipv4_only.txt and ipv6_only.txt when it resolves to both address families. These feeds describe DNS address-family support, not guaranteed end-to-end proxy reachability over that family.
 
-top_ipv6.txt is not merely the IPv6 intersection of top.txt. It has its own candidate pool, ranking pass, 1,000-entry ceiling, and diversity selection.
+top_ipv6.txt contains current-run full Xray passes from the IPv6-capable pool. top_ipv6_discovery.txt contains the wider IPv6 candidate pool.
 
 ## 4.3 Protocol feeds
 
@@ -333,7 +334,7 @@ Example combined feed:
 
 This describes VLESS over WebSocket, with no outer TLS/REALITY and with the ML-KEM hybrid VLESS Encryption method.
 
-**Identity limitation:** these feeds are based on the currently selected first-source representative for each canonical host+port. The repository's existing host+port-only first-winner deduplication still discards later advertisements of that endpoint, even when their transport, SNI, credentials, or security settings differ. Therefore these folders classify the selected representative; they do not promise to contain every alternate same-endpoint configuration.
+**Profile coverage:** these feeds are generated from the complete connection-profile catalogue. A VLESS WS/no-outer-TLS/ML-KEM profile remains independent from a TCP/TLS or different-credential profile at the same endpoint. The same preservation applies to VMess, Trojan, Shadowsocks, Hysteria, TUIC, AnyTLS, SOCKS, WireGuard, and all other supported protocol families.
 
 ## 4.6 Part-file rules
 
@@ -380,12 +381,12 @@ At a high level, a full run follows this sequence:
 2. **Prepare the runtime.** Set up .NET 10 and install the pinned Xray binary used by the verification stages.
 3. **Run regression checks.** Execute output-validator self-tests, parser/IP-family regression tests, and network/Xray integration tests.
 4. **Fetch sources.** Retrieve configured source feeds concurrently, retry transient failures, expand supported nested providers, and spool extracted lines to disk.
-5. **Parse and deduplicate.** Convert input records into structured proxy profiles, reject invalid/placeholder entries, then keep the first valid canonical host+port occurrence in workflow source-list order.
+5. **Parse and deduplicate.** Convert input records into structured proxy profiles, reject invalid/placeholder entries, and keep the first valid occurrence of each complete normalized connection profile in workflow source-list order. Endpoint-level safety remains host/port based.
 6. **Apply DNS and endpoint safety rules.** Check DNS resolver health, remove confirmed-dead names, reject detected Cloudflare/WARP and non-public destinations, and filter unsafe resolved addresses.
-7. **Resolve location.** Obtain address-family and GeoIP data for filtering and classification. DNS results do not merge hostnames with IP literals or otherwise change the dedup key.
+7. **Resolve location.** Obtain address-family and GeoIP data for filtering and classification. DNS results do not merge hostnames with IP literals or change either advertised identity.
 8. **Run active connectivity stages.** Apply TCP refusal checks, TLS handshakes, Xray full round-trip probes, and optional Cloudflare edge probes.
 9. **Update history.** Maintain presence and verification streaks in state/history.json.
-10. **Generate outputs.** Keep the source-priority winner for each canonical host+port, rank the unique endpoints, write categories and diagnostics, and stage the output directory.
+10. **Generate outputs.** Keep one winner per complete connection profile, separate full Xray passes from discovery candidates, write profile categories and diagnostics, and stage the output directory.
 11. **Validate the snapshot.** Run collection-health checks, structural subscription validation, and the final Cloudflare/WARP audit.
 12. **Publish.** Only after the preceding gates succeed, replace the outputs branch snapshot using force-with-lease.
 
@@ -455,7 +456,7 @@ The per-source provider and line limits prevent a single large source from expan
 
 ## 6.5 Source order and attribution
 
-Extracted lines are replayed in the exact source-list order and in their original order within each source. This is the deduplication priority: after syntax and safety checks, the first valid candidate for a canonical host+port is the one retained.
+Extracted lines are replayed in exact source-list order and original line order. After syntax and safety checks, the first valid occurrence of each complete connection profile is retained. Other profiles on the same endpoint remain separate candidates.
 
 A later duplicate may increase the selected node's distinct-source corroboration count, but it never replaces the selected link or transfers source-tested or verification evidence. Multiple files from the same upstream repository are treated as one source-diversity group for corroboration; ten files from one repository should not count as ten independent operators.
 
@@ -536,54 +537,67 @@ A profile that requires an optional proxy dialer is skipped rather than silently
 
 ---
 
-# 8. Parsing, normalization, and endpoint identity
+# 8. Parsing, normalization, and connection-profile identity
 
-FastNodes uses one deduplication key throughout parsing, history, output generation, and independent validation:
+FastNodes deliberately maintains two different identities because they answer different questions.
 
-**canonical advertised host/IP + port**
+- **Endpoint identity:** normalized advertised host/IP + port. It is used for DNS resolution, private/bogon/Cloudflare checks, TCP refusal filtering, and endpoint-level grouping. These checks apply to the network destination.
+- **Connection-profile identity:** endpoint identity + canonical protocol + the complete normalized share-link configuration. It is used for source deduplication, history, the master catalogue, subscription categories, verification results, and published WireGuard exports.
 
-No other field participates in identity. Protocol name, transport, path, SNI, TLS settings, credentials, passwords, UUIDs, REALITY values, WireGuard keys, plugin options, display remarks, source, and verification score cannot split one endpoint+port into multiple published nodes.
+This distinction matters because one endpoint can advertise several configurations, and those configurations can behave differently even when host and port are identical.
 
-## 8.1 Canonical host and port
+## 8.1 Endpoint identity
 
 - DNS hostnames are normalized to lowercase IDNA ASCII and have a trailing dot removed.
 - IP literals are normalized to their canonical address representation. IPv4-mapped IPv6 literals normalize to the corresponding IPv4 address.
-- A hostname and an IP literal remain different keys even when DNS currently resolves the hostname to that IP. DNS is not used to merge identities.
+- A hostname and an IP literal remain different advertised identities even when DNS currently resolves the hostname to that IP.
 - Numeric ports are normalized and must be in the range 1–65535.
-- Mieru's advertised port binding is retained as the port component. Ranges such as 7000-7010 and 7000-7020 are different port bindings.
-- Protocol-specific decoders extract host and port from opaque formats such as VMess JSON, SSR, legacy Shadowsocks, and WireGuard. The encoded Base64 token itself is never treated as the hostname.
+- Mieru port bindings retain their full range.
+- Opaque formats such as VMess JSON, SSR, legacy Shadowsocks, and WireGuard are decoded to extract the actual endpoint.
 
-## 8.2 First source wins
+Endpoint identity remains deliberately coarse. If every profile at one endpoint fails TCP, the collector can reject the endpoint candidates safely. But one endpoint-level result must not erase different client configurations before they can be tested or exported.
 
-The configured Sources list in the collection workflow defines priority. Fetching is concurrent for performance, but the collector replays results in the exact source-list order and preserves line order within each source.
+## 8.2 Connection-profile identity
 
-For each candidate, syntax and safety checks run first. The first valid parsed candidate for a canonical host+port pair is retained. Every later candidate with that same pair is discarded, even when it has a different protocol, credential, password, SNI, transport, path, WireGuard key, or stronger test result.
+A profile key includes the endpoint, normalized protocol, and canonicalized original link. It preserves connection-affecting values, including:
 
-Later duplicates may increase the selected node's distinct-source corroboration count for reporting. They do not replace its link, configuration, source attribution, source-tested flag, or verification evidence. A failed or untested first winner is not replaced by a lower-priority duplicate. This deliberately favors deterministic source-list priority over trying every variant of one endpoint.
+- Protocol family and aliases after safe protocol normalization.
+- User IDs, passwords, credentials, ciphers, plugins, and WireGuard keys.
+- Explicit SNI, WebSocket Host, transport, service name, path, flow, fingerprint, ALPN, TLS/REALITY settings, and VLESS Encryption/ML-KEM parameters.
+- WireGuard interface addresses, peer keys, preshared keys, AllowedIPs, DNS, MTU, keepalive, and reserved bytes.
+- URI options not yet modeled by the collector, so an unknown option cannot silently be discarded as a duplicate.
 
-Different ports remain separate entries. Different hostname spellings remain separate unless their normalized text is the same; DNS resolution does not collapse hostname/IP aliases.
+Query ordering, scheme and hostname spelling, numeric port formatting, Base64 padding/URL-safe spelling, and display-only link fragments are normalized where their semantics are known. VMess display remarks do not split otherwise identical profiles. Credential values and unknown options remain significant.
 
-## 8.3 Where the rule is enforced
+Exact repeats of a profile collapse. Different profiles on the same host/port remain separately available. Different ports remain separate endpoints as before.
 
-The same host+port key is used by:
+## 8.3 Source priority and corroboration
 
-- Initial source parsing and the TCP-refusal filter.
-- Presence history and the node identifier used by ranking calibration.
-- The master catalogue, verified/stable/curated feeds, top and top-IPv6 selectors, and last-good fallback.
-- The Cloudflare edge candidate pool.
-- WireGuard .conf and Clash/Mihomo YAML exports.
-- The independent Python output validator, including opaque URI formats and WireGuard YAML/.conf files.
+The configured Sources list defines priority. Fetching is concurrent for performance, but the collector replays results in exact source-list order and preserves line order within each source.
 
-DNS remains active for address safety, GeoIP, and IPv4/IPv6 feed classification. It is not a deduplication mechanism.
+The first valid occurrence of each complete profile is retained. Later copies of that same profile can increase its distinct-source corroboration count, but cannot replace its original link or source attribution. A different credential, protocol, SNI, transport, or other configuration is not a duplicate and is not discarded merely because another profile appeared first at that endpoint.
 
-## 8.4 History behavior when this rule is introduced
+This keeps first-source ordering deterministic without treating all configurations at one server as interchangeable.
 
-Older history and ranking baselines used profile-specific hashes, so they cannot be safely mapped to a single host+port hash without guessing which old entry should inherit the new history. The collector does not migrate those ambiguous IDs. New host+port history starts at its first observed run; old profile-specific records age out through the existing missed-run grace period. Stability and verification streaks rebuild under the new key.
+## 8.4 Where each identity is used
 
-## 8.5 Why a dedup bug can fail validation
+**Endpoint identity** is used for DNS, address safety, TCP refusal, endpoint reachability grouping, and grouping of probes that genuinely test the same endpoint-level condition.
 
-The Python output validator independently reconstructs the same canonical host+port key from each generated link. It rejects duplicate pairs even when their protocols, SNI, credentials, or other settings differ. For opaque Base64 formats it decodes the real endpoint first. Keep the validator strict and add a regression fixture for any format that fails to expose its endpoint correctly.
+**Connection-profile identity** is used for the global catalogue, protocol/country/continent/transport/security/VLESS Encryption/combined-profile projections, presence and verification history, Xray candidate records, verified output, top feeds, last-good fallback, and WireGuard exports.
 
+TLS handshake requests are coalesced by endpoint plus effective SNI, because a different SNI is a different handshake request. Cloudflare edge probes use the same endpoint-plus-effective-SNI identity. Xray full-round-trip probes are profile-specific; the bounded selector permits up to two distinct profiles per endpoint in one run.
+
+DNS remains active for address safety, GeoIP, and IPv4/IPv6 classification. It does not replace either advertised identity.
+
+## 8.5 History migration
+
+Presence, TLS, and Xray streaks are now keyed by complete connection profile. The previous canonical-host-port-v1 history key cannot be mapped one-to-one to profile keys: one prior endpoint record may correspond to several newly preserved profiles. The collector does not guess which profile should inherit the old streak. The connection-profile-v2 marker triggers the existing one-time identity migration allowance. Old records age out through the missed-run grace period, while new profile histories rebuild. A profile still needs three consecutive appearances to enter stable.txt.
+
+## 8.6 Independent validation
+
+The Python output validator independently reconstructs profile identity from generated share links. It rejects exact or semantic duplicates of the same configuration, but accepts distinct profiles on the same endpoint. Opaque formats are decoded when necessary. WireGuard YAML and .conf validation includes the complete effective configuration rather than only host and port.
+
+Keep the validator aligned with the C# profile canonicalizer. Add regression fixtures whenever a new share-link format or connection-affecting option is introduced. Never weaken endpoint safety checks as part of profile deduplication.
 ---
 
 # 9. Network safety and filtering
@@ -690,7 +704,7 @@ A negative result from a remote runner is often inconclusive for the subscriber.
 
 The TLS stage selects TCP/TLS-capable candidates and attempts a handshake using the effective SNI. UDP/QUIC profiles are not eligible for this stage.
 
-The current implementation uses a bounded stage budget and per-probe timeout. The selected catalogue contains one node per advertised host+port before TLS probing. TLS probe requests are coalesced only when resolved IP, port and SNI all match: SNI remains part of the handshake request, not the node identity, because a different SNI must be tested separately.
+The current implementation uses a bounded stage budget and per-probe timeout. The selected catalogue retains distinct complete connection profiles before TLS probing. TLS probe requests are coalesced only when resolved IP, port and SNI all match: SNI remains part of the handshake request, not the node identity, because a different SNI must be tested separately.
 
 The dedicated partial TLS probe intentionally does not validate certificate identity. A successful handshake is useful connectivity evidence, but it is not the same as a fully authenticated TLS connection or a working proxy.
 
@@ -713,11 +727,11 @@ Xray is the strongest active verification lane in the current pipeline.
 
 An unsupported conversion is not proof that a node is dead. An Xray failure from the runner is not a reason to remove a profile from the broad catalogue. It simply means that the candidate did not receive a full-roundtrip pass in that run.
 
-Only a successful current-run Xray round-trip qualifies for verified.txt.
+Only a successful current-run Xray round-trip qualifies for verified.txt, top.txt, or top_ipv6.txt. Candidates without that pass remain in the separate discovery feeds.
 
 ## 10.4 Cloudflare edge verification
 
-The optional edge stage uses a separately deployed Cloudflare Worker as a second network vantage. Its candidate pool uses the same canonical host+port key; only the first source-priority profile is probed, and that profile's SNI is used for the TLS request.
+The optional edge stage uses a separately deployed Cloudflare Worker as a second network vantage. Its candidate pool is keyed by endpoint plus effective SNI, so distinct TLS server names receive independent verdicts.
 
 - It is skipped when WORKER_URL or WORKER_AUTH is not configured.
 - The collector samples at most 750 endpoints per run, split evenly between previously TLS-verified candidates and candidates Azure did not TLS-verify. This is a promotion-only sample, not a claim that every TLS candidate was checked.
@@ -749,7 +763,7 @@ The top feeds are shortlists, not random samples and not simple "highest ping" l
 
 ## 11.1 Evidence lanes
 
-Both top.txt and top_ipv6.txt use three ranked evidence lanes:
+top.txt and top_ipv6.txt are high-confidence feeds containing only current-run full Xray round-trip passes. The 55/30/15 evidence lanes remain the wider internal ranking model; their weaker evidence tiers are published separately in top_discovery.txt and top_ipv6_discovery.txt.
 
 | Lane | Target share | Membership |
 |---|---:|---|
@@ -757,7 +771,7 @@ Both top.txt and top_ipv6.txt use three ranked evidence lanes:
 | 2 — Partial connectivity | 30% | Current TLS or edge connectivity success, without Xray full-roundtrip success |
 | 3 — Source, stability, or probe-limited | 15% | Recognized source-tested signal, profile stability, independent source consensus, or a protocol outside current active probe coverage |
 
-These percentages are target allocations, not guaranteed output quotas. When a lane does not have enough eligible candidates, the remaining space can be backfilled from other lanes in evidence order, but diversity caps remain active.
+Those lane percentages do not change the top-feed membership rule. Diversity caps guide the first selection pass for Xray-passed profiles; when they would leave verified profiles out despite remaining capacity, the selector relaxes the caps in rank order. Discovery candidates are never silently promoted into top.txt.
 
 ## 11.2 Base score
 
@@ -799,19 +813,19 @@ Hostname diversity uses a Public Suffix List parser where available, with a fall
 
 ## 11.4 IPv6 reservation in top.txt
 
-top.txt has a 20% IPv6-capable target share. Selection processes the evidence lanes in priority order: full Xray round-trip, partial TLS/edge connectivity, then source/stability or probe-limited evidence. The IPv6 target is filled inside each lane before that lane's remaining candidates are considered; a lower-evidence IPv6 candidate cannot consume source or other diversity capacity before a higher-evidence lane gets its selection pass.
+top.txt targets a 20% IPv6-capable share among current-run Xray-passed profiles. top_ipv6.txt is the dedicated Xray-passed IPv6 shortlist; discovery profiles remain in top_ipv6_discovery.txt. The IPv6 target is filled inside each lane before that lane's remaining candidates are considered; a lower-evidence IPv6 candidate cannot consume source or other diversity capacity before a higher-evidence lane gets its selection pass.
 
-The native/QUIC reservation is likewise applied only while processing the source/stability lane. It cannot consume diversity capacity ahead of current full-roundtrip or partial-connectivity candidates.
+Native/QUIC profiles that do not have a current full Xray pass remain eligible for the discovery feeds. They are not inserted into the high-confidence top feeds merely to fill a quota.
 
-IPv6 preference cannot displace a stronger verification class. For example, an unverified IPv6 candidate does not outrank a full Xray round-trip pass simply because it supports IPv6.
+IPv6 preference is applied among current Xray-passed profiles for top.txt. Unverified IPv6 candidates remain in top_ipv6_discovery.txt.
 
-After every lane has received its normal quota pass, the selector revisits any unused output capacity in evidence-lane order: full round-trip, partial connectivity, then source/stability. Within each lane, if the global IPv6 target is still short, eligible IPv6 candidates are tried before the lane's other remaining candidates. Only after that lane has had its opportunity does selection move to the next evidence lane. This lets lower-ranked IPv6 candidates use otherwise-unused capacity without allowing a lower-evidence IPv6 node to jump ahead of a higher-evidence candidate from another lane.
+The high-confidence selector first applies the normal source/provider/hostname/transport/protocol diversity preferences to the Xray-passed candidates. If those preferences leave spare capacity, it relaxes them in rank order and fills the feed with additional distinct Xray-passed profiles. It never backfills top.txt with TLS-only, source-only, or untested candidates.
 
-The backfill never replaces an already-selected node or bypasses a diversity cap. These are targets, not guarantees; diversity limits remain active throughout selection.
+The backfill never replaces an already-selected profile or bypasses profile deduplication. Diversity caps are a first-pass preference and relax only when verified profile capacity would otherwise be left unused.
 
 ## 11.5 Independent Top IPv6 selection
 
-top_ipv6.txt is chosen from the complete IPv6-capable population, not just the entries that made top.txt.
+top_ipv6.txt is chosen from the IPv6-capable profiles with a current-run full Xray pass. The broader IPv6-capable population is available through top_ipv6_discovery.txt.
 
 It uses the same evidence lanes and diversity dimensions, with a maximum of 1,000 entries. The source/stability lane can reserve space for QUIC and native-tunnel protocols that are outside current TCP/TLS and Xray probe coverage.
 
@@ -819,19 +833,19 @@ It uses the same evidence lanes and diversity dimensions, with a maximum of 1,00
 
 Hysteria, Hysteria2, TUIC, Juicity, WireGuard, and Mieru are treated as protocols outside the current general TCP/TLS/Xray probe coverage for shortlist purposes.
 
-They can qualify through source consensus or stability and remain eligible for the reserved source/stability lane. They must not be labeled as currently Xray-verified merely because they appear in top.txt or top_ipv6.txt.
+They can qualify through source consensus or stability and remain eligible for top_discovery.txt or top_ipv6_discovery.txt. Their presence in a discovery feed is not a claim of current Xray verification.
 
 ## 11.7 Why top feeds may contain fewer than 1,000 entries
 
-A feed can be smaller than its maximum because:
+A high-confidence top feed can be smaller than its maximum because there may be fewer current-run full Xray passes. Diversity caps are relaxed for backfill, but the selector never substitutes unverified candidates. A discovery feed can be smaller because:
 
 - There are fewer eligible candidates in one or more evidence lanes.
-- Many candidates collapse to the same endpoint identity.
-- A source, provider, hostname, transport, or protocol cap is reached.
+- Many exact configuration repeats collapse to the same profile identity.
+- The source, provider, hostname, transport, or protocol diversity preferences affect ordering.
 - The IPv6-capable pool is too small.
 - The current run did not produce enough positive evidence.
 
-The selector prefers an honestly smaller feed over filling the feed with duplicates or allowing a single provider or hostname family to dominate. Collection logs report each evidence lane's target and actual count, the IPv6 candidate pool and selected/target counts, individually cap-eligible IPv6 candidates left unselected, and IPv6 candidates blocked by each diversity dimension. They also report the number of unselected candidates that would exceed each diversity cap when measured against the final shortlist. Cap-blocked counts are overlapping diagnostic signals, not unique candidate counts; individually eligible candidates are measured against the final cap state and are not a promise that all can be added together. These reports do not relax quotas or caps.
+The selector prefers an honestly smaller high-confidence feed over inserting lower-evidence nodes. Collection logs report current Xray candidate/selected counts, IPv6 counts, and how diversity-aware backfill affected selection. Diversity remains a preference for ordering, not a profile deduplication rule.
 
 ---
 
@@ -841,7 +855,7 @@ Persistent state is restored from the outputs branch and written under state/.
 
 ## 12.1 Presence history
 
-The collector tracks canonical host+port presence history in state/history.json.
+The collector tracks complete connection-profile presence history in state/history.json.
 
 - A profile becomes stable after at least three consecutive collection runs.
 - A missing run resets its presence streak.
@@ -864,7 +878,7 @@ A stable profile is not necessarily reachable now. Stability means repeated pres
 
 ## 12.3 History migration and identity changes
 
-History keys are hashes of the canonical host+port pair, not of protocol or credentials.
+History keys are hashes of the normalized complete connection profile, including protocol and connection settings.
 
 The previous release used profile-specific hashes. There is no safe one-to-one mapping from every old credential/protocol profile to the new shared host+port key, so the collector deliberately does not guess. New endpoint histories start from the first run after this change; older profile-specific records age out through the existing missed-run grace period. Stability and verification streaks rebuild under the new key. The first production collection after this policy change can therefore legitimately report zero stable nodes: representatives need three consecutive appearances before entering `stable.txt`. Until stability rebuilds, `curated.txt` may contain mostly candidates admitted by its trusted-source path.
 
@@ -900,9 +914,9 @@ The .conf files are suitable for compatible WireGuard applications. The YAML out
 
 ## 13.2 WireGuard deduplication and validation
 
-WireGuard uses the same canonical host+port key as every other protocol. Only the first valid source-priority candidate for an endpoint+port produces a .conf file and a Clash/Mihomo YAML entry. A different private key, peer public key, preshared key, interface address, AllowedIPs, DNS, MTU, keepalive, or reserved field does not create another published entry for that endpoint+port.
+WireGuard exports use full profile identity. Different private keys, peer public keys, preshared keys, interface addresses, AllowedIPs, DNS, MTU, keepalive, and reserved bytes are distinct configurations and can produce separate .conf and Clash/Mihomo YAML entries on the same host/port. Exact repeats collapse.
 
-The export retains the settings from the selected first profile. The exporter still validates IP lists, DNS values, endpoint syntax, MTU range, keys, and the expected Interface/Peer structure. Deduplication does not relax structural or key validation.
+Each export retains the complete settings from its own profile. The exporter still validates IP lists, DNS values, endpoint syntax, MTU range, keys, and the expected Interface/Peer structure. Deduplication does not relax structural or key validation.
 
 ## 13.3 AmneziaWG reserved bytes
 
@@ -910,7 +924,7 @@ The Clash-compatible YAML export preserves the supported AmneziaWG reserved byte
 
 ## 13.4 File naming
 
-Individual .conf files receive a stable numbered prefix and a sanitized remark. Unsafe filename characters are removed, and the endpoint delimiter is made readable. The filename is descriptive metadata; it is not part of the host+port key.
+Individual .conf files receive a stable numbered prefix and a sanitized remark. Unsafe filename characters are removed, and the endpoint delimiter is made readable. The filename is descriptive metadata; it is not part of the WireGuard profile key.
 
 ---
 
@@ -948,15 +962,15 @@ Current hard checks include:
 - `top.txt` must exist and meet its 100-line minimum.
 - Every individual file must remain below the configured 90 MiB ceiling.
 - Under the same identity policy, Everything must retain at least 65% of its prior line count.
-- When the persisted identity marker changes (for example, from a legacy snapshot to `canonical-host-port-v1`), the first transition run uses a migration-only 35% retention floor instead of 65%. The absolute 10,000-line minimum, top-feed minimum, file-size ceiling, generated-subscription validation, and final Cloudflare/WARP audit remain active.
+- When the persisted identity marker changes from `canonical-host-port-v1` to `connection-profile-v2`, the first transition run uses a migration-only 35% retention floor instead of 65%. The absolute 10,000-line minimum, top-feed minimum, file-size ceiling, generated-subscription validation, and final Cloudflare/WARP audit remain active.
 
-The workflow writes the current identity marker before the health check but publishes it only with a fully validated output snapshot. If the run fails before publication, the previous marker on `outputs` is unchanged and the migration allowance remains pending. After a successful publication under `canonical-host-port-v1`, the normal 65% floor applies to every subsequent same-policy run.
+The workflow writes the current identity marker before the health check but publishes it only with a fully validated output snapshot. If the run fails before publication, the previous marker on `outputs` is unchanged and the migration allowance remains pending. After a successful publication under `connection-profile-v2`, the normal 65% floor applies to every subsequent same-policy run.
 
-Large reductions in secondary categories such as stable, curated, IPv4, IPv6, and top IPv6 remain warnings rather than automatic failures. They still require review: the first host+port history run can legitimately have no stable nodes, and the curated feed can contract until history rebuilds. See [the production review for 29 November 2026](PRODUCTION-REVIEW-2026-11-29.md) for the first post-migration collection data.
+Large reductions in secondary categories such as stable, curated, IPv4, IPv6, and top IPv6 remain warnings rather than automatic failures. They still require review: the first profile-history run can legitimately have no stable nodes, and the curated feed can contract until history rebuilds. See [the production review for 29 November 2026](PRODUCTION-REVIEW-2026-11-29.md) for the first post-migration collection data.
 
 ## 14.3 Structural output validation
 
-The validator checks supported subscription syntax, required files, size and part rules, canonical host+port extraction, and duplicate host+port pairs across generated outputs. It independently decodes supported opaque share formats when it needs to determine the endpoint.
+The validator checks supported subscription syntax, required feeds, size and part rules, endpoint extraction, full profile identity, and duplicate connection profiles across generated outputs. It independently decodes opaque share formats and validates complete WireGuard configurations.
 
 Validation should be treated as a final publication gate, not an optional cosmetic check.
 
@@ -1114,7 +1128,7 @@ From the repository root:
 
     dotnet run --configuration Release --project ProxyCollector.Tests
 
-This executable test harness covers parser behavior and regression cases such as canonical host+port deduplication, first-source-wins selection, SNI normalization for TLS, protocol handling, and output-selection rules.
+This executable test harness covers parser behavior and regression cases such as full connection-profile deduplication, same-endpoint configuration preservation, first-source-wins exact-profile selection, SNI-specific TLS checks, protocol handling, and output-selection rules.
 
 ## 17.4 Run network/Xray integration tests
 
@@ -1267,9 +1281,9 @@ Check:
 
 If a target fails TCP before TLS, it is not tested by the TLS portion. If SNI confirmation is missing or mismatched for a custom-SNI target, it remains not tested. Do not weaken the SNI acceptance rule to inflate verification counts.
 
-## 18.9 A duplicate host+port validator failure appears
+## 18.9 A duplicate profile validator failure appears
 
-Compare the canonical advertised host and port extracted from each link. For opaque Base64 formats, inspect the decoded endpoint fields rather than treating the encoded payload as a hostname. Differences in protocol, transport, SNI, password, UUID, WireGuard keys, or other settings do not make a second host+port entry valid.
+Compare the complete normalized connection profile. Exact repeats should collapse even when display fragments or query ordering differ. Different protocols, transports, SNI values, passwords, UUIDs, encryption options, WireGuard keys, or other connection-affecting settings must remain separate.
 
 Check that the earliest valid occurrence in the workflow source list is the one retained. Add a shared parser/validator fixture for any URI spelling or opaque format that extracts the host or port incorrectly. Keep validation strict; diagnostics must never print credential-bearing links.
 
@@ -1334,9 +1348,9 @@ The manual is part of the repository documentation and should evolve with the im
 
 ## 21.1 Before changing deduplication
 
-- Confirm every parser exposes the same canonical advertised host/IP and port.
+- Confirm every parser exposes both the coarse advertised endpoint and the complete connection profile.
 - Confirm the exact workflow source-list order and original line order determine the first valid winner.
-- Confirm protocol, credentials, SNI, transport, path, keys, and metadata do not split the host+port key.
+- Confirm protocol, credentials, SNI, transport, path, encryption, unknown options, and keys remain part of the complete profile key.
 - Confirm different ports remain distinct and DNS answers do not merge hostnames with IP literals.
 - Check URI-authority and opaque Base64 endpoint extraction, including WireGuard YAML and .conf exports.
 - Add shared C#/Python regression fixtures for the affected format and cross-protocol duplicates.
@@ -1346,10 +1360,10 @@ The manual is part of the repository documentation and should evolve with the im
 
 - State which evidence class is being changed.
 - Preserve the distinction between full round-trip, partial connectivity, and not tested.
-- Review the 55/30/15 target allocation.
+- Review the Xray-only top-feed rule and the separate discovery feeds.
 - Review IPv6 reservation and native/QUIC reservation behavior.
 - Review all source/provider/hostname/transport/protocol caps.
-- Check that an underfilled lane backfills without bypassing diversity.
+- Check that diversity caps guide selection but do not discard otherwise eligible, distinct Xray-passed profiles when shortlist capacity remains.
 - Review the ranking-calibration reports after production runs.
 
 ## 21.3 Before changing network filters

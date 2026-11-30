@@ -10,7 +10,7 @@ import pathlib
 import re
 import sys
 from collections import Counter
-from urllib.parse import parse_qsl, unquote, urlsplit
+from urllib.parse import parse_qsl, quote, unquote, urlsplit
 
 SCHEMES = (
     "vmess", "vless", "trojan", "ss", "shadowsocks", "ssr", "hysteria",
@@ -24,7 +24,8 @@ REQUIRED = ("top.txt", "everything.txt")
 # collection workflow independently requires verified_last_good.txt after a
 # fresh run, while this validator allows legacy checked-in snapshots to migrate.
 EXPECTED_FILES = (
-    "top_ipv6.txt", "ipv4_only.txt", "ipv6_only.txt",
+    "top_ipv6.txt", "top_ipv6_discovery.txt",
+    "top_discovery.txt", "ipv4_only.txt", "ipv6_only.txt",
     "verified.txt",
 )
 MAX_TOP_LINES = 1000
@@ -82,7 +83,7 @@ def _decode_strict_urlsafe_base64(value: str) -> str:
 
 
 def _wireguard_conf_identity(decoded: str) -> tuple | None:
-    """Return the one canonical WireGuard identity: normalized endpoint + port."""
+    """Return endpoint plus the full effective WireGuard configuration."""
     section = ""
     directives: dict[str, dict[str, str]] = {}
     for raw in decoded.splitlines():
@@ -114,27 +115,37 @@ def _wireguard_conf_identity(decoded: str) -> tuple | None:
     port = int(port_text)
     if not 1 <= port <= 65535:
         return None
-    return _normalize_identity_host(host), port
+    profile_fields = tuple(
+        (section_name, key, value)
+        for section_name in sorted(directives)
+        for key, value in sorted(directives[section_name].items())
+    )
+    return _normalize_identity_host(host), port, profile_fields
 
 
 def wireguard_uri_identity(line: str) -> tuple | None:
-    """WireGuard dedup key is endpoint host + port, like every other protocol."""
+    """Return a full WireGuard profile identity while retaining endpoint fields."""
     if not re.match(r"(?i)^wireguard://|^wg://", line.strip()):
         return None
     try:
-        rest = line.strip().split("://", 1)[1].split("#", 1)[0]
+        value = line.strip().split("#", 1)[0]
+        rest = value.split("://", 1)[1]
         if "@" not in rest and "?" not in rest:
             try:
                 decoded = _decode_urlsafe_base64(rest)
                 if "[Interface]" in decoded and "[Peer]" in decoded:
-                    return _wireguard_conf_identity(decoded)
+                    conf_identity = _wireguard_conf_identity(decoded)
+                    if conf_identity is not None:
+                        token = base64.urlsafe_b64encode(decoded.encode("utf-8")).decode("ascii").rstrip("=")
+                        return conf_identity[0], conf_identity[1], f"wireguard://{token}"
+                    return None
             except (ValueError, UnicodeError):
                 pass
-        parsed = urlsplit(line.strip())
+        parsed = urlsplit(value)
         if not parsed.hostname or not _is_valid_share_host(parsed.hostname):
             return None
         port = parsed.port or 51820
-        return _normalize_identity_host(parsed.hostname), port
+        return (_normalize_identity_host(parsed.hostname), port, _canonical_profile_token(value, "wireguard"))
     except (ValueError, UnicodeError):
         return None
 
@@ -398,8 +409,72 @@ def _ssr_identity(line: str) -> tuple | None:
         return None
 
 
+def _canonical_profile_token(line: str, scheme: str) -> str:
+    """Canonical URI spelling; preserve all connection values, including unknown options."""
+    value = line.strip().split("#", 1)[0]
+    rest = value.split("://", 1)[1] if "://" in value else value
+    if scheme == "vmess" and "@" not in rest:
+        try:
+            root = json.loads(_decode_strict_urlsafe_base64(rest))
+            if isinstance(root, dict):
+                root = {
+                    key: item for key, item in root.items()
+                    if key.lower() not in {"ps", "remark"}
+                }
+                encoded = json.dumps(root, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+                token = base64.urlsafe_b64encode(encoded).decode().rstrip("=")
+                return f"{scheme}://{token}"
+        except (ValueError, UnicodeError, json.JSONDecodeError):
+            return f"{scheme}://{rest}"
+    if scheme in {"ss", "ssr", "wireguard"} and "@" not in rest and "?" not in rest:
+        try:
+            raw = base64.urlsafe_b64decode(rest + "=" * ((4 - len(rest) % 4) % 4))
+            return f"{scheme}://{base64.urlsafe_b64encode(raw).decode().rstrip('=')}"
+        except (ValueError, UnicodeError):
+            return f"{scheme}://{rest}"
+
+    try:
+        parsed = urlsplit(value)
+        if not parsed.hostname:
+            return f"{scheme}://{rest}"
+        userinfo = parsed.netloc.rsplit("@", 1)[0] + "@" if "@" in parsed.netloc else ""
+        if scheme == "ss" and userinfo:
+            raw_credential = userinfo[:-1]
+            if ":" not in raw_credential:
+                try:
+                    decoded_credential = _decode_ss_base64(raw_credential)
+                    if ":" in decoded_credential:
+                        raw_credential = decoded_credential
+                except (ValueError, UnicodeError):
+                    raw_credential = unquote(raw_credential)
+            else:
+                raw_credential = unquote(raw_credential)
+            userinfo = raw_credential + "@"
+        host = _normalize_identity_host(parsed.hostname)
+        host_text = f"[{host}]" if ":" in host else host
+        port_text = f":{parsed.port}" if parsed.port is not None else ""
+        path = unquote(parsed.path)
+        pairs = []
+        for raw_pair in parsed.query.split("&") if parsed.query else []:
+            raw_key, separator, raw_value = raw_pair.partition("=")
+            key = unquote(raw_key).lower()
+            item = unquote(raw_value) if separator else ""
+            if key in {"type", "network", "security", "flow", "fp", "alpn"}:
+                item = item.lower()
+            elif key in {"sni", "host"}:
+                item = _normalize_identity_host(item)
+            pairs.append((key, item))
+        query = "&".join(
+            quote(key, safe="") + "=" + quote(item, safe="")
+            for key, item in sorted(pairs)
+        )
+        return f"{scheme}://{userinfo}{host_text}{port_text}{path}" + (f"?{query}" if pairs else "")
+    except (ValueError, UnicodeError):
+        return f"{scheme}://{rest}"
+
+
 def semantic_subscription_identity(line: str) -> tuple | None:
-    """The only dedup identity: canonical advertised host/IP + numeric port."""
+    """Identity is endpoint + full normalized protocol/share-link configuration."""
     value = line.strip()
     if not URI_RE.fullmatch(value):
         return None
@@ -412,42 +487,44 @@ def semantic_subscription_identity(line: str) -> tuple | None:
     if scheme == "wireguard":
         return wireguard_uri_identity(value)
     if scheme == "vmess" and "@" not in value.split("://", 1)[1].split("#", 1)[0]:
-        return _vmess_json_identity(value)
-    if scheme == "ss":
-        return _ss_identity(value)
-    if scheme == "ssr":
-        return _ssr_identity(value)
-
-    try:
-        parsed = urlsplit(value)
-        if not parsed.hostname or not _is_valid_share_host(parsed.hostname):
-            return None
-        host = _normalize_identity_host(parsed.hostname)
-        if scheme == "mieru":
-            params = {key.lower(): item for key, item in parse_qsl(parsed.query, keep_blank_values=True)}
-            binding = params.get("port", "")
-            parts = binding.split("-", 1)
-            first = int(parts[0])
-            if not 1 <= first <= 65535:
+        endpoint = _vmess_json_identity(value)
+    elif scheme == "ss":
+        endpoint = _ss_identity(value)
+    elif scheme == "ssr":
+        endpoint = _ssr_identity(value)
+    else:
+        try:
+            parsed = urlsplit(value)
+            if not parsed.hostname or not _is_valid_share_host(parsed.hostname):
                 return None
-            port = first
-            if len(parts) == 2:
-                last = int(parts[1])
-                if last < first or last > 65535:
+            host = _normalize_identity_host(parsed.hostname)
+            if scheme == "mieru":
+                params = {key.lower(): item for key, item in parse_qsl(parsed.query, keep_blank_values=True)}
+                binding = params.get("port", "")
+                parts = binding.split("-", 1)
+                first = int(parts[0])
+                if not 1 <= first <= 65535:
                     return None
-                port = f"{first}-{last}"
-        else:
-            defaults = {
-                "socks": 1080, "socks4": 1080, "socks5": 1080,
-                "brook": 9999, "snell": 61825,
-                "wireguard": 51820,
-            }
-            port = parsed.port if parsed.port is not None else defaults.get(scheme, 443)
-        if isinstance(port, int) and not 1 <= port <= 65535:
+                port = first
+                if len(parts) == 2:
+                    last = int(parts[1])
+                    if last < first or last > 65535:
+                        return None
+                    port = f"{first}-{last}"
+            else:
+                defaults = {
+                    "socks": 1080, "socks4": 1080, "socks5": 1080,
+                    "brook": 9999, "snell": 61825, "wireguard": 51820,
+                }
+                port = parsed.port if parsed.port is not None else defaults.get(scheme, 443)
+            if isinstance(port, int) and not 1 <= port <= 65535:
+                return None
+            endpoint = (host, port)
+        except (ValueError, UnicodeError, IndexError):
             return None
-        return host, port
-    except (ValueError, UnicodeError):
+    if endpoint is None:
         return None
+    return endpoint[0], endpoint[1], scheme, _canonical_profile_token(value, scheme)
 
 
 def duplicate_examples(path: pathlib.Path, limit: int = 3) -> list[str]:
@@ -476,7 +553,7 @@ def duplicate_examples(path: pathlib.Path, limit: int = 3) -> list[str]:
         previous = semantic_seen.get(identity)
         if previous is not None and previous != line:
             examples.append(
-                f"same canonical host/port: {previous[:140]!r} <> {line[:140]!r}"
+                f"same canonical connection profile: {previous[:140]!r} <> {line[:140]!r}"
             )
         else:
             semantic_seen[identity] = line
@@ -520,7 +597,7 @@ def validate_lines(path: pathlib.Path) -> tuple[int, int]:
         if not blocks:
             raise ValidationError(f"{path}: YAML subscription has no proxy entries")
 
-        seen_endpoint_ports: dict[tuple, int] = {}
+        seen_profiles: dict[tuple, int] = {}
         for index, block in enumerate(blocks, 1):
             kind = re.search(r"""(?m)^[ \t]*type[ \t]*:[ \t]*['"]?([a-z0-9_-]+)""", block, re.IGNORECASE)
             server = re.search(r"""(?m)^[ \t]*(?:server|server-host|endpoint|address)[ \t]*:[ \t]*([^#\n]+)""", block, re.IGNORECASE)
@@ -535,16 +612,26 @@ def validate_lines(path: pathlib.Path) -> tuple[int, int]:
             if not port or not (1 <= int(port.group(1)) <= 65535):
                 raise ValidationError(f"{path}: YAML proxy entry {index} has invalid port")
 
+            # Display names are labels, not identity. Preserve all settings and
+            # credentials so alternate profiles on the same endpoint remain valid.
+            profile_fields = tuple(
+                re.sub(r"\s+", " ", raw.strip())
+                for raw in block.splitlines()
+                if raw.strip() and not raw.strip().startswith("#")
+                and not re.match(r"^-?\s*name\s*:", raw.strip(), re.IGNORECASE)
+            )
             identity = (
                 _normalize_identity_host(server.group(1).strip().strip("'\"")),
                 int(port.group(1)),
+                actual_type,
+                profile_fields,
             )
-            if identity in seen_endpoint_ports:
+            if identity in seen_profiles:
                 raise ValidationError(
-                    f"{path}: YAML proxy entry {index} duplicates canonical host/port "
-                    f"entry {seen_endpoint_ports[identity]}"
+                    f"{path}: YAML proxy entry {index} duplicates WireGuard profile "
+                    f"entry {seen_profiles[identity]}"
                 )
-            seen_endpoint_ports[identity] = index
+            seen_profiles[identity] = index
 
             has_keepalive = re.search(
                 r"(?m)^[ \t]*persistent-keepalive[ \t]*:", block, re.IGNORECASE
@@ -745,8 +832,14 @@ def validate_wireguard_conf(path: pathlib.Path) -> tuple:
     if reserved and (len(reserved) != 3 or any(not item.isdigit() or int(item) > 255 for item in reserved)):
         raise ValidationError(f"{path}: invalid WireGuard Reserved bytes")
 
-    # WireGuard .conf files use the exact same host+port canonicalizer as every feed.
-    return _normalize_identity_host(host), int(port_text)
+    # Include all validated directives: key material, interface addresses,
+    # AllowedIPs, DNS, MTU, keepalive and reserved bytes all affect the profile.
+    profile_fields = tuple(
+        (section_name.lower(), key.lower(), value)
+        for section_name in ("Interface", "Peer")
+        for key, value in sorted(values[section_name].items())
+    )
+    return _normalize_identity_host(host), int(port_text), profile_fields
 
 def validate_wireguard_confs(root: pathlib.Path) -> int:
     directory = root / "wireguard"
@@ -768,8 +861,7 @@ def validate_wireguard_confs(root: pathlib.Path) -> int:
         identity = validate_wireguard_conf(path)
         if identity in seen:
             raise ValidationError(
-                f"{path}: duplicate canonical host/port already emitted as {seen[identity]} "
-                "(DNS/MTU differences do not create a distinct node)"
+                f"{path}: duplicate WireGuard profile already emitted as {seen[identity]}"
             )
         seen[identity] = path
     return len(paths)
@@ -813,7 +905,7 @@ def validate_tree(root: pathlib.Path, allow_legacy_oversized: bool = False) -> l
             else:
                 raise ValidationError(message)
 
-    for name in ("top.txt", "top_ipv6.txt"):
+    for name in ("top.txt", "top_discovery.txt", "top_ipv6.txt", "top_ipv6_discovery.txt"):
         if counts.get(name, 0) > MAX_TOP_LINES:
             raise ValidationError(
                 f"{name} has {counts[name]} lines; maximum is {MAX_TOP_LINES}"
@@ -888,7 +980,8 @@ def validate_tree(root: pathlib.Path, allow_legacy_oversized: bool = False) -> l
     ipv6_only_path = root / "ipv6_only.txt"
     top_ipv6_links = {
         line.strip()
-        for path in all_parts(top_ipv6_path)
+        for name in ("top_ipv6.txt", "top_ipv6_discovery.txt")
+        for path in all_parts(root / name)
         for line in path.read_text(encoding="utf-8-sig").splitlines()
         if line.strip()
     }
@@ -902,7 +995,7 @@ def validate_tree(root: pathlib.Path, allow_legacy_oversized: bool = False) -> l
     if missing_ipv6_links:
         sample = next(iter(missing_ipv6_links))[:120]
         raise ValidationError(
-            f"top_ipv6.txt contains {len(missing_ipv6_links)} node(s) missing from "
+            f"top_ipv6/top_ipv6_discovery contains {len(missing_ipv6_links)} node(s) missing from "
             f"ipv6_only.txt; sample: {sample!r}"
         )
 
@@ -914,7 +1007,7 @@ def validate_tree(root: pathlib.Path, allow_legacy_oversized: bool = False) -> l
     # use every part when checking that the other feeds are subsets of the master list.
     # Ranked shortlists can also be byte-split in the rare case of unusually
     # long entries. Keep the 1,000-node limit and duplicate check across all parts.
-    for name in ("top.txt", "top_ipv6.txt"):
+    for name in ("top.txt", "top_discovery.txt", "top_ipv6.txt", "top_ipv6_discovery.txt"):
         entries = [
             line.strip()
             for path in all_parts(root / name)
@@ -1001,47 +1094,47 @@ def self_test() -> None:
 
     wg_uri_a = "wireguard://private@wg.example.net:51820?pk=server&ip=10.0.0.2%2F32&dns=1.1.1.1&mtu=1280"
     wg_uri_b = "wireguard://private@wg.example.net:51820?mtu=1420&ip=10.0.0.3%2F32&pk=server&dns=8.8.8.8"
-    if semantic_subscription_identity(wg_uri_a) != semantic_subscription_identity(wg_uri_b):
-        raise ValidationError("self-test failed to collapse WireGuard local-preference variants")
+    if semantic_subscription_identity(wg_uri_a) == semantic_subscription_identity(wg_uri_b):
+        raise ValidationError("self-test collapsed different WireGuard DNS/MTU profiles")
     wg_uri_different_key = "wireguard://another-private@wg.example.net:51820?pk=server&ip=10.0.0.2%2F32"
-    if semantic_subscription_identity(wg_uri_a) != semantic_subscription_identity(wg_uri_different_key):
-        raise ValidationError("self-test did not collapse WireGuard nodes with different keys at the same endpoint/port")
+    if semantic_subscription_identity(wg_uri_a) == semantic_subscription_identity(wg_uri_different_key):
+        raise ValidationError("self-test collapsed WireGuard nodes with different keys at the same endpoint/port")
     wg_uri_other_port = "wireguard://private@wg.example.net:51821?pk=server&ip=10.0.0.2%2F32"
     if semantic_subscription_identity(wg_uri_a) == semantic_subscription_identity(wg_uri_other_port):
         raise ValidationError("self-test incorrectly collapsed different WireGuard ports")
 
     vless_a = "vless://same-secret@same.example.net:443?security=tls&type=ws&sni=front.example.net&path=%2Fedge&fp=chrome&dns=1.1.1.1&mtu=1280&name=source-a"
     vless_b = "trojan://same-secret@same.example.net:443?sni=front.example.net&mtu=1420&name=source-b&dns=8.8.8.8"
-    if semantic_subscription_identity(vless_a) != semantic_subscription_identity(vless_b):
-        raise ValidationError("self-test failed to collapse different protocol/metadata variants at the same host+port")
+    if semantic_subscription_identity(vless_a) == semantic_subscription_identity(vless_b):
+        raise ValidationError("self-test collapsed different protocol/metadata variants at the same host+port")
     with tempfile.TemporaryDirectory() as duplicate_tmp:
         duplicate_path = pathlib.Path(duplicate_tmp) / "duplicate.txt"
         duplicate_path.write_text(vless_a + "\n" + vless_b + "\n", encoding="utf-8")
         examples = duplicate_examples(duplicate_path)
-        if not examples or "same canonical host/port" not in examples[0]:
+        if not examples or "same canonical connection profile" not in examples[0]:
             raise ValidationError("self-test failed to explain semantic duplicate output entries")
     vless_other_port = vless_b.replace(":443", ":8443")
     if semantic_subscription_identity(vless_a) == semantic_subscription_identity(vless_other_port):
         raise ValidationError("self-test incorrectly collapsed different endpoint ports")
     vless_other_sni = vless_b.replace("front.example.net", "other-front.example.net")
-    if semantic_subscription_identity(vless_a) != semantic_subscription_identity(vless_other_sni):
-        raise ValidationError("self-test did not collapse different SNI values at the same host and port")
+    if semantic_subscription_identity(vless_a) == semantic_subscription_identity(vless_other_sni):
+        raise ValidationError("self-test collapsed different SNI values at the same host and port")
     vless_other_password = vless_b.replace("same-secret", "different-secret")
-    if semantic_subscription_identity(vless_a) != semantic_subscription_identity(vless_other_password):
-        raise ValidationError("self-test did not collapse different credentials at the same host and port")
+    if semantic_subscription_identity(vless_a) == semantic_subscription_identity(vless_other_password):
+        raise ValidationError("self-test collapsed different credentials at the same host and port")
 
     custom_id_a = "vless://CustomId@custom.example.net:443?security=tls"
     custom_id_b = "vless://customid@custom.example.net:443?security=tls"
-    if semantic_subscription_identity(custom_id_a) != semantic_subscription_identity(custom_id_b):
-        raise ValidationError("self-test did not collapse custom VLESS IDs at the same host and port")
+    if semantic_subscription_identity(custom_id_a) == semantic_subscription_identity(custom_id_b):
+        raise ValidationError("self-test collapsed case-distinct custom VLESS IDs at the same host and port")
 
     ss_a = "ss://YWVzLTEyOC1nY206cHc=@same.example.net:8388?dns=1.1.1.1&mtu=1280"
     ss_b = "ss://YWVzLTEyOC1nY206cHc=@same.example.net:8388?mtu=1420&dns=8.8.8.8"
-    if semantic_subscription_identity(ss_a) != semantic_subscription_identity(ss_b):
-        raise ValidationError("self-test failed to collapse same-password Shadowsocks local-preference variants")
+    if semantic_subscription_identity(ss_a) == semantic_subscription_identity(ss_b):
+        raise ValidationError("self-test collapsed distinct Shadowsocks query variants")
     ss_other_password = "ss://YWVzLTEyOC1nY206b3RoZXI=@same.example.net:8388"
-    if semantic_subscription_identity(ss_a) != semantic_subscription_identity(ss_other_password):
-        raise ValidationError("self-test did not collapse different Shadowsocks passwords at the same host and port")
+    if semantic_subscription_identity(ss_a) == semantic_subscription_identity(ss_other_password):
+        raise ValidationError("self-test collapsed different Shadowsocks passwords at the same host and port")
 
     ss_scheme_alias = ss_a.replace("ss://", "shadowsocks://", 1)
     if semantic_subscription_identity(ss_a) != semantic_subscription_identity(ss_scheme_alias):
@@ -1148,22 +1241,22 @@ def self_test() -> None:
     cross_ssr = "ssr://" + base64.urlsafe_b64encode(
         cross_ssr_payload.encode()
     ).decode("ascii").rstrip("=")
-    if semantic_subscription_identity(cross_ss) != semantic_subscription_identity(cross_ssr):
-        raise ValidationError("self-test failed to collapse SS and SSR links with the same canonical host+port")
+    if semantic_subscription_identity(cross_ss) == semantic_subscription_identity(cross_ssr):
+        raise ValidationError("self-test collapsed the different SS and SSR protocol profiles")
     with tempfile.TemporaryDirectory() as cross_tmp:
         cross_path = pathlib.Path(cross_tmp) / "cross-protocol-duplicate.txt"
-        cross_path.write_text(cross_ss + "\n" + cross_ssr + "\n", encoding="utf-8")
+        cross_path.write_text(cross_ss + "#first-label\n" + cross_ss + "#second-label\n", encoding="utf-8")
         examples = duplicate_examples(cross_path)
-        if not any("same canonical host/port" in item for item in examples):
-            raise ValidationError("self-test failed to detect a duplicate shared by SS and SSR")
+        if not any("same canonical connection profile" in item for item in examples):
+            raise ValidationError("self-test failed to detect an exact profile repeated with another display label")
 
     mieru_a = "mierus://user:pass@same.example.net?profile=home&port=6666&protocol=UDP&mtu=1280&dns=1.1.1.1"
     mieru_b = "mierus://user:pass@same.example.net?profile=travel&port=6666&protocol=udp&mtu=1400&dns=8.8.8.8"
-    if semantic_subscription_identity(mieru_a) != semantic_subscription_identity(mieru_b):
-        raise ValidationError("self-test failed to collapse same-auth Mieru endpoint variants")
+    if semantic_subscription_identity(mieru_a) == semantic_subscription_identity(mieru_b):
+        raise ValidationError("self-test collapsed different Mieru connection profiles")
     mieru_other_password = "mierus://user:other@same.example.net?profile=home&port=6666&protocol=UDP"
-    if semantic_subscription_identity(mieru_a) != semantic_subscription_identity(mieru_other_password):
-        raise ValidationError("self-test did not collapse different Mieru passwords at the same endpoint and port")
+    if semantic_subscription_identity(mieru_a) == semantic_subscription_identity(mieru_other_password):
+        raise ValidationError("self-test collapsed different Mieru credentials at the same endpoint and port")
 
     ssr_password = base64.urlsafe_b64encode(b"secret").decode("ascii").rstrip("=")
     ssr_tls_a = "ssr://" + base64.urlsafe_b64encode(
@@ -1172,8 +1265,8 @@ def self_test() -> None:
     ssr_tls_b = "ssr://" + base64.urlsafe_b64encode(
         f"same.example.net:8388:origin:aes-128-gcm:tls1.2_ticket_auth:{ssr_password}/?obfsparam=other-front.example.net".encode()
     ).decode("ascii").rstrip("=")
-    if semantic_subscription_identity(ssr_tls_a) != semantic_subscription_identity(ssr_tls_b):
-        raise ValidationError("self-test did not collapse SSR links with different SNI at the same endpoint and port")
+    if semantic_subscription_identity(ssr_tls_a) == semantic_subscription_identity(ssr_tls_b):
+        raise ValidationError("self-test collapsed SSR links with different SNI/obfsparam values")
     for line in (
         "https://example.com/subscription",
         "not a proxy URI",
@@ -1188,7 +1281,9 @@ def self_test() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         root = pathlib.Path(tmp)
         (root / "top.txt").write_text(good[0] + "\n", encoding="utf-8")
+        (root / "top_discovery.txt").write_text("", encoding="utf-8")
         (root / "top_ipv6.txt").write_text(good[4] + "\n", encoding="utf-8")
+        (root / "top_ipv6_discovery.txt").write_text("", encoding="utf-8")
         (root / "verified.txt").write_text(good[0] + "\n", encoding="utf-8")
         (root / "verified_last_good.txt").write_text(
             "vless://historical@example.org:443?security=tls\n", encoding="utf-8")
@@ -1236,10 +1331,15 @@ def self_test() -> None:
         # Duplicate the first endpoint+port in Clash YAML: this must be
         # rejected even though the block name is different.
         duplicate_yaml = yaml + (
-            '  - name: "WG duplicate endpoint"\n'
+            '  - name: "WG exact duplicate profile"\n'
             '    type: wireguard\n'
             '    server: "2001:db8::1"\n'
             '    port: 51820\n'
+            '    persistent-keepalive: 0\n'
+            '    reserved:\n'
+            '      - 0\n'
+            '      - 0\n'
+            '      - 0\n'
             f'    private-key: {valid_key_1}\n'
             f'    public-key: {valid_key_2}\n'
         )
@@ -1248,10 +1348,10 @@ def self_test() -> None:
         try:
             validate_lines(duplicate_yaml_path)
         except ValidationError as exc:
-            if "duplicates canonical host/port entry" not in str(exc):
+            if "duplicates WireGuard profile" not in str(exc):
                 raise
         else:
-            raise ValidationError("self-test failed to reject duplicate WireGuard host/port entries")
+            raise ValidationError("self-test failed to reject an exact duplicate WireGuard profile")
         finally:
             duplicate_yaml_path.unlink(missing_ok=True)
 
@@ -1265,57 +1365,45 @@ def self_test() -> None:
             "DNS = 1.1.1.1, 2606:4700:4700::1111",
             "DNS = 8.8.8.8"
         ).replace("MTU = 1380", "MTU = 1280")
-        duplicate_path = wg_dir / "duplicate-local-preferences.conf"
+        duplicate_path = wg_dir / "alternate-local-preferences.conf"
         duplicate_path.write_text(duplicate_conf, encoding="utf-8")
-        try:
-            validate_wireguard_confs(root)
-        except ValidationError as exc:
-            if "duplicate canonical host/port" not in str(exc):
-                raise
-        else:
-            raise ValidationError("self-test failed to reject a duplicate WireGuard endpoint/port even when auth and local settings differ")
-        finally:
-            duplicate_path.unlink(missing_ok=True)
+        if validate_wireguard_confs(root) != 2:
+            raise ValidationError("self-test failed to preserve a WireGuard profile with different DNS/MTU")
+        duplicate_path.unlink(missing_ok=True)
 
-        # Under host+port-only dedup, a different client-side interface
-        # address alone does not create another public node when peer keys match.
+        # Interface addresses are part of each downloadable WireGuard profile.
         different_address = valid_conf.replace(
             "Address = 10.0.0.2/32, fd00::2/128",
             "Address = 10.0.0.3/32, fd00::2/128"
         )
         different_address_path = wg_dir / "different-interface-address.conf"
         different_address_path.write_text(different_address, encoding="utf-8")
-        try:
-            validate_wireguard_confs(root)
-        except ValidationError as exc:
-            if "duplicate canonical host/port" not in str(exc):
-                raise
-        else:
-            raise ValidationError(
-                "self-test failed to reject duplicate WireGuard endpoint/port"
-            )
-        finally:
-            different_address_path.unlink(missing_ok=True)
+        if validate_wireguard_confs(root) != 3:
+            raise ValidationError("self-test failed to preserve a WireGuard interface-address variant")
+        different_address_path.unlink(missing_ok=True)
 
-        # A different private key does not create another node at the same endpoint and
-        # port, so it must be rejected as a duplicate downloadable configuration.
+        # Private keys are part of the downloadable WireGuard profile identity.
         different_key = valid_conf.replace(
             f"PrivateKey = {valid_key_1}",
             "PrivateKey = " + base64.b64encode(bytes([7]) * 32).decode("ascii")
         )
         different_key_path = wg_dir / "different-auth.conf"
         different_key_path.write_text(different_key, encoding="utf-8")
+        if validate_wireguard_confs(root) != 4:
+            raise ValidationError("self-test failed to preserve a different WireGuard key")
+        different_key_path.unlink(missing_ok=True)
+
+        exact_duplicate_path = wg_dir / "exact-duplicate.conf"
+        exact_duplicate_path.write_text(valid_conf, encoding="utf-8")
         try:
             validate_wireguard_confs(root)
         except ValidationError as exc:
-            if "duplicate canonical host/port" not in str(exc):
+            if "duplicate WireGuard profile" not in str(exc):
                 raise
         else:
-            raise ValidationError(
-                "self-test failed to reject different WireGuard keys at the same endpoint/port"
-            )
+            raise ValidationError("self-test failed to reject an exact duplicate WireGuard profile")
         finally:
-            different_key_path.unlink(missing_ok=True)
+            exact_duplicate_path.unlink(missing_ok=True)
 
         invalid_keepalive_yaml = yaml.replace("persistent-keepalive: 0", "persistent-keepalive: 65536")
         (root / "protocols" / "wireguard.txt").write_text(invalid_keepalive_yaml, encoding="utf-8")

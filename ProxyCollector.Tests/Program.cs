@@ -64,18 +64,18 @@ internal static class Program
         };
         var firstWinsCatalogue = CollectorType.SelectBestEndpointProfiles(
             new[] { firstEndpoint, lowerPriorityVariant, anotherPort });
-        Checks.Equal(2, firstWinsCatalogue.Count,
-            "canonical hostname and numeric port are the only public-feed identity");
+        Checks.Equal(3, firstWinsCatalogue.Count,
+            "different protocol, credentials and SNI profiles survive on one endpoint while exact repeats collapse");
         Checks.That(firstWinsCatalogue.Any(x => x.Link == firstEndpoint.Link) &&
-                    !firstWinsCatalogue.Any(x => x.Link == lowerPriorityVariant.Link),
-            "the first source-priority candidate wins despite stronger verification and score on a later duplicate");
+                    firstWinsCatalogue.Any(x => x.Link == lowerPriorityVariant.Link),
+            "a distinct later profile is retained even when another configuration appeared first");
         var firstWinsMaster = CollectorType.DeduplicateFinalProxies(
             new[] { firstEndpoint, lowerPriorityVariant, anotherPort });
-        Checks.Equal(2, firstWinsMaster.Count,
-            "the final safety guard uses the same canonical host+port key");
+        Checks.Equal(3, firstWinsMaster.Count,
+            "the final safety guard uses complete connection-profile identity");
         Checks.That(firstWinsMaster.Any(x => x.Link == firstEndpoint.Link) &&
-                    !firstWinsMaster.Any(x => x.Link == lowerPriorityVariant.Link),
-            "the final guard never replaces the first endpoint representative");
+                    firstWinsMaster.Any(x => x.Link == lowerPriorityVariant.Link),
+            "the final guard preserves different profiles on the same endpoint");
 
         var parsedVless = CollectorType.ParseProxyLine(
             "vless://credential-a@Same.Example.NET.:443?security=tls&sni=first.example.net");
@@ -86,7 +86,9 @@ internal static class Program
         Checks.That(parsedVless is not null && parsedTrojan is not null && parsedDifferentPort is not null,
             "canonical host+port identity fixtures parse");
         Checks.Equal(parsedVless!.EndpointPortKey, parsedTrojan!.EndpointPortKey,
-            "protocol, credentials and SNI do not change host+port identity");
+            "protocol, credentials and SNI do not change coarse endpoint identity");
+        Checks.That(parsedVless.ProfileKey != parsedTrojan.ProfileKey,
+            "protocol, credentials and SNI are part of complete profile identity");
         Checks.That(parsedVless.EndpointPortKey != parsedDifferentPort!.EndpointPortKey,
             "a different port is a different endpoint identity");
         Checks.Equal(CollectorType.BuildEndpointPortKey("EXAMPLE.NET.", "0443"),
@@ -104,8 +106,8 @@ internal static class Program
             "trojan://second-auth@FALLBACK.example.net:443?sni=two.example.net",
             "vless://other-port@fallback.example.net:8443"
         });
-        Checks.Equal(2, fallbackPriority.Count,
-            "last-good fallback uses endpoint+port identity too");
+        Checks.Equal(3, fallbackPriority.Count,
+            "last-good fallback preserves alternate profiles on one endpoint and a different port");
         Checks.That(fallbackPriority[0].StartsWith("vless://first-auth@", StringComparison.Ordinal),
             "last-good fallback preserves source-list order and keeps the first matching endpoint");
         var canonicalMieruRangeA = CollectorType.BuildEndpointPortKey(
@@ -193,7 +195,7 @@ internal static class Program
             Credential = "migration-user", Network = "tcp", Security = "tls"
         };
         string endpointHistoryKey = Convert.ToHexString(
-            SHA256.HashData(Encoding.UTF8.GetBytes(endpointHistoryNode.EndpointPortKey)), 0, 8);
+            SHA256.HashData(Encoding.UTF8.GetBytes(endpointHistoryNode.ProfileKey)), 0, 8);
         var endpointHistory = new Dictionary<string, ProxyCollector.Collector.NodeHistory>(StringComparer.Ordinal)
         {
             [endpointHistoryKey] = new ProxyCollector.Collector.NodeHistory { Streak = 4 }
@@ -201,7 +203,7 @@ internal static class Program
         CollectorType.UpdateStreaks(endpointHistory,
             new List<ProxyCollector.Collector.ParsedProxy> { endpointHistoryNode });
         Checks.Equal(5, endpointHistoryNode.Streak,
-            "presence history is keyed only by canonical host+port");
+            "presence history is keyed by complete connection profile");
         var endpointDuplicate = new ProxyCollector.Collector.ParsedProxy
         {
             Protocol = "trojan", Host = "MIGRATION.EXAMPLE.NET.", Port = "443",
@@ -210,9 +212,9 @@ internal static class Program
         CollectorType.UpdateStreaks(endpointHistory,
             new List<ProxyCollector.Collector.ParsedProxy> { endpointHistoryNode, endpointDuplicate });
         Checks.Equal(6, endpointHistoryNode.Streak,
-            "the first host+port entry owns presence history for that run");
-        Checks.Equal(0, endpointDuplicate.Streak,
-            "later duplicate profiles do not receive a separate history identity");
+            "the original profile advances its own presence history");
+        Checks.Equal(1, endpointDuplicate.Streak,
+            "a different same-endpoint protocol/credential profile has independent history");
 
         var interleavedFamilies = HappyEyeballsConnector.OrderAddresses(new[]
         {
@@ -585,8 +587,8 @@ internal static class Program
             "vless://ABC@example.net:443?type=ws&path=%2FCase",
             "vless://abc@example.net:443?type=ws&path=%2Fcase"
         });
-        Checks.Equal(1, caseSensitiveFallbackLinks.Count,
-            "last-good fallback collapses credential variants at the same canonical host+port");
+        Checks.Equal(2, caseSensitiveFallbackLinks.Count,
+            "different credentials and case-sensitive paths remain separate fallback profiles");
         Checks.That(caseSensitiveFallbackLinks[0].Contains("ABC@", StringComparison.Ordinal),
             "last-good fallback preserves the first encountered credential/link");
         var semanticFallbackLinks = CollectorType.DeduplicateFallbackLinks(new[]
@@ -595,10 +597,10 @@ internal static class Program
             "vless://credential-a@SAME.example.net:443?path=/ws&type=WS&security=TLS#new-name",
             "vless://credential-a@same.example.net:443?security=tls&type=ws&sni=other.example.net&path=/ws"
         });
-        Checks.Equal(1, semanticFallbackLinks.Count,
-            "fallback feed collapses protocol, path, query and SNI variants at the same host+port");
-        Checks.That(semanticFallbackLinks[0].Contains("credential-a@", StringComparison.Ordinal),
-            "last-good dedup keeps the first encountered endpoint/port representative");
+        Checks.Equal(2, semanticFallbackLinks.Count,
+            "fallback feed canonicalizes equivalent URI spelling but preserves distinct SNI profiles");
+        Checks.That(semanticFallbackLinks.All(x => x.Contains("credential-a@", StringComparison.Ordinal)),
+            "last-good dedup retains the credential in all separate connection profiles");
 
         string verificationReportPath = Path.Combine(
             Path.GetTempPath(), "fastnodes-verification-report-" + Guid.NewGuid().ToString("N") + ".csv.gz");
@@ -740,9 +742,9 @@ internal static class Program
         Checks.That(wgParsedPreferencesA is not null && wgParsedPreferencesB is not null,
             "WireGuard profiles with different local DNS/MTU preferences parse");
         Checks.Equal(wgParsedPreferencesA!.EndpointPortKey, wgParsedPreferencesB!.EndpointPortKey,
-            "WireGuard DNS and MTU differences do not split canonical host+port identity");
-        Checks.Equal(wgParsedPreferencesA.EndpointPortKey, wgParsedPreferencesB.EndpointPortKey,
-            "WireGuard DNS and MTU differences collapse in every compact output profile");
+            "WireGuard DNS and MTU variants still share coarse endpoint identity");
+        Checks.That(wgParsedPreferencesA.ProfileKey != wgParsedPreferencesB.ProfileKey,
+            "WireGuard DNS and MTU differences remain distinct complete profiles");
 
         var wgUnknownOptionA = CollectorType.ParseProxyLine(validWgLink + "&dns=9.9.9.9&mtu=1360&unused-client-note=alpha");
         var wgUnknownOptionB = CollectorType.ParseProxyLine(validWgLink + "&dns=8.8.8.8&mtu=1420&unused-client-note=beta");
@@ -794,7 +796,10 @@ internal static class Program
         Checks.Equal(
             CollectorType.GetWireguardEndpointPortKey(wgOutputPreferencesA!),
             CollectorType.GetWireguardEndpointPortKey(wgOutputPreferencesB!),
-            "WireGuard export identity ignores local DNS/MTU preferences");
+            "WireGuard endpoint reachability identity remains host+port");
+        Checks.That(CollectorType.GetWireguardProfileKey(wgOutputPreferencesA!) !=
+                    CollectorType.GetWireguardProfileKey(wgOutputPreferencesB!),
+            "WireGuard export identity preserves DNS/MTU profile variants");
         string alternateWgPrivateKey = Convert.ToBase64String(Enumerable.Repeat((byte)7, 32).ToArray());
         var wgDifferentKeys = CollectorType.TryParseWireguardInfo(
             validWgLink.Replace(
@@ -803,15 +808,19 @@ internal static class Program
                 StringComparison.Ordinal));
         Checks.That(wgDifferentKeys is not null &&
                     CollectorType.GetWireguardEndpointPortKey(wgOutputPreferencesA!) ==
-                    CollectorType.GetWireguardEndpointPortKey(wgDifferentKeys),
-            "WireGuard peer/private-key alternatives at one endpoint and port remain separate public export identities");
+                    CollectorType.GetWireguardEndpointPortKey(wgDifferentKeys) &&
+                    CollectorType.GetWireguardProfileKey(wgOutputPreferencesA!) !=
+                    CollectorType.GetWireguardProfileKey(wgDifferentKeys),
+            "WireGuard key alternatives share endpoint identity but remain distinct public profiles");
 
         var wgDifferentPsk = CollectorType.TryParseWireguardInfo(
             validWgLink + "&psk=" + Uri.EscapeDataString(Convert.ToBase64String(Enumerable.Repeat((byte)9, 32).ToArray())));
         Checks.That(wgDifferentPsk is not null &&
                     CollectorType.GetWireguardEndpointPortKey(wgOutputPreferencesA!) ==
-                    CollectorType.GetWireguardEndpointPortKey(wgDifferentPsk),
-            "WireGuard preshared-key alternatives remain distinct export identities");
+                    CollectorType.GetWireguardEndpointPortKey(wgDifferentPsk) &&
+                    CollectorType.GetWireguardProfileKey(wgOutputPreferencesA!) !=
+                    CollectorType.GetWireguardProfileKey(wgDifferentPsk),
+            "WireGuard preshared-key alternatives remain distinct export profiles");
 
         string fullWireguardConf =
             "[Interface]\r\n" +
@@ -952,7 +961,9 @@ internal static class Program
         var sameEndpointNoEncryption = CollectorType.ParseProxyLine(
             $"vless://{validVlessUuid}@mlkem-ws.example.net:443?security=none&type=ws&path=%2Fws");
         Checks.Equal(sameEndpointNoEncryption!.EndpointPortKey, vlessWsMlkem.EndpointPortKey,
-            "the existing host+port-only endpoint identity remains unchanged by VLESS Encryption");
+            "VLESS Encryption does not change coarse endpoint identity");
+        Checks.That(sameEndpointNoEncryption.ProfileKey != vlessWsMlkem.ProfileKey,
+            "VLESS ML-KEM Encryption remains a distinct connection profile");
         Checks.That(CollectorType.IsSupportedVlessEncryptionForXray(mlkemClientEncryption),
             "the documented ML-KEM-768 hybrid client setting is eligible for Xray validation");
         Checks.That(CollectorType.IsSupportedVlessEncryptionForXray(
@@ -1296,13 +1307,15 @@ internal static class Program
         var vmessExtraA = CollectorType.ParseProxyLine("vmess://" + Convert.ToBase64String(Encoding.UTF8.GetBytes(vmessWithFastCrypto)));
         var vmessExtraB = CollectorType.ParseProxyLine("vmess://" + Convert.ToBase64String(Encoding.UTF8.GetBytes(vmessWithDifferentCrypto)));
         Checks.That(vmessExtraA is not null && vmessExtraB is not null &&
-                    vmessExtraA.EndpointPortKey == vmessExtraB.EndpointPortKey,
-            "VMess connection options not modeled by the collector remain distinct during deduplication");
+                    vmessExtraA.EndpointPortKey == vmessExtraB.EndpointPortKey &&
+                    vmessExtraA.ProfileKey != vmessExtraB.ProfileKey,
+            "VMess options not modeled by the collector remain distinct profiles on one endpoint");
         var vmessDifferentRemark = """{"add":"vmess.example.com","port":"8443","id":"01234567-89ab-cdef-0123-456789abcdef","net":"ws","tls":"tls","host":"sni.example.com","path":"/ws","aid":0,"scy":"auto","fp":"chrome","ps":"name C"}""";
         var vmessRemarkVariant = CollectorType.ParseProxyLine("vmess://" + Convert.ToBase64String(Encoding.UTF8.GetBytes(vmessDifferentRemark)));
         Checks.That(vmessExtraA is not null && vmessRemarkVariant is not null &&
-                    vmessExtraA.EndpointPortKey == vmessRemarkVariant.EndpointPortKey,
-            "VMess display remark alone does not split otherwise identical connection entries");
+                    vmessExtraA.EndpointPortKey == vmessRemarkVariant.EndpointPortKey &&
+                    vmessExtraA.ProfileKey == vmessRemarkVariant.ProfileKey,
+            "VMess display remark alone does not split otherwise identical connection profiles");
         var vmessPayload = Convert.ToBase64String(Encoding.UTF8.GetBytes(vmessJson));
         var vmess = CollectorType.ParseProxyLine("vmess://" + vmessPayload + "#vmess");
         Checks.That(vmess is not null, "VMess base64 JSON link parses");
@@ -1807,7 +1820,9 @@ internal static class Program
         Checks.That(ssSchemeAlias is not null && ssSchemeAlias.Protocol == "ss",
             "the shadowsocks:// scheme alias uses the dedicated SIP002 parser");
         Checks.Equal(ss!.EndpointPortKey, ssSchemeAlias!.EndpointPortKey,
-            "ss:// and shadowsocks:// aliases share the same canonical host+port identity");
+            "ss:// and shadowsocks:// aliases share the same endpoint identity");
+        Checks.Equal(ss.ProfileKey, ssSchemeAlias.ProfileKey,
+            "ss:// and shadowsocks:// aliases share the same complete connection profile");
 
         const string mieruSimpleShare =
             "mierus://alice:Pass%40Word@mieru.example.net?handshake-mode=HANDSHAKE_NO_WAIT&mtu=1400&multiplexing=MULTIPLEXING_HIGH&port=6666&port=9998-9999&profile=default&protocol=TCP&protocol=UDP&traffic-pattern=GgQIARAK#Mieru%20edge";
@@ -1902,9 +1917,13 @@ internal static class Program
         Checks.That(flowA is not null && flowB is not null && pluginA is not null && pluginB is not null,
             "VLESS flow and Shadowsocks plugin variants remain parseable");
         Checks.Equal(flowA!.EndpointPortKey, flowB!.EndpointPortKey,
-            "different VLESS flow and credentials cannot split one canonical host+port identity");
+            "different VLESS flow and credentials share a coarse endpoint identity");
+        Checks.That(flowA.ProfileKey != flowB.ProfileKey,
+            "different VLESS flow and credentials remain distinct complete profiles");
         Checks.Equal(pluginA!.EndpointPortKey, pluginB!.EndpointPortKey,
-            "different Shadowsocks passwords and plugins cannot split one canonical host+port identity");
+            "different Shadowsocks passwords and plugins share a coarse endpoint identity");
+        Checks.That(pluginA.ProfileKey != pluginB.ProfileKey,
+            "different Shadowsocks passwords and plugins remain distinct complete profiles");
 
         var localProfileA = CollectorType.ParseProxyLine(
             "vless://one@profile-normalization.example.net:443?security=tls&type=ws&sni=front-one.example.net&host=ws.example.net&path=%2Fedge&fp=chrome&alpn=h2");
@@ -1913,7 +1932,9 @@ internal static class Program
         Checks.That(localProfileA is not null && localProfileB is not null,
             "cross-protocol and metadata variants parse");
         Checks.Equal(localProfileA!.EndpointPortKey, localProfileB!.EndpointPortKey,
-            "protocol, transport, path, fingerprint, SNI, DNS, MTU and authentication do not change the dedup key");
+            "different transport and SNI variants still share the coarse endpoint identity");
+        Checks.That(localProfileA.ProfileKey != localProfileB.ProfileKey,
+            "protocol, transport, path, fingerprint, SNI, DNS, MTU and authentication remain distinct profiles");
         var localDifferentPort = CollectorType.ParseProxyLine(
             "trojan://two@profile-normalization.example.net:8443?sni=front-two.example.net");
         Checks.That(localDifferentPort is not null &&
@@ -1941,7 +1962,9 @@ internal static class Program
         Checks.That(mieruLocalA is not null && mieruLocalB is not null,
             "Mieru profiles with the same endpoint port parse");
         Checks.Equal(mieruLocalA!.EndpointPortKey, mieruLocalB!.EndpointPortKey,
-            "Mieru credentials and client preferences do not split host+port identity");
+            "Mieru profiles share the same coarse endpoint identity");
+        Checks.That(mieruLocalA.ProfileKey != mieruLocalB.ProfileKey,
+            "Mieru credentials and client preferences remain distinct profiles");
         var mieruRangeA = CollectorType.ParseProxyLine(
             "mierus://user:pass@mieru-range.example.net?profile=main&port=7000-7010&protocol=UDP");
         var mieruRangeB = CollectorType.ParseProxyLine(
@@ -2093,7 +2116,7 @@ internal static class Program
         Checks.Equal(15, globalStratifiedTop.Count(x => x.IranTested && !x.XrayVerified && !x.TlsVerified),
             "global top preserves the 15% source/stability evidence lane");
         Checks.Equal(globalStratifiedTop.Count,
-            globalStratifiedTop.Select(CollectorType.GetCanonicalEndpointKey).Distinct(StringComparer.Ordinal).Count(),
+            globalStratifiedTop.Select(CollectorType.GetCanonicalProfileKey).Distinct(StringComparer.Ordinal).Count(),
             "global top never emits duplicate service profiles");
         var exactLaneDiagnostics = CollectorType.AnalyzeTopSelection(
             CollectorType.RankTopCandidates(globalStratifiedCandidates),
@@ -2472,10 +2495,11 @@ internal static class Program
         };
         var deduplicatedProfiles = CollectorType.SelectTopWithIpv6Diversity(
             duplicateProfiles, new HashSet<string>(StringComparer.Ordinal), maxCount: 10, ipv6SharePercent: 0);
-        Checks.Equal(1, deduplicatedProfiles.Count,
-            "top selection collapses every SNI, credential and score variant at the same host+port");
-        Checks.Equal(duplicateProfiles[0].Link, deduplicatedProfiles.Single().Link,
-            "top selection preserves the first input candidate instead of replacing it by a stronger duplicate");
+        Checks.Equal(3, deduplicatedProfiles.Count,
+            "top selection preserves distinct credentials and SNI configurations on a shared endpoint");
+        Checks.That(duplicateProfiles.All(candidate =>
+                deduplicatedProfiles.Any(selected => selected.Link == candidate.Link)),
+            "each distinct same-endpoint configuration remains eligible for ranking");
 
         var freshNativeCandidate = new ProxyCollector.Collector.FinalProxy
         {
@@ -2536,7 +2560,7 @@ internal static class Program
                                            x.VerificationStatus == "not-tested"),
             "stable nodes outside current probe coverage remain eligible without being mislabeled as verified");
         Checks.Equal(stratifiedTop.Count,
-            stratifiedTop.Select(CollectorType.GetCanonicalEndpointKey)
+            stratifiedTop.Select(CollectorType.GetCanonicalProfileKey)
                 .Distinct(StringComparer.OrdinalIgnoreCase).Count(),
             "top output contains one entry per endpoint connection profile");
 
@@ -2570,8 +2594,10 @@ internal static class Program
         };
         var currentVerifiedProfiles = CollectorType.SelectCurrentVerifiedProfiles(
             new[] { failedVerifiedCandidate, currentVerifiedCandidateA, currentVerifiedCandidateB });
-        Checks.Equal(0, currentVerifiedProfiles.Count,
-            "a failed first-source endpoint winner is not replaced by later successful duplicates");
+        Checks.Equal(1, currentVerifiedProfiles.Count,
+            "successful profiles survive even when a failed sibling profile appeared first");
+        Checks.Equal(currentVerifiedCandidateA.Link, currentVerifiedProfiles.Single().Link,
+            "fragment-only display-name variants of the same successful profile collapse once");
 
         var stratifiedIpv6Links = stratifiedCandidates.Select(x => x.Link)
             .ToHashSet(StringComparer.Ordinal);
@@ -2614,16 +2640,18 @@ internal static class Program
         };
         var selectedFirst = CollectorType.SelectBestEndpointProfiles(
             new[] { sourceFirstCandidate, laterCandidate });
-        Checks.Equal(1, selectedFirst.Count,
-            "all protocol and authentication variants collapse on canonical host+port");
-        Checks.Equal(sourceFirstCandidate.Link, selectedFirst[0].Link,
-            "source priority beats verification tier, score, protocol and authentication for duplicate endpoints");
+        Checks.Equal(2, selectedFirst.Count,
+            "different protocols and credentials at one endpoint remain independently selectable");
+        Checks.That(selectedFirst.Any(x => x.Link == sourceFirstCandidate.Link) &&
+                    selectedFirst.Any(x => x.Link == laterCandidate.Link),
+            "selection preserves both same-endpoint connection variants");
         var firstMaster = CollectorType.DeduplicateFinalProxies(
             new[] { sourceFirstCandidate, laterCandidate });
-        Checks.Equal(1, firstMaster.Count,
-            "the master output deduplicator uses the single endpoint+port identity");
-        Checks.Equal(sourceFirstCandidate.Link, firstMaster[0].Link,
-            "final master output retains the first source-priority representative");
+        Checks.Equal(2, firstMaster.Count,
+            "the master output deduplicator uses complete connection-profile identity");
+        Checks.That(firstMaster.Any(x => x.Link == sourceFirstCandidate.Link) &&
+                    firstMaster.Any(x => x.Link == laterCandidate.Link),
+            "final master output retains both distinct same-endpoint profiles");
 
         var parsedVlessEndpoint = CollectorType.ParseProxyLine(
             "vless://credential-a@Same.Example.NET.:443?security=tls&sni=first.example.net");
@@ -2634,7 +2662,9 @@ internal static class Program
         Checks.That(parsedVlessEndpoint is not null && parsedTrojanEndpoint is not null && parsedOtherPort is not null,
             "canonical endpoint+port parser fixtures parse");
         Checks.Equal(parsedVlessEndpoint!.EndpointPortKey, parsedTrojanEndpoint!.EndpointPortKey,
-            "protocol, credentials and SNI do not change host+port identity");
+            "protocol, credentials and SNI do not change coarse endpoint identity");
+        Checks.That(parsedVlessEndpoint.ProfileKey != parsedTrojanEndpoint.ProfileKey,
+            "protocol, credentials and SNI create distinct full connection profiles");
         Checks.That(parsedVlessEndpoint.EndpointPortKey != parsedOtherPort!.EndpointPortKey,
             "a different port remains a different identity");
         Checks.Equal(CollectorType.BuildEndpointPortKey("EXAMPLE.NET.", "0443"),
@@ -2653,8 +2683,8 @@ internal static class Program
             "trojan://second-auth@FALLBACK.example.net:443?sni=two.example.net",
             "vless://other-port@fallback.example.net:8443"
         });
-        Checks.Equal(2, sourceOrderedFallback.Count,
-            "last-good fallback uses the same canonical host+port identity");
+        Checks.Equal(3, sourceOrderedFallback.Count,
+            "last-good fallback preserves alternate same-endpoint profiles and different ports");
         Checks.That(sourceOrderedFallback[0].StartsWith("vless://first-auth@", StringComparison.Ordinal),
             "last-good fallback keeps the first source-priority entry for an endpoint+port");
         var identityPortRangeA = CollectorType.BuildEndpointPortKey(
@@ -2715,9 +2745,9 @@ internal static class Program
             Credential = parsedCrossSsr.Credential, Sni = parsedCrossSsr.Sni,
             Security = parsedCrossSsr.Security
         };
-        Checks.Equal(1, CollectorType.SelectBestEndpointProfiles(
+        Checks.Equal(2, CollectorType.SelectBestEndpointProfiles(
                 new[] { finalCrossSs, finalCrossSsr }).Count,
-            "SS and SSR Base64 endpoint payloads use decoded host/port and collapse when auth matches");
+            "SS and SSR Base64 endpoint payloads share an endpoint but remain distinct protocol profiles");
 
         // Legacy SS links encode the complete method/password@host:port tuple.
         string legacySsPayload = $"aes-256-cfb:{crossProtocolPassword}@{crossProtocolHost}:{crossProtocolPort}";

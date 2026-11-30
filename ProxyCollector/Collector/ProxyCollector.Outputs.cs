@@ -66,7 +66,7 @@ namespace ProxyCollector.Collector
 
         private async Task SaveAllCategories(List<FinalProxy> proxies, string sourceReportCsv)
         {
-            // RunFullCollectionMode performs the canonical host+port audit immediately
+            // RunFullCollectionMode performs the canonical profile audit immediately
             // before this output boundary, so category generation does not repeat O(n)
             // grouping over the full catalogue.
             var root = Directory.GetCurrentDirectory();
@@ -92,14 +92,12 @@ namespace ProxyCollector.Collector
                        "vless_encryption", "vless_encryption/authentication", "profiles" })
                 Directory.CreateDirectory(Path.Combine(sub, d));
 
-            // Pick one canonical representative per endpoint + port + effective SNI + auth.
-            // Every compact URI category below is derived from this same set, guaranteeing
-            // that same-auth protocol/transport variants do not reappear in category files,
-            // while different passwords/keys remain separate. All variants were probed first, so
-            // the selected representative can use the strongest available evidence.
+            // Keep one canonical representative per complete connection profile. Different
+            // credentials, protocols, SNI, transports, security, encryption, and unknown
+            // URI settings remain independently selectable even when host/port match.
             var catalogueProfiles = SelectBestEndpointProfiles(proxies);
 
-            // Classify the canonical catalogue representatives into both address
+            // Classify the complete profile catalogue into both address
             // families in one pass. Dual-stack hostnames can appear in both feeds, but
             // credential alternatives cannot silently replace the master-list link.
             var (ipv4Proxies, ipv6Proxies) = await FilterByFamiliesAsync(catalogueProfiles);
@@ -107,12 +105,11 @@ namespace ProxyCollector.Collector
             int collapsedCatalogueVariants = proxies.Count - catalogueProfiles.Count;
             int everythingPartCount = await WriteSubscriptionPartsAsync(
                 Path.Combine(sub, "everything"), catalogueProfiles.Select(x => x.Link));
-            LogSuccess($"Saved everything.txt ({catalogueProfiles.Count} distinct canonical host+port identities; " +
-                       $"{collapsedCatalogueVariants} repeated host+port entries discarded)" +
+            LogSuccess($"Saved everything.txt ({catalogueProfiles.Count} distinct connection profiles; " +
+                       $"{collapsedCatalogueVariants} exact-profile repeats collapsed)" +
                        (everythingPartCount > 1 ? $" across {everythingPartCount} parts (≤50 MiB each)" : ""));
 
-            // The master catalogue and all derived feeds share one representative per canonical
-            // host/IP + port. Later SNI, credential, protocol and transport variants are discarded.
+            // All derived categories are projections of the profile-complete catalogue; only exact repeats collapse.
             var stable = SelectCatalogueProfilesForCategory(catalogueProfiles, x => x.IsStable);
             int stablePartCount = await WriteSubscriptionPartsAsync(
                 Path.Combine(sub, "stable"), stable.Select(x => x.Link));
@@ -122,7 +119,7 @@ namespace ProxyCollector.Collector
             var tlsVerified = SelectCatalogueProfilesForCategory(catalogueProfiles, x => x.TlsVerified);
             int tlsPartCount = await WriteSubscriptionPartsAsync(
                 Path.Combine(sub, "verified_tls"), tlsVerified.Select(x => x.Link));
-            LogSuccess($"Saved verified_tls.txt ({tlsVerified.Count}) — distinct endpoint profiles with a current TLS handshake" +
+            LogSuccess($"Saved verified_tls.txt ({tlsVerified.Count}) — distinct profiles with a current TLS handshake" +
                        (tlsPartCount > 1 ? $"; split into {tlsPartCount} parts" : ""));
 
             // verified.txt is a strict current-run claim: every entry must have passed
@@ -185,35 +182,26 @@ namespace ProxyCollector.Collector
             LogSuccess($"Saved curated.txt ({curated.Count}) — Iran-tested source or stable+TLS-verified" +
                        (curatedPartCount > 1 ? $"; split into {curatedPartCount} parts" : ""));
 
-            // Rank the same canonical representatives used by everything.txt.
-            // The IPv6 reservation can promote eligible dual-stack profiles, but it
-            // must not substitute a different credential from the master catalogue.
-            var topCandidates = RankTopCandidates(catalogueProfiles);
+            // top.txt is the high-confidence feed: full current-run Xray proxy
+            // round-trip passes only. Lower-evidence candidates are published separately.
+            var rankedCandidates = RankTopCandidates(catalogueProfiles);
+            var topCandidates = rankedCandidates.Where(x => x.XrayVerified).ToList();
             var top = SelectTopWithIpv6Diversity(topCandidates, ipv6Links, maxCount: 1000, ipv6SharePercent: 20);
             var topSelectionDiagnostics = AnalyzeTopSelection(topCandidates, top, ipv6Links, 1000, 20);
             await WriteSubscriptionPartsAsync(Path.Combine(sub, "top"), top.Select(x => x.Link));
             int topIpv6Count = top.Count(x => ipv6Links.Contains(x.Link));
-            string topLaneSummary = string.Join(", ", top
-                .GroupBy(GetTopEvidenceLane)
-                .OrderBy(g => g.Key)
-                .Select(g => $"{GetTopEvidenceLaneName(g.First())}={g.Count()}"));
-            int topNativeCount = top.Count(IsTopProbeLimitedProtocol);
-            int topDistinctProfiles = top.Select(GetCanonicalEndpointKey)
+            int topDistinctProfiles = top.Select(GetCanonicalProfileKey)
                 .Distinct(StringComparer.Ordinal).Count();
-            LogSuccess($"Saved top.txt ({top.Count}) — evidence-stratified ranking; " +
-                       $"IPv6 {topIpv6Count}, native/QUIC probe-limited {topNativeCount}, " +
-                       $"unique host+port endpoints {topDistinctProfiles}; lanes: {topLaneSummary}; " +
-                       $"score range {top.LastOrDefault()?.Score ?? 0}–{top.FirstOrDefault()?.Score ?? 0}");
-            LogInfo($"top.txt allocation: full-roundtrip={topSelectionDiagnostics.LaneSelected[0]}/{topSelectionDiagnostics.LaneTargets[0]}, partial-connectivity={topSelectionDiagnostics.LaneSelected[1]}/{topSelectionDiagnostics.LaneTargets[1]}, source/stability={topSelectionDiagnostics.LaneSelected[2]}/{topSelectionDiagnostics.LaneTargets[2]}; IPv6={topSelectionDiagnostics.Ipv6Selected}/{topSelectionDiagnostics.Ipv6Target}; unique eligible candidates={topSelectionDiagnostics.CandidateCount}.");
-            LogInfo($"top.txt IPv6 reservation diagnostics: candidates={topSelectionDiagnostics.Ipv6CandidateCount}, selected={topSelectionDiagnostics.Ipv6Selected}/{topSelectionDiagnostics.Ipv6Target}, cap-eligible-unselected={topSelectionDiagnostics.Ipv6EligibleUnselectedCandidates}, cap-blocked={topSelectionDiagnostics.Ipv6CapBlockedCandidates} (source={topSelectionDiagnostics.Ipv6SourceCapBlockedCandidates}, provider={topSelectionDiagnostics.Ipv6ProviderCapBlockedCandidates}, hostname={topSelectionDiagnostics.Ipv6HostnameCapBlockedCandidates}, transport={topSelectionDiagnostics.Ipv6TransportCapBlockedCandidates}, protocol={topSelectionDiagnostics.Ipv6ProtocolCapBlockedCandidates}; dimensions overlap).");
-            LogInfo($"top.txt unselected candidates over each final diversity cap (overlap possible): source={topSelectionDiagnostics.SourceCapBlockedCandidates}, provider={topSelectionDiagnostics.ProviderCapBlockedCandidates}, hostname={topSelectionDiagnostics.HostnameCapBlockedCandidates}, transport={topSelectionDiagnostics.TransportCapBlockedCandidates}, protocol={topSelectionDiagnostics.ProtocolCapBlockedCandidates}.");
-            string[] topLaneNames = { "full-roundtrip", "partial-connectivity", "source/stability" };
-            for (int lane = 0; lane < topLaneNames.Length; lane++)
-            {
-                LogInfo($"top.txt {topLaneNames[lane]} lane cap pressure (final-state, overlapping): candidates={topSelectionDiagnostics.LaneCandidateCounts[lane]}, selected={topSelectionDiagnostics.LaneSelected[lane]}, target={topSelectionDiagnostics.LaneTargets[lane]}, cap-blocked={topSelectionDiagnostics.LaneCapBlockedCandidates[lane]} (source={topSelectionDiagnostics.LaneSourceCapBlockedCandidates[lane]}, provider={topSelectionDiagnostics.LaneProviderCapBlockedCandidates[lane]}, hostname={topSelectionDiagnostics.LaneHostnameCapBlockedCandidates[lane]}, transport={topSelectionDiagnostics.LaneTransportCapBlockedCandidates[lane]}, protocol={topSelectionDiagnostics.LaneProtocolCapBlockedCandidates[lane]}).");
-            }
-            if (top.Count < 1000)
-                LogWarning($"top.txt contains {top.Count}/1000 entries: strict endpoint and diversity caps left no additional eligible profiles.");
+            LogSuccess($"Saved top.txt ({top.Count}) — current-run full Xray round-trips only; " +
+                       $"IPv6 {topIpv6Count}, unique connection profiles {topDistinctProfiles}.");
+            LogInfo($"top.txt: current Xray passes={topCandidates.Count}, selected={top.Count}, " +
+                    $"IPv6={topIpv6Count}/{topSelectionDiagnostics.Ipv6Target}; diversity-aware backfill filled remaining capacity.");
+
+            var topDiscoveryCandidates = rankedCandidates.Where(x => !x.XrayVerified).ToList();
+            var topDiscovery = SelectTopWithIpv6Diversity(
+                topDiscoveryCandidates, ipv6Links, maxCount: 1000, ipv6SharePercent: 20);
+            await WriteSubscriptionPartsAsync(Path.Combine(sub, "top_discovery"), topDiscovery.Select(x => x.Link));
+            LogSuccess($"Saved top_discovery.txt ({topDiscovery.Count}) — candidates without a current-run full Xray pass.");
 
             // Address-family classification uses DNS answers only for feed classification;
             // resolved addresses never replace the advertised host in the dedup key.
@@ -222,30 +210,31 @@ namespace ProxyCollector.Collector
             LogSuccess($"Saved ipv4_only.txt ({ipv4Proxies.Count})" +
                        (ipv4PartCount > 1 ? $"; split into {ipv4PartCount} parts" : ""));
 
-            // A focused shortlist for IPv6-capable endpoints, drawn from the unique
-            // host+port representatives chosen in workflow source-list order.
-            var topIpv6Candidates = RankTopIpv6Candidates(ipv6Proxies);
+            // High-confidence IPv6 shortlist: current-run full Xray passes only.
+            var topIpv6Candidates = RankTopIpv6Candidates(ipv6Proxies.Where(x => x.XrayVerified));
             var topIpv6 = SelectTopIpv6Profiles(topIpv6Candidates, ipv6Links, maxCount: 1000);
             await WriteSubscriptionPartsAsync(Path.Combine(sub, "top_ipv6"), topIpv6.Select(x => x.Link));
-            LogSuccess($"Saved top_ipv6.txt ({topIpv6.Count}) — independent IPv6 candidate pool, " +
-                       $"unique profiles {topIpv6.Select(GetCanonicalEndpointKey).Distinct(StringComparer.Ordinal).Count()}, " +
-                       $"source/stability/QUIC lane retained where evidence is available.");
+            LogSuccess($"Saved top_ipv6.txt ({topIpv6.Count}) — current-run full Xray passes only.");
 
-            // Publish the family feed after the shortlist is finalized, and include the
-            // shortlist as a defensive invariant. This is normally a no-op because
-            // topIpv6 is selected from ipv6Proxies, but prevents a stale/mismatched
-            // family file from ever being emitted if candidate selection changes later.
+            var topIpv6DiscoveryCandidates = RankTopIpv6Candidates(ipv6Proxies.Where(x => !x.XrayVerified));
+            var topIpv6Discovery = SelectTopIpv6Profiles(topIpv6DiscoveryCandidates, ipv6Links, maxCount: 1000);
+            await WriteSubscriptionPartsAsync(Path.Combine(sub, "top_ipv6_discovery"), topIpv6Discovery.Select(x => x.Link));
+            LogSuccess($"Saved top_ipv6_discovery.txt ({topIpv6Discovery.Count}) — IPv6 candidates without current Xray success.");
+
+            // Both IPv6 shortlists are guaranteed to be subsets of the complete IPv6 feed.
             var ipv6OnlyLinks = ipv6Proxies.Select(x => x.Link)
                 .Concat(topIpv6.Select(x => x.Link))
+                .Concat(topIpv6Discovery.Select(x => x.Link))
                 .Distinct(StringComparer.Ordinal)
                 .ToList();
             int ipv6PartCount = await WriteSubscriptionPartsAsync(
                 Path.Combine(sub, "ipv6_only"), ipv6OnlyLinks);
-            LogSuccess($"Saved ipv6_only.txt ({ipv6OnlyLinks.Count}) / top_ipv6.txt ({topIpv6.Count}) — shortlist membership guaranteed" +
-                       (ipv6PartCount > 1 ? $"; split ipv6_only into {ipv6PartCount} parts" : ""));
+            LogSuccess($"Saved ipv6_only.txt ({ipv6OnlyLinks.Count}) / top_ipv6.txt ({topIpv6.Count}) / " +
+                       $"top_ipv6_discovery.txt ({topIpv6Discovery.Count}) — shortlist membership guaranteed.");
 
-            if (topIpv6.Any(x => !ipv6OnlyLinks.Contains(x.Link, StringComparer.Ordinal)))
-                throw new InvalidOperationException("top_ipv6.txt contains a node missing from ipv6_only.txt");
+            if (topIpv6.Any(x => !ipv6OnlyLinks.Contains(x.Link, StringComparer.Ordinal)) ||
+                topIpv6Discovery.Any(x => !ipv6OnlyLinks.Contains(x.Link, StringComparer.Ordinal)))
+                throw new InvalidOperationException("An IPv6 shortlist contains a profile missing from ipv6_only.txt");
 
             foreach (var g in GetRawProtocolGroups(catalogueProfiles))
             {
@@ -318,8 +307,8 @@ namespace ProxyCollector.Collector
             // NekoBox's JSON parser has a bug with WireGuard outbounds, so we output
             // Clash YAML which NekoBox parses perfectly. The official WireGuard app
             // imports .conf files. We output BOTH so either client can use the data.
-            // All feeds are projections of the same canonical catalogue. Keep a final
-            // endpoint+port guard here so only one WG .conf/YAML pair is exported per node.
+            // WireGuard export identity is the complete effective client configuration.
+            // Endpoint/port remains the coarse reachability identity.
             var wgNodes = SelectCatalogueProfilesForCategory(catalogueProfiles, x => x.Proto == "wireguard");
             if (wgNodes.Count > 0)
             {
@@ -327,7 +316,7 @@ namespace ProxyCollector.Collector
                 Directory.CreateDirectory(wgDir);
 
                 var clashProxies = new List<Dictionary<string, object?>>();
-                var seenEndpointPorts = new HashSet<string>(StringComparer.Ordinal);
+                var seenWireguardProfiles = new HashSet<string>(StringComparer.Ordinal);
                 int parsed = 0, confCount = 0, duplicates = 0;
 
                 foreach (var node in wgNodes)
@@ -336,10 +325,10 @@ namespace ProxyCollector.Collector
                     if (wgInfo == null) continue;
                     parsed++;
 
-                    // WireGuard .conf and Clash YAML share the same first-wins endpoint+port key.
-                    // Different peer keys and local settings cannot create another node.
-                    string endpointPort = GetWireguardEndpointPortKey(wgInfo);
-                    if (!seenEndpointPorts.Add(endpointPort))
+                    // Different keys, addresses, AllowedIPs and local settings remain
+                    // independent export profiles on the same advertised endpoint.
+                    string profileKey = GetWireguardProfileKey(wgInfo);
+                    if (!seenWireguardProfiles.Add(profileKey))
                     {
                         duplicates++;
                         continue;
@@ -374,7 +363,7 @@ namespace ProxyCollector.Collector
                 }
 
                 LogSuccess($"Saved wireguard: {parsed}/{wgNodes.Count} parsed; " +
-                           $"{confCount} endpoint+port .conf files and Clash nodes; {duplicates} repeated endpoint/port entry(ies) discarded.");
+                           $"{confCount} distinct profile .conf files and Clash nodes; {duplicates} exact profile repeat(s) discarded.");
             }
 
             // Diagnostics are part of the same staged tree, so published subscriptions
@@ -487,21 +476,20 @@ namespace ProxyCollector.Collector
 
                     if (!isUnsafeAddress)
                     {
-                        // Keep the advertised canonical host+port. DNS above is only a
+                        // Keep the advertised canonical endpoint. DNS above is only a
                         // safety check; it never merges a hostname with a literal IP.
                         safe[index] = (link, parsed);
                     }
                 });
 
-            // Preserve the saved snapshot order: the first safe link for each canonical
-            // host+port is the representative in the historical fallback.
+            // Preserve saved snapshot order while retaining distinct complete connection profiles.
             var filtered = new List<string>();
             var seenProfiles = new HashSet<string>(StringComparer.Ordinal);
             foreach (var item in safe)
             {
                 if (!item.HasValue) continue;
                 var entry = item.Value;
-                if (seenProfiles.Add(entry.Parsed.EndpointPortKey))
+                if (seenProfiles.Add(entry.Parsed.ProfileKey))
                     filtered.Add(entry.Link);
             }
 
@@ -895,7 +883,7 @@ namespace ProxyCollector.Collector
 
             var ranked = rankedCandidates
                 .Where(x => !string.IsNullOrWhiteSpace(x.Link))
-                .GroupBy(GetCanonicalEndpointKey, StringComparer.Ordinal)
+                .GroupBy(GetCanonicalProfileKey, StringComparer.Ordinal)
                 .Select(group => group.First())
                 .ToList();
             int outputCount = Math.Min(maxCount, ranked.Count);
@@ -935,7 +923,7 @@ namespace ProxyCollector.Collector
                 return counts;
             }
 
-            var selectedKeys = selected.Select(GetCanonicalEndpointKey).ToHashSet(StringComparer.Ordinal);
+            var selectedKeys = selected.Select(GetCanonicalProfileKey).ToHashSet(StringComparer.Ordinal);
             var sourceCounts = Counts(selected, x => x.SourceGroup);
             var providerCounts = Counts(selected, x => x.ProviderGroup);
             var hostnameCounts = Counts(selected, x => x.HostGroup);
@@ -947,7 +935,7 @@ namespace ProxyCollector.Collector
 
             foreach (var candidate in ranked)
             {
-                if (selectedKeys.Contains(GetCanonicalEndpointKey(candidate))) continue;
+                if (selectedKeys.Contains(GetCanonicalProfileKey(candidate))) continue;
                 int lane = GetTopEvidenceLane(candidate);
                 bool ipv6Candidate = ipv6Links.Contains(candidate.Link);
                 bool sourceBlocked = OverCap(sourceCounts, candidate.SourceGroup, sourceCap);
@@ -1007,7 +995,7 @@ namespace ProxyCollector.Collector
                 if (string.IsNullOrWhiteSpace(proxy.Link)) continue;
                 // Preserve enumeration order. The first entry already reflects workflow
                 // source priority; evidence scores and protocol/auth fields never replace it.
-                if (seen.Add(GetCanonicalEndpointKey(proxy))) result.Add(proxy);
+                if (seen.Add(GetCanonicalProfileKey(proxy))) result.Add(proxy);
             }
 
             return result
@@ -1020,7 +1008,9 @@ namespace ProxyCollector.Collector
         // Apply first-source-wins dedup before the verified filter. A later duplicate
         // must never replace a source-priority winner merely because it tested better.
         internal static List<FinalProxy> SelectCurrentVerifiedProfiles(IEnumerable<FinalProxy> candidates)
-            => SelectBestEndpointProfiles(candidates).Where(x => x.XrayVerified).ToList();
+            // Filter successes first so a failed sibling profile cannot hide a working
+            // configuration on the same endpoint.
+            => SelectBestEndpointProfiles(candidates.Where(x => x.XrayVerified));
 
         internal static List<FinalProxy> SelectBestEndpointProfiles(IEnumerable<FinalProxy> candidates)
         {
@@ -1029,7 +1019,7 @@ namespace ProxyCollector.Collector
             foreach (var candidate in candidates)
             {
                 if (string.IsNullOrWhiteSpace(candidate.Link)) continue;
-                if (seen.Add(GetCanonicalEndpointKey(candidate))) selected.Add(candidate);
+                if (seen.Add(GetCanonicalProfileKey(candidate))) selected.Add(candidate);
             }
             return selected
                 .OrderBy(x => x.Host, StringComparer.OrdinalIgnoreCase)
@@ -1054,6 +1044,13 @@ namespace ProxyCollector.Collector
                 BuildEndpointPortKey(proxy.Host, proxy.Port, proxy.Link, proxy.Proto);
         }
 
+        internal static string GetCanonicalProfileKey(FinalProxy proxy)
+        {
+            var parsed = ParseProxyLine(proxy.Link);
+            return parsed?.ProfileKey ??
+                BuildProfileKey(proxy.Host, proxy.Port, proxy.Link, proxy.Proto);
+        }
+
         internal static int GetVerifiedSnapshotReplacementFloor(int previousVerifiedCount) =>
             previousVerifiedCount <= 0
                 ? 1
@@ -1074,7 +1071,7 @@ namespace ProxyCollector.Collector
 
             var ranked = rankedCandidates
                 .Where(x => !string.IsNullOrWhiteSpace(x.Link))
-                .GroupBy(GetCanonicalEndpointKey, StringComparer.Ordinal)
+                .GroupBy(GetCanonicalProfileKey, StringComparer.Ordinal)
                 .Select(group => group.First())
                 .OrderBy(GetTopEvidenceLane)
                 .ThenByDescending(CalculateTopSelectionScore)
@@ -1106,7 +1103,7 @@ namespace ProxyCollector.Collector
 
             bool TryAdd(FinalProxy candidate)
             {
-                string profile = GetCanonicalEndpointKey(candidate);
+                string profile = GetCanonicalProfileKey(candidate);
                 if (selected.Count >= outputCount || profiles.Contains(profile)) return false;
                 string hostname = candidate.HostGroup;
                 string protocol = NormalizeProto(candidate.Proto);
@@ -1215,6 +1212,18 @@ namespace ProxyCollector.Collector
                     Add(lanes[lane], outputCount - selected.Count);
             }
 
+            // Diversity caps guide the first pass, but are not a dedup rule. Fill
+            // remaining capacity with distinct profiles in rank order rather than
+            // omitting otherwise verified configurations.
+            if (selected.Count < outputCount)
+            {
+                foreach (var candidate in ranked.Where(x => ipv6Links.Contains(x.Link))
+                    .Concat(ranked.Where(x => !ipv6Links.Contains(x.Link))))
+                {
+                    if (selected.Count >= outputCount) break;
+                    if (profiles.Add(GetCanonicalProfileKey(candidate))) selected.Add(candidate);
+                }
+            }
             return selected
                 .OrderBy(GetTopEvidenceLane)
                 .ThenByDescending(CalculateTopSelectionScore)
@@ -1237,7 +1246,7 @@ namespace ProxyCollector.Collector
 
             var ranked = rankedCandidates
                 .Where(x => !string.IsNullOrWhiteSpace(x.Link) && ipv6Links.Contains(x.Link))
-                .GroupBy(GetCanonicalEndpointKey, StringComparer.Ordinal)
+                .GroupBy(GetCanonicalProfileKey, StringComparer.Ordinal)
                 .Select(group => group.First())
                 .OrderBy(GetTopEvidenceLane)
                 .ThenByDescending(CalculateTopSelectionScore)
@@ -1272,7 +1281,7 @@ namespace ProxyCollector.Collector
             bool TryAdd(FinalProxy candidate)
             {
                 if (selected.Count >= outputCount) return false;
-                string profile = GetCanonicalEndpointKey(candidate);
+                string profile = GetCanonicalProfileKey(candidate);
                 if (selectedProfiles.Contains(profile)) return false;
 
                 string protocol = NormalizeProto(candidate.Proto);
@@ -1344,6 +1353,16 @@ namespace ProxyCollector.Collector
             if (selected.Count < outputCount)
                 AddCandidates(ranked, outputCount - selected.Count);
 
+            // Diversity caps guide the first pass, but every distinct eligible IPv6
+            // profile can backfill remaining capacity.
+            if (selected.Count < outputCount)
+            {
+                foreach (var candidate in ranked)
+                {
+                    if (selected.Count >= outputCount) break;
+                    if (selectedProfiles.Add(GetCanonicalProfileKey(candidate))) selected.Add(candidate);
+                }
+            }
             return selected
                 .OrderBy(GetTopEvidenceLane)
                 .ThenByDescending(CalculateTopSelectionScore)
@@ -1672,6 +1691,25 @@ namespace ProxyCollector.Collector
             return BuildEndpointPortKey(info.Host, info.Port.ToString(CultureInfo.InvariantCulture));
         }
 
+        internal static string GetWireguardProfileKey(WgInfo info)
+        {
+            ArgumentNullException.ThrowIfNull(info);
+            string material = JsonSerializer.Serialize(new[]
+            {
+                GetWireguardEndpointPortKey(info),
+                info.PrivateKey ?? "",
+                info.PublicKey ?? "",
+                info.PresharedKey ?? "",
+                (info.Address ?? "").Trim(),
+                (info.Dns ?? "").Trim(),
+                (info.AllowedIPs ?? "").Trim(),
+                info.Mtu?.ToString(CultureInfo.InvariantCulture) ?? "",
+                info.PersistentKeepalive?.ToString(CultureInfo.InvariantCulture) ?? "",
+                string.Join(",", info.Reserved ?? Array.Empty<string>())
+            });
+            return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(material)));
+        }
+
         internal static Dictionary<string, object?> BuildWireguardClashProxy(string name, WgInfo info)
         {
             ArgumentNullException.ThrowIfNull(info);
@@ -1751,7 +1789,7 @@ namespace ProxyCollector.Collector
                 if (parsed is null) continue;
                 // Last-good snapshots are stored in evidence order. Preserve the first
                 // viable representative instead of alphabetizing away that ranking.
-                if (seen.Add(parsed.EndpointPortKey)) result.Add(link);
+                if (seen.Add(parsed.ProfileKey)) result.Add(link);
             }
             return result;
         }

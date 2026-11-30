@@ -381,16 +381,16 @@ namespace ProxyCollector.Collector
                 string presharedKey = q.GetValueOrDefault("psk",
                     q.GetValueOrDefault("presharedkey", ""));
 
-                // Flow and obfs-password remain protocol settings used to build the
-                // selected profile's outbound and to configure its probes; they are not
-                // part of the canonical host+port identity.
+                // Flow and obfs-password are preserved in the complete profile key
+                // and used to build the outbound; they intentionally do not change the
+                // coarse host+port endpoint identity.
                 string flow = q.GetValueOrDefault("flow", "");
                 string obfsPwd = scheme is "hysteria" or "hysteria2" or "hy2"
                     ? q.GetValueOrDefault("obfs-password", "") : "";
 
                 // Hysteria v1 puts its auth token in a query param ("auth"), not userinfo —
                 // unlike Hysteria2/TUIC/etc. which use the normal "user@host" position.
-                // Preserve it for the actual outbound; it is not part of dedup identity.
+                // Preserve it in the original link for profile identity and outbound construction.
                 string cred = Uri.UnescapeDataString(uri.UserInfo ?? "");
                 if (string.IsNullOrEmpty(cred) && scheme == "hysteria")
                     cred = q.GetValueOrDefault("auth", "");
@@ -961,8 +961,9 @@ namespace ProxyCollector.Collector
             if (int.TryParse(canonicalPort, NumberStyles.Integer, CultureInfo.InvariantCulture, out int number))
                 canonicalPort = number.ToString(CultureInfo.InvariantCulture);
 
-            // A Mieru multi-port binding is itself the port component. Preserve its
-            // complete validated range instead of reducing it to the first port.
+            // This is the coarse endpoint key used by DNS/TCP safety grouping, not the
+            // public profile-dedup key. A Mieru multi-port binding is itself the port
+            // component; preserve its complete validated range.
             if (NormalizeProto(protocol ?? "") == "mieru" &&
                 Uri.TryCreate(link, UriKind.Absolute, out var uri))
             {
@@ -986,6 +987,161 @@ namespace ProxyCollector.Collector
             }
 
             return JsonSerializer.Serialize(new[] { canonicalHost, canonicalPort });
+        }
+
+        // Endpoint identity remains coarse for network safety checks. Public feed
+        // identity includes the full connection configuration to preserve working variants.
+        internal static string BuildProfileKey(string? host, string? port, string? link, string? protocol)
+        {
+            string endpoint = BuildEndpointPortKey(host, port, link, protocol);
+            string normalizedProtocol = NormalizeProto(protocol ?? "");
+            string canonicalLink = CanonicalizeProfileLink(link, normalizedProtocol);
+            string material = JsonSerializer.Serialize(new[] { endpoint, normalizedProtocol, canonicalLink });
+            return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(material)));
+        }
+
+        internal static string CanonicalizeProfileLink(string? link, string? protocol)
+        {
+            string value = (link ?? "").Trim();
+            int fragment = value.IndexOf('#');
+            if (fragment >= 0) value = value[..fragment];
+            int separator = value.IndexOf("://", StringComparison.Ordinal);
+            if (separator <= 0) return value;
+
+            string scheme = NormalizeProto(string.IsNullOrWhiteSpace(protocol) ? value[..separator] : protocol!);
+            string rest = value[(separator + 3)..];
+
+            // Base64 spelling differences are normalized without discarding payload data.
+            if (scheme == "vmess" && !rest.Contains('@'))
+            {
+                try
+                {
+                    byte[] bytes = DecodeIdentityBase64(rest);
+                    using var document = JsonDocument.Parse(bytes);
+                    using var stream = new MemoryStream();
+                    using (var writer = new Utf8JsonWriter(stream))
+                        WriteCanonicalIdentityJson(document.RootElement, writer, omitVmessRemark: true);
+                    return scheme + "://" + EncodeIdentityBase64(stream.ToArray());
+                }
+                catch { return scheme + "://" + rest; }
+            }
+
+            if ((scheme is "ss" or "ssr" or "wireguard") &&
+                !rest.Contains('@') && !rest.Contains('?'))
+            {
+                try { return scheme + "://" + EncodeIdentityBase64(DecodeIdentityBase64(rest)); }
+                catch { return scheme + "://" + rest; }
+            }
+
+            // Normalize URI spelling while retaining credentials, paths, security,
+            // transport, SNI, plugin values, and unknown parameters.
+            int suffixStart = rest.IndexOfAny(new[] { '/', '?' });
+            string authority = suffixStart < 0 ? rest : rest[..suffixStart];
+            string suffix = suffixStart < 0 ? "" : rest[suffixStart..];
+            int queryStart = suffix.IndexOf('?');
+            string path = queryStart >= 0 ? suffix[..queryStart] : suffix;
+            string query = queryStart >= 0 ? suffix[(queryStart + 1)..] : "";
+
+            int at = authority.LastIndexOf('@');
+            string userInfo = at >= 0 ? authority[..(at + 1)] : "";
+            if (scheme == "ss" && userInfo.EndsWith('@'))
+            {
+                string credential = Uri.UnescapeDataString(userInfo[..^1]);
+                if (!credential.Contains(':'))
+                {
+                    try { credential = StrictShareEncoding.GetString(DecodeIdentityBase64(credential)); }
+                    catch { /* Keep unrecognized user-info opaque rather than guessing. */ }
+                }
+                if (credential.Contains(':')) userInfo = credential + "@";
+            }
+            string hostPort = at >= 0 ? authority[(at + 1)..] : authority;
+            string rawHost, portText = "";
+            if (hostPort.StartsWith("[", StringComparison.Ordinal))
+            {
+                int close = hostPort.IndexOf(']');
+                if (close <= 0) return scheme + "://" + rest;
+                rawHost = hostPort[1..close];
+                string tail = hostPort[(close + 1)..];
+                if (tail.StartsWith(':') && tail.Length > 1) portText = tail[1..];
+            }
+            else
+            {
+                int colon = hostPort.LastIndexOf(':');
+                if (colon > 0 && colon < hostPort.Length - 1 &&
+                    int.TryParse(hostPort[(colon + 1)..], NumberStyles.None,
+                        CultureInfo.InvariantCulture, out int numericPort))
+                {
+                    rawHost = hostPort[..colon];
+                    portText = numericPort.ToString(CultureInfo.InvariantCulture);
+                }
+                else rawHost = hostPort;
+            }
+
+            string normalizedHost = NormalizeIdentityHost(rawHost);
+            if (normalizedHost.Length == 0) return scheme + "://" + rest;
+            string host = normalizedHost.Contains(':') ? "[" + normalizedHost + "]" : normalizedHost;
+            try { path = Uri.UnescapeDataString(path); } catch { }
+
+            var pairs = new List<(string Key, string Value)>();
+            if (query.Length > 0)
+            {
+                foreach (string part in query.Split('&', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    int equal = part.IndexOf('=');
+                    string rawKey = equal < 0 ? part : part[..equal];
+                    string rawValue = equal < 0 ? "" : part[(equal + 1)..];
+                    string key = Uri.UnescapeDataString(rawKey).ToLowerInvariant();
+                    string item = Uri.UnescapeDataString(rawValue);
+                    if (key is "type" or "network" or "security" or "flow" or "fp" or "alpn" or "sni" or "host")
+                        item = key is "sni" or "host" ? NormalizeIdentityHost(item) : item.ToLowerInvariant();
+                    pairs.Add((key, item));
+                }
+            }
+            string canonicalQuery = string.Join("&", pairs
+                .OrderBy(x => x.Key, StringComparer.Ordinal)
+                .ThenBy(x => x.Value, StringComparer.Ordinal)
+                .Select(x => Uri.EscapeDataString(x.Key) + "=" + Uri.EscapeDataString(x.Value)));
+            return scheme + "://" + userInfo + host + (portText.Length > 0 ? ":" + portText : "") +
+                path + (pairs.Count > 0 ? "?" + canonicalQuery : "");
+        }
+
+        private static byte[] DecodeIdentityBase64(string value)
+        {
+            string token = value.Trim().Replace('-', '+').Replace('_', '/');
+            token += new string('=', (4 - token.Length % 4) % 4);
+            return Convert.FromBase64String(token);
+        }
+
+        private static string EncodeIdentityBase64(byte[] value)
+            => Convert.ToBase64String(value).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+        private static void WriteCanonicalIdentityJson(JsonElement element, Utf8JsonWriter writer, bool omitVmessRemark = false)
+        {
+            switch (element.ValueKind)
+            {
+                case JsonValueKind.Object:
+                    writer.WriteStartObject();
+                    foreach (var property in element.EnumerateObject()
+                        .Where(x => !(omitVmessRemark &&
+                            (x.Name.Equals("ps", StringComparison.OrdinalIgnoreCase) ||
+                             x.Name.Equals("remark", StringComparison.OrdinalIgnoreCase))))
+                        .OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
+                        .ThenBy(x => x.Name, StringComparer.Ordinal))
+                    {
+                        writer.WritePropertyName(property.Name);
+                        WriteCanonicalIdentityJson(property.Value, writer);
+                    }
+                    writer.WriteEndObject();
+                    break;
+                case JsonValueKind.Array:
+                    writer.WriteStartArray();
+                    foreach (var item in element.EnumerateArray()) WriteCanonicalIdentityJson(item, writer);
+                    writer.WriteEndArray();
+                    break;
+                default:
+                    element.WriteTo(writer);
+                    break;
+            }
         }
 
         internal static string NormalizeIdentityHost(string? host)
@@ -1014,7 +1170,8 @@ namespace ProxyCollector.Collector
         }
 
         // Resolve the TLS server name used for a handshake/outbound. This is protocol
-        // configuration, not part of the canonical host+port node identity. An explicit
+        // configuration and therefore part of the profile key, but not the coarse
+        // endpoint host+port identity. An explicit
         // server name wins; only known TLS protocols receive an implicit host fallback.
         internal static string ResolveEffectiveSni(
             string? protocol, string? endpointHost, string? security, string? explicitSni)

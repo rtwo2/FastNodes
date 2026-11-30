@@ -1337,7 +1337,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p state
-          printf '%s\n' 'canonical-host-port-v1' > state/endpoint-identity-version.txt
+          printf '%s\n' 'connection-profile-v2' > state/endpoint-identity-version.txt
 
       - name: Check collection regression and output-size ceilings
         if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}

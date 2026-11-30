@@ -88,7 +88,7 @@ FastNodes is an aggregator and testing pipeline. It is not a VPN provider, does 
 - Uses TCP, TLS, Xray, and an optional independent Cloudflare edge vantage to gather different kinds of evidence.
 - Maintains source contribution and profile history.
 - Ranks and diversifies shortlist feeds.
-- Creates global, protocol, country, continent, address-family, and WireGuard outputs.
+- Creates global, protocol, country, continent, address-family, transport, outer-security, VLESS-encryption, combined-profile, and WireGuard outputs.
 - Validates the generated tree before publication to the outputs branch.
 
 ## 1.2 What FastNodes does not do
@@ -294,12 +294,47 @@ WireGuard is handled specially: its protocol output is a Clash-compatible YAML f
 
 GeoIP data is an estimate based on the resolved endpoint IP. It does not prove the physical location of an operator or machine.
 
-## 4.5 Part-file rules
+## 4.5 Transport, outer-security, and VLESS Encryption feeds
+
+The output tree includes several independent configuration dimensions. They are projections of the same selected canonical catalogue and contain complete importable share links, not shortened node summaries.
+
+| Directory | Classification |
+|---|---|
+| `transports/` | The transport carrying the connection: TCP, WebSocket, gRPC, HTTP/2, HTTPUpgrade, XHTTP, QUIC, UDP, domain socket, or other |
+| `security/` | Outer connection security: none, TLS, REALITY, protocol-native tunnel security, or other |
+| `vless_encryption/` | VLESS Encryption only: none, `mlkem768x25519plus`, or other |
+| `profiles/` | Combined protocol, transport, outer-security, and VLESS Encryption category |
+
+### Transport is not a security layer
+
+TCP and WebSocket describe how the connection is carried. They are not encryption algorithms. WebSocket can be used with or without outer TLS, depending on the profile.
+
+QUIC is used for Hysteria, Hysteria2, TUIC, and Juicity in these categories. WireGuard is represented under UDP transport.
+
+### Outer security and VLESS Encryption are independent
+
+- `security/none` means the profile has no outer TLS or REALITY layer. It does **not** by itself mean that the VLESS stream is unencrypted.
+- `security/tls` and `security/reality` describe the outer security layer.
+- `security/native` covers protocols such as WireGuard whose tunnel security is built into the protocol.
+- `vless_encryption/none` means the VLESS-specific encryption field is absent or disabled.
+- `vless_encryption/mlkem768x25519plus` identifies the VLESS hybrid ML-KEM-768 + X25519 encryption method.
+
+VLESS Encryption is a separate layer from transport and TLS/REALITY. It can be used with WebSocket and without outer TLS when both ends are configured for it. The complete client encryption value—including appearance, session mode, padding, and authentication key—is preserved in the share link and passed to the Xray outbound probe. The collector does not generate or alter the key material.
+
+Example combined feed:
+
+`profiles/vless-ws-none-mlkem768x25519plus.txt`
+
+This describes VLESS over WebSocket, with no outer TLS/REALITY and with the ML-KEM hybrid VLESS Encryption method.
+
+**Identity limitation:** these feeds are based on the currently selected first-source representative for each canonical host+port. The repository's existing host+port-only first-winner deduplication still discards later advertisements of that endpoint, even when their transport, SNI, credentials, or security settings differ. Therefore these folders classify the selected representative; they do not promise to contain every alternate same-endpoint configuration.
+
+## 4.6 Part-file rules
 
 The writer keeps the stable base filename as the first part.
 
 - General subscription parts are limited to 50 MiB per file.
-- Protocol, country, and continent files are also limited to 1,000 entries per part.
+- Protocol, country, continent, transport, security, VLESS-encryption, and combined-profile files are also limited to 1,000 entries per part.
 - Numbered files begin at _part2.
 - An empty feed still gets its base file, allowing consumers to distinguish a generated empty feed from a missing output.
 - A single entry larger than the maximum part size is rejected rather than silently truncated.
@@ -661,7 +696,10 @@ Xray is the strongest active verification lane in the current pipeline.
 
 - The workflow installs a pinned Xray Core release and checks the downloaded archive against a committed SHA-256 digest.
 - The collector ranks eligible candidates and tests up to 3,000 profiles in the Xray stage.
-- The current Xray adapter covers supported VLESS, VMess, Trojan, and Shadowsocks candidates.
+- The current Xray adapter covers supported VLESS (including VLESS Encryption), VMess, Trojan, and Shadowsocks candidates.
+- VLESS Encryption is preserved from the URI or sing-box outbound; its complete client string is passed as the Xray VLESS user's `encryption` field.
+- A VLESS Encryption profile may use `security=none`; this does not imply a plaintext VLESS stream. Vision flow is allowed with VLESS Encryption even without outer TLS/REALITY.
+- Unsupported or malformed VLESS Encryption strings are kept in the broad catalogue but skipped by Xray probing so they cannot invalidate a shared probe batch.
 - Profiles are converted into Xray outbounds with a local SOCKS inbound.
 - The test performs an HTTP request through each candidate and requires the expected HTTP 204 response.
 - DNS A/AAAA addresses are retained; alternate addresses can be tried when the preferred resolved address does not pass.
@@ -1389,7 +1427,7 @@ The values below reflect the baseline revision documented on the cover. They are
 | TCP refused-drop breaker | More than 20% |
 | General subscription part size | 50 MiB |
 | Per-file health validator ceiling | 90 MiB |
-| Protocol/country/continent part line ceiling | 1,000 |
+| Protocol/country/continent/transport/security/profile part line ceiling | 1,000 |
 
 ---
 
@@ -1423,6 +1461,21 @@ Typical generated directory structure:
       continents/
         Europe.txt
         Asia.txt
+      transports/
+        tcp.txt
+        ws.txt
+        grpc.txt
+        quic.txt
+      security/
+        none.txt
+        tls.txt
+        reality.txt
+        native.txt
+      vless_encryption/
+        none.txt
+        mlkem768x25519plus.txt
+      profiles/
+        vless-ws-none-mlkem768x25519plus.txt
       wireguard/
         001 Example Node.conf
         002 Another Node.conf

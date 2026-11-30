@@ -178,7 +178,7 @@ These are separate dimensions, so you can compare connection styles without conf
 |:--|:--|
 | [`transports/`](https://github.com/rtwo2/FastNodes/tree/outputs/sub/transports) | `tcp`, `ws`, `grpc`, `h2`, `httpupgrade`, `xhttp`, `quic`, `udp`, and other recognized transports |
 | [`security/`](https://github.com/rtwo2/FastNodes/tree/outputs/sub/security) | Outer security: `none`, `tls`, `reality`, protocol-native, or other |
-| [`vless_encryption/`](https://github.com/rtwo2/FastNodes/tree/outputs/sub/vless_encryption) | VLESS Encryption: `none`, `mlkem768x25519plus`, or other |
+| [`vless_encryption/`](https://github.com/rtwo2/FastNodes/tree/outputs/sub/vless_encryption) | VLESS Encryption: `none`, `mlkem768x25519plus`, or other; includes authentication sub-feeds |
 | [`profiles/`](https://github.com/rtwo2/FastNodes/tree/outputs/sub/profiles) | Combined protocol + transport + outer-security + VLESS-Encryption profiles |
 
 Examples:
@@ -189,8 +189,10 @@ Examples:
 - [Outer TLS](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/security/tls.txt)
 - [VLESS ML-KEM hybrid Encryption](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/vless_encryption/mlkem768x25519plus.txt)
 - [VLESS + WebSocket + no outer TLS + ML-KEM](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/profiles/vless-ws-none-mlkem768x25519plus.txt)
+- [ML-KEM handshake + X25519 authentication](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/vless_encryption/authentication/x25519.txt)
+- [ML-KEM handshake + ML-KEM-768 authentication](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/vless_encryption/authentication/mlkem768.txt)
 
-**Important:** `ws` and `tcp` are transports, not encryption methods. `security/none` means no *outer* TLS/REALITY layer; a VLESS profile in that feed can still use the independent VLESS Encryption layer. The `mlkem768x25519plus` method is the hybrid ML-KEM-768 + X25519 VLESS Encryption mode.
+**Important:** `ws` and `tcp` are transports, not encryption methods. `security/none` means no *outer* TLS/REALITY layer; a VLESS profile in that feed can still use the independent VLESS Encryption layer. The `mlkem768x25519plus` method is the hybrid ML-KEM-768 + X25519 VLESS Encryption handshake. Its final authentication token can use either X25519 (32 decoded bytes) or ML-KEM-768 (1,184 decoded bytes); both remain within the post-quantum handshake mode, but only the latter uses ML-KEM for the server-authentication key.
 
 All these feeds are projections of the existing canonical catalogue. The current first-source-wins host+port rule still selects only one configuration for an endpoint; another advertisement of the same host+port with a different transport, SNI, or credential can be discarded before these feeds are generated. The new directories classify the selected representative, not every possible same-endpoint alternative.
 

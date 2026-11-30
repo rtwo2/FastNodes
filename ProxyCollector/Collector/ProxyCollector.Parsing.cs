@@ -134,9 +134,24 @@ namespace ProxyCollector.Collector
         {
             string value = NormalizeVlessEncryption(encryption);
             if (value.Equals("none", StringComparison.OrdinalIgnoreCase)) return true;
-            return value.StartsWith("mlkem768x25519plus.", StringComparison.OrdinalIgnoreCase) &&
-                   !value.Any(char.IsWhiteSpace) &&
-                   !value.Any(char.IsControl);
+
+            // Keep unsupported/future values in the source catalogue, but don't put a
+            // malformed VLESS Encryption string into the shared Xray test batch. Xray's
+            // detailed parser remains authoritative for padding and authentication data.
+            string[] blocks = value.Split('.', StringSplitOptions.None);
+            if (blocks.Length < 4 ||
+                !blocks[0].Equals("mlkem768x25519plus", StringComparison.OrdinalIgnoreCase) ||
+                blocks[1] is not ("native" or "xorpub" or "random") ||
+                blocks[2] is not ("0rtt" or "1rtt") ||
+                blocks.Any(string.IsNullOrWhiteSpace) ||
+                value.Any(char.IsWhiteSpace) ||
+                value.Any(char.IsControl))
+                return false;
+
+            string authentication = blocks[^1];
+            return authentication.Length is >= 40 and <= 64 &&
+                   authentication.All(ch =>
+                       char.IsAsciiLetterOrDigit(ch) || ch is '-' or '_');
         }
 
         // Share-link endpoint validation aligned with scripts/validate_outputs.py.

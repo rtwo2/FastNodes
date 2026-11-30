@@ -149,7 +149,10 @@ namespace ProxyCollector.Collector
                 return false;
 
             string authentication = blocks[^1];
-            return authentication.Length is >= 40 and <= 64 &&
+            // X25519 authentication material is 32 bytes (about 43 Base64URL
+            // characters); an ML-KEM-768 client key is much larger (about 1,580).
+            return authentication.Length is >= 40 and <= 2048 &&
+                   authentication.Length % 4 != 1 &&
                    authentication.All(ch =>
                        char.IsAsciiLetterOrDigit(ch) || ch is '-' or '_');
         }

@@ -2495,8 +2495,8 @@ internal static class Program
         };
         var deduplicatedProfiles = CollectorType.SelectTopWithIpv6Diversity(
             duplicateProfiles, new HashSet<string>(StringComparer.Ordinal), maxCount: 10, ipv6SharePercent: 0);
-        Checks.Equal(3, deduplicatedProfiles.Count,
-            "top selection preserves distinct credentials and SNI configurations on a shared endpoint");
+        Checks.Equal(2, deduplicatedProfiles.Count,
+            "top selection collapses exact profile repeats but preserves a distinct credential/SNI profile");
         Checks.That(duplicateProfiles.All(candidate =>
                 deduplicatedProfiles.Any(selected => selected.Link == candidate.Link)),
             "each distinct same-endpoint configuration remains eligible for ranking");

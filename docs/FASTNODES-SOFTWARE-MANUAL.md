@@ -303,6 +303,7 @@ The output tree includes several independent configuration dimensions. They are 
 | `transports/` | The transport carrying the connection: TCP, WebSocket, gRPC, HTTP/2, HTTPUpgrade, XHTTP, QUIC, UDP, domain socket, or other |
 | `security/` | Outer connection security: none, TLS, REALITY, protocol-native tunnel security, or other |
 | `vless_encryption/` | VLESS Encryption only: none, `mlkem768x25519plus`, or other |
+| `vless_encryption/authentication/` | Authentication key type for the ML-KEM hybrid handshake: `x25519`, `mlkem768`, `none`, or `other` |
 | `profiles/` | Combined protocol, transport, outer-security, and VLESS Encryption category |
 
 ### Transport is not a security layer
@@ -317,9 +318,14 @@ QUIC is used for Hysteria, Hysteria2, TUIC, and Juicity in these categories. Wir
 - `security/tls` and `security/reality` describe the outer security layer.
 - `security/native` covers protocols such as WireGuard whose tunnel security is built into the protocol.
 - `vless_encryption/none` means the VLESS-specific encryption field is absent or disabled.
-- `vless_encryption/mlkem768x25519plus` identifies the VLESS hybrid ML-KEM-768 + X25519 encryption method.
+- `vless_encryption/mlkem768x25519plus` identifies the VLESS hybrid ML-KEM-768 + X25519 encryption handshake.
+- `vless_encryption/authentication/x25519` contains hybrid-handshake profiles whose final authentication token decodes to 32 bytes.
+- `vless_encryption/authentication/mlkem768` contains hybrid-handshake profiles whose final authentication token decodes to 1,184 bytes.
+- `vless_encryption/authentication/none` and `other` keep ordinary VLESS and unsupported authentication shapes separately visible.
 
 VLESS Encryption is a separate layer from transport and TLS/REALITY. It can be used with WebSocket and without outer TLS when both ends are configured for it. The complete client encryption value—including appearance, session mode, padding, and authentication key—is preserved in the share link and passed to the Xray outbound probe. The collector does not generate or alter the key material.
+
+**Post-quantum distinction:** the `mlkem768x25519plus` handshake is post-quantum secure in both authentication variants. The final client-side authentication token can be X25519 (32 decoded bytes) or ML-KEM-768 (1,184 decoded bytes). The ML-KEM authentication variant additionally makes future client-parameter disclosure insufficient for quantum-assisted server impersonation; the authentication sub-feeds distinguish these cases instead of treating the entire handshake method and key type as one field.
 
 Example combined feed:
 
@@ -1474,6 +1480,11 @@ Typical generated directory structure:
       vless_encryption/
         none.txt
         mlkem768x25519plus.txt
+        authentication/
+          x25519.txt
+          mlkem768.txt
+          none.txt
+          other.txt
       profiles/
         vless-ws-none-mlkem768x25519plus.txt
       wireguard/

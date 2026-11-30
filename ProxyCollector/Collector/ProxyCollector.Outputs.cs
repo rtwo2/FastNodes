@@ -686,7 +686,8 @@ namespace ProxyCollector.Collector
                 encryption = ParseProxyLine(proxy.Link)?.VlessEncryption ?? "none";
             if (encryption.Equals("none", StringComparison.OrdinalIgnoreCase))
                 return "none";
-            if (encryption.StartsWith("mlkem768x25519plus.", StringComparison.OrdinalIgnoreCase))
+            if (encryption.StartsWith("mlkem768x25519plus.", StringComparison.OrdinalIgnoreCase) &&
+                IsSupportedVlessEncryptionForXray(encryption))
                 return "mlkem768x25519plus";
             return "other";
         }

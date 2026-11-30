@@ -120,6 +120,90 @@ namespace ProxyCollector.Collector
                (Guid.TryParseExact(credential, "D", out _) ||
                 Encoding.UTF8.GetByteCount(credential) < 30);
 
+        // VLESS Encryption is independent of the outer transport security. The
+        // complete client value is carried in the share URI's "encryption" query
+        // parameter; preserve it verbatim (apart from surrounding whitespace) so
+        // the Xray probe can use the same negotiated configuration as the client.
+        internal static string NormalizeVlessEncryption(string? encryption)
+        {
+            string value = (encryption ?? "").Trim();
+            return value.Length == 0 ? "none" : value;
+        }
+
+        internal static bool IsSupportedVlessEncryptionForXray(string? encryption) =>
+            TryGetVlessEncryptionAuthenticationKind(encryption, out _);
+
+        // The client's final VLESS Encryption block authenticates the server. Xray
+        // supports either a 32-byte X25519 key or a 1,184-byte ML-KEM-768 key here.
+        // The ML-KEM-768 handshake itself remains post-quantum secure in both cases.
+        internal static bool TryGetVlessEncryptionAuthenticationKind(
+            string? encryption, out string authenticationKind)
+        {
+            authenticationKind = "other";
+            string value = NormalizeVlessEncryption(encryption);
+            if (value.Equals("none", StringComparison.OrdinalIgnoreCase))
+            {
+                authenticationKind = "none";
+                return true;
+            }
+
+            string[] blocks = value.Split('.', StringSplitOptions.None);
+            if (blocks.Length < 4 ||
+                blocks[0] != "mlkem768x25519plus" ||
+                blocks[1] is not ("native" or "xorpub" or "random") ||
+                blocks[2] is not ("0rtt" or "1rtt") ||
+                blocks.Any(string.IsNullOrWhiteSpace) ||
+                value.Any(char.IsWhiteSpace) ||
+                value.Any(char.IsControl))
+                return false;
+
+            // Padding is optional; when present it is padding.delay.padding
+            // repeated as needed. Xray requires the first padding probability
+            // to be 100% and its minimum length to be greater than zero.
+            int paddingTokenCount = blocks.Length - 4;
+            if (paddingTokenCount != 0 && paddingTokenCount % 2 == 0)
+                return false;
+            for (int i = 0; i < paddingTokenCount; i++)
+            {
+                string[] range = blocks[3 + i].Split('-', StringSplitOptions.None);
+                if (range.Length != 3 ||
+                    !int.TryParse(range[0], NumberStyles.None, CultureInfo.InvariantCulture, out int probability) ||
+                    !int.TryParse(range[1], NumberStyles.None, CultureInfo.InvariantCulture, out int minimum) ||
+                    !int.TryParse(range[2], NumberStyles.None, CultureInfo.InvariantCulture, out int maximum) ||
+                    probability is < 0 or > 100 || minimum < 0 || maximum < minimum)
+                    return false;
+
+                if (i == 0 && (probability != 100 || minimum == 0))
+                    return false;
+            }
+
+            string authentication = blocks[^1];
+            if (authentication.Length % 4 == 1 ||
+                !authentication.All(ch =>
+                    char.IsAsciiLetterOrDigit(ch) || ch is '-' or '_'))
+                return false;
+
+            string standardBase64 = authentication.Replace('-', '+').Replace('_', '/');
+            standardBase64 += new string('=', (4 - standardBase64.Length % 4) % 4);
+            try
+            {
+                byte[] key = Convert.FromBase64String(standardBase64);
+                if (key.Length == 32)
+                {
+                    authenticationKind = "x25519";
+                    return true;
+                }
+                if (key.Length == 1184)
+                {
+                    authenticationKind = "mlkem768";
+                    return true;
+                }
+            }
+            catch (FormatException) { }
+
+            return false;
+        }
+
         // Share-link endpoint validation aligned with scripts/validate_outputs.py.
         // Endpoints are IP literals or DNS hostnames, never URL/path fragments or label fragments.
         internal static bool IsValidShareHost(string? host)
@@ -351,6 +435,9 @@ namespace ProxyCollector.Collector
                     PresharedKey = presharedKey,
                     Network    = net,
                     Security   = sec,
+                    VlessEncryption = scheme == "vless"
+                        ? NormalizeVlessEncryption(q.GetValueOrDefault("encryption", "none"))
+                        : "",
                     Sni        = sni,
                     Path       = path,
                     Pbk        = pbk,

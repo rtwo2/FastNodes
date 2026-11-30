@@ -87,7 +87,9 @@ namespace ProxyCollector.Collector
             // v6.13.1: re-create the category dirs — the wipe patch above deleted the
             // old creation loop, and File.WriteAllLinesAsync never creates intermediate
             // directories, so the first protocols/vless.txt write crashed the run.
-            foreach (var d in new[] { "protocols", "countries", "continents" })
+            foreach (var d in new[]
+                     { "protocols", "countries", "continents", "transports", "security",
+                       "vless_encryption", "vless_encryption/authentication", "profiles" })
                 Directory.CreateDirectory(Path.Combine(sub, d));
 
             // Pick one canonical representative per endpoint + port + effective SNI + auth.
@@ -267,6 +269,49 @@ namespace ProxyCollector.Collector
                 if (g.Key == "Unknown" || g.Count() < 3) continue;
                 await WriteTxt(Path.Combine(sub, "continents", g.Key), g.ToList());
                 LogSuccess($"  → continents/{g.Key} ({g.Count()})");
+            }
+
+            // These are orthogonal projections of the same canonical catalogue:
+            // transport (how bytes are carried), outer security (TLS/REALITY/native),
+            // and VLESS Encryption (an independent inner encryption layer).
+            foreach (var g in catalogueProfiles.GroupBy(GetTransportCategory)
+                .OrderBy(g => g.Key, StringComparer.Ordinal))
+            {
+                if (g.Count() < 1) continue;
+                await WriteTxt(Path.Combine(sub, "transports", g.Key), g.ToList());
+                LogSuccess($"  → transports/{g.Key} ({g.Count()})");
+            }
+
+            foreach (var g in catalogueProfiles.GroupBy(GetOuterSecurityCategory)
+                .OrderBy(g => g.Key, StringComparer.Ordinal))
+            {
+                if (g.Count() < 1) continue;
+                await WriteTxt(Path.Combine(sub, "security", g.Key), g.ToList());
+                LogSuccess($"  → security/{g.Key} ({g.Count()})");
+            }
+
+            var vlessProfiles = catalogueProfiles
+                .Where(x => NormalizeProto(x.Proto) == "vless")
+                .ToList();
+            foreach (var g in vlessProfiles.GroupBy(GetVlessEncryptionCategory)
+                .OrderBy(g => g.Key, StringComparer.Ordinal))
+            {
+                await WriteTxt(Path.Combine(sub, "vless_encryption", g.Key), g.ToList());
+                LogSuccess($"  → vless_encryption/{g.Key} ({g.Count()})");
+            }
+
+            foreach (var g in vlessProfiles.GroupBy(GetVlessEncryptionAuthenticationCategory)
+                .OrderBy(g => g.Key, StringComparer.Ordinal))
+            {
+                await WriteTxt(Path.Combine(sub, "vless_encryption", "authentication", g.Key), g.ToList());
+                LogSuccess($"  → vless_encryption/authentication/{g.Key} ({g.Count()})");
+            }
+
+            foreach (var g in catalogueProfiles.GroupBy(GetConnectionProfileCategory)
+                .OrderBy(g => g.Key, StringComparer.Ordinal))
+            {
+                await WriteTxt(Path.Combine(sub, "profiles", g.Key), g.ToList());
+                LogSuccess($"  → profiles/{g.Key} ({g.Count()})");
             }
 
             // v6.16: WireGuard Clash YAML + .conf files
@@ -597,6 +642,81 @@ namespace ProxyCollector.Collector
         // lead, partial TLS/edge checks remain competitive, and source-tested or
         // historically persistent nodes retain a reserved lane instead of being
         // starved by a large Xray pass pool.
+        internal static string GetTransportCategory(FinalProxy proxy)
+        {
+            string proto = NormalizeProto(proxy.Proto);
+            if (proto is "hysteria" or "hysteria2" or "tuic" or "juicity")
+                return "quic";
+            if (proto == "wireguard")
+                return "udp";
+
+            string network = (proxy.Network ?? "").Trim().ToLowerInvariant();
+            return network switch
+            {
+                "" or "raw" or "tcp" => "tcp",
+                "ws" or "websocket" => "ws",
+                "grpc" => "grpc",
+                "h2" => "h2",
+                "http" => "http",
+                "httpupgrade" => "httpupgrade",
+                "xhttp" => "xhttp",
+                "kcp" or "mkcp" => "kcp",
+                "quic" => "quic",
+                "udp" => "udp",
+                "domainsocket" or "domain-socket" => "domainsocket",
+                _ => "other"
+            };
+        }
+
+        internal static string GetOuterSecurityCategory(FinalProxy proxy)
+        {
+            string proto = NormalizeProto(proxy.Proto);
+            string security = (proxy.Security ?? "").Trim().ToLowerInvariant();
+
+            if (proto == "wireguard") return "native";
+            if (security == "reality" ||
+                (proto != "wireguard" && !string.IsNullOrWhiteSpace(proxy.Pbk)))
+                return "reality";
+            if (security == "tls" ||
+                proto is "trojan" or "hysteria" or "hysteria2" or "tuic" or
+                    "juicity" or "anytls" or "naive")
+                return "tls";
+            if (security.Length == 0 || security is "none" or "false" or "0")
+                return "none";
+            return "other";
+        }
+
+        internal static string GetVlessEncryptionCategory(FinalProxy proxy)
+        {
+            if (NormalizeProto(proxy.Proto) != "vless") return "not-applicable";
+            string encryption = (proxy.VlessEncryption ?? "").Trim();
+            if (encryption.Length == 0)
+                encryption = ParseProxyLine(proxy.Link)?.VlessEncryption ?? "none";
+            if (encryption.Equals("none", StringComparison.OrdinalIgnoreCase))
+                return "none";
+            if (encryption.StartsWith("mlkem768x25519plus.", StringComparison.OrdinalIgnoreCase) &&
+                IsSupportedVlessEncryptionForXray(encryption))
+                return "mlkem768x25519plus";
+            return "other";
+        }
+
+        internal static string GetConnectionProfileCategory(FinalProxy proxy) =>
+            string.Join("-",
+                NormalizeProto(proxy.Proto),
+                GetTransportCategory(proxy),
+                GetOuterSecurityCategory(proxy),
+                GetVlessEncryptionCategory(proxy));
+
+        internal static string GetVlessEncryptionAuthenticationCategory(FinalProxy proxy)
+        {
+            if (NormalizeProto(proxy.Proto) != "vless") return "not-applicable";
+            string encryption = (proxy.VlessEncryption ?? "").Trim();
+            if (encryption.Length == 0)
+                encryption = ParseProxyLine(proxy.Link)?.VlessEncryption ?? "none";
+            return TryGetVlessEncryptionAuthenticationKind(encryption, out string kind)
+                ? kind : "other";
+        }
+
         internal static int GetTopEvidenceLane(FinalProxy p) =>
             p.XrayVerified ? 0 :
             (p.TlsVerified || p.EdgeVerified) ? 1 : 2;
@@ -1242,7 +1362,7 @@ namespace ProxyCollector.Collector
         {
             var topLinks = top.Select(x => x.Link).ToHashSet(StringComparer.Ordinal);
             var topIpv6Links = topIpv6.Select(x => x.Link).ToHashSet(StringComparer.Ordinal);
-            const string header = "diagnostic_rank,node_id,host,port,protocol,evidence_tier,evidence_level,selection_lane,top_selection_score,probe_limited_protocol,stable,verification_status,score,tls_status,xray_status,edge_status,source_tested,source_count,source_group,provider_group,hostname_group,transport_group,presence_streak,tls_success_streak,xray_success_streak,in_top_txt,in_top_ipv6_txt";
+            const string header = "diagnostic_rank,node_id,host,port,protocol,transport,outer_security,vless_encryption,vless_encryption_authentication,evidence_tier,evidence_level,selection_lane,top_selection_score,probe_limited_protocol,stable,verification_status,score,tls_status,xray_status,edge_status,source_tested,source_count,source_group,provider_group,hostname_group,transport_group,presence_streak,tls_success_streak,xray_success_streak,in_top_txt,in_top_ipv6_txt";
 
             // The report grows with every collected node. Stream it directly through
             // gzip instead of keeping a 70–100+ MiB StringBuilder and plain CSV blob
@@ -1259,7 +1379,11 @@ namespace ProxyCollector.Collector
                     {
                         (i + 1).ToString(CultureInfo.InvariantCulture),
                         EscapeRankingCsv(p.NodeId), EscapeRankingCsv(p.Host), EscapeRankingCsv(p.Port),
-                        EscapeRankingCsv(p.Proto), p.EvidenceTier.ToString(CultureInfo.InvariantCulture),
+                        EscapeRankingCsv(p.Proto), EscapeRankingCsv(GetTransportCategory(p)),
+                        EscapeRankingCsv(GetOuterSecurityCategory(p)),
+                        EscapeRankingCsv(GetVlessEncryptionCategory(p)),
+                        EscapeRankingCsv(GetVlessEncryptionAuthenticationCategory(p)),
+                        p.EvidenceTier.ToString(CultureInfo.InvariantCulture),
                         EscapeRankingCsv(GetEvidenceLevel(p)), EscapeRankingCsv(GetTopEvidenceLaneName(p)),
                         CalculateTopSelectionScore(p).ToString(CultureInfo.InvariantCulture),
                         IsTopProbeLimitedProtocol(p) ? "true" : "false",

@@ -170,13 +170,37 @@ WireGuard also has two additional exports:
 
 GeoIP labels are best-effort estimates, not proof of a server's physical location.
 
+### By transport, outer security & VLESS Encryption
+
+These are separate dimensions, so you can compare connection styles without confusing a transport with an encryption layer:
+
+| Directory | What it groups |
+|:--|:--|
+| [`transports/`](https://github.com/rtwo2/FastNodes/tree/outputs/sub/transports) | `tcp`, `ws`, `grpc`, `h2`, `httpupgrade`, `xhttp`, `quic`, `udp`, and other recognized transports |
+| [`security/`](https://github.com/rtwo2/FastNodes/tree/outputs/sub/security) | Outer security: `none`, `tls`, `reality`, protocol-native, or other |
+| [`vless_encryption/`](https://github.com/rtwo2/FastNodes/tree/outputs/sub/vless_encryption) | VLESS Encryption: `none`, `mlkem768x25519plus`, or other |
+| [`profiles/`](https://github.com/rtwo2/FastNodes/tree/outputs/sub/profiles) | Combined protocol + transport + outer-security + VLESS-Encryption profiles |
+
+Examples:
+
+- [WebSocket transport](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/transports/ws.txt)
+- [TCP transport](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/transports/tcp.txt)
+- [No outer TLS/REALITY](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/security/none.txt)
+- [Outer TLS](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/security/tls.txt)
+- [VLESS ML-KEM hybrid Encryption](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/vless_encryption/mlkem768x25519plus.txt)
+- [VLESS + WebSocket + no outer TLS + ML-KEM](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/profiles/vless-ws-none-mlkem768x25519plus.txt)
+
+**Important:** `ws` and `tcp` are transports, not encryption methods. `security/none` means no *outer* TLS/REALITY layer; a VLESS profile in that feed can still use the independent VLESS Encryption layer. The `mlkem768x25519plus` method is the hybrid ML-KEM-768 + X25519 VLESS Encryption mode.
+
+All these feeds are projections of the existing canonical catalogue. The current first-source-wins host+port rule still selects only one configuration for an endpoint; another advertisement of the same host+port with a different transport, SNI, or credential can be discarded before these feeds are generated. The new directories classify the selected representative, not every possible same-endpoint alternative.
+
 ### Big feeds, little pieces
 
 GitHub has file-size limits, so large subscriptions are split automatically:
 
 - Global feeds use files such as `everything.txt`, `everything_part2.txt`, and `everything_part3.txt`. Each part is capped at **50 MiB**.
 - Large history feeds, such as `stable.txt`, may also have numbered parts.
-- Protocol, country, and continent feeds are split when they exceed **1,000 entries**.
+- Protocol, country, continent, transport, security, VLESS-encryption, and combined-profile feeds are split when they exceed **1,000 entries**.
 
 The base file contains only its first part. To import the **complete** feed, add every matching part separately in your client. The [subscription directory](https://github.com/rtwo2/FastNodes/tree/outputs/sub) shows which parts currently exist.
 

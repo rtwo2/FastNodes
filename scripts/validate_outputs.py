@@ -614,12 +614,45 @@ def validate_lines(path: pathlib.Path) -> tuple[int, int]:
 
             # Display names are labels, not identity. Preserve all settings and
             # credentials so alternate profiles on the same endpoint remain valid.
-            profile_fields = tuple(
-                re.sub(r"\s+", " ", raw.strip())
-                for raw in block.splitlines()
-                if raw.strip() and not raw.strip().startswith("#")
-                and not re.match(r"^-?\s*name\s*:", raw.strip(), re.IGNORECASE)
-            )
+            # YAML mapping-key order is not semantically significant. Normalize
+            # top-level directives as a sorted mapping while preserving nested list
+            # order (notably AmneziaWG reserved bytes).
+            normalized_fields: list[tuple[str, str, tuple[str, ...]]] = []
+            current_key: str | None = None
+            current_value = ""
+            current_children: list[str] = []
+            field_indent: int | None = None
+
+            def flush_field() -> None:
+                nonlocal current_key, current_value, current_children
+                if current_key is not None:
+                    normalized_fields.append(
+                        (current_key, current_value, tuple(current_children))
+                    )
+                current_key = None
+                current_value = ""
+                current_children = []
+
+            for raw in block.splitlines():
+                stripped = raw.strip()
+                if not stripped or stripped.startswith("#"):
+                    continue
+                if re.match(r"^-?\s*name\s*:", stripped, re.IGNORECASE):
+                    continue
+                indent = len(raw) - len(raw.lstrip(" \t"))
+                pair = re.match(r"^([A-Za-z0-9_-]+)\s*:\s*(.*)$", stripped)
+                if pair and (field_indent is None or indent <= field_indent):
+                    flush_field()
+                    if field_indent is None:
+                        field_indent = indent
+                    current_key = pair.group(1).lower()
+                    current_value = re.sub(r"\s+", " ", pair.group(2).strip())
+                elif current_key is not None:
+                    current_children.append(re.sub(r"\s+", " ", stripped))
+                else:
+                    normalized_fields.append(("raw", re.sub(r"\s+", " ", stripped), ()))
+            flush_field()
+            profile_fields = tuple(sorted(normalized_fields))
             identity = (
                 _normalize_identity_host(server.group(1).strip().strip("'\"")),
                 int(port.group(1)),

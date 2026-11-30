@@ -1212,18 +1212,6 @@ namespace ProxyCollector.Collector
                     Add(lanes[lane], outputCount - selected.Count);
             }
 
-            // Diversity caps guide the first pass, but are not a dedup rule. Fill
-            // remaining capacity with distinct profiles in rank order rather than
-            // omitting otherwise verified configurations.
-            if (selected.Count < outputCount)
-            {
-                foreach (var candidate in ranked.Where(x => ipv6Links.Contains(x.Link))
-                    .Concat(ranked.Where(x => !ipv6Links.Contains(x.Link))))
-                {
-                    if (selected.Count >= outputCount) break;
-                    if (profiles.Add(GetCanonicalProfileKey(candidate))) selected.Add(candidate);
-                }
-            }
             return selected
                 .OrderBy(GetTopEvidenceLane)
                 .ThenByDescending(CalculateTopSelectionScore)
@@ -1353,16 +1341,6 @@ namespace ProxyCollector.Collector
             if (selected.Count < outputCount)
                 AddCandidates(ranked, outputCount - selected.Count);
 
-            // Diversity caps guide the first pass, but every distinct eligible IPv6
-            // profile can backfill remaining capacity.
-            if (selected.Count < outputCount)
-            {
-                foreach (var candidate in ranked)
-                {
-                    if (selected.Count >= outputCount) break;
-                    if (selectedProfiles.Add(GetCanonicalProfileKey(candidate))) selected.Add(candidate);
-                }
-            }
             return selected
                 .OrderBy(GetTopEvidenceLane)
                 .ThenByDescending(CalculateTopSelectionScore)

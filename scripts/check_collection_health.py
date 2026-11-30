@@ -12,8 +12,8 @@ MIN_RETAINED = 0.65
 MIN_IDENTITY_MIGRATION_RETAINED = 0.35
 LEGACY_IDENTITY_VERSION = "legacy-unspecified"
 CATEGORY_WARNING_RETAINED = 0.75
-KEY_OUTPUTS = ("everything.txt", "top.txt", "verified.txt", "stable.txt",
-               "ipv4_only.txt", "ipv6_only.txt", "top_ipv6.txt",
+KEY_OUTPUTS = ("everything.txt", "top.txt", "top_discovery.txt", "verified.txt", "stable.txt",
+               "ipv4_only.txt", "ipv6_only.txt", "top_ipv6.txt", "top_ipv6_discovery.txt",
                "verified_tls.txt", "verified_last_good.txt", "curated.txt")
 
 class HealthError(Exception):
@@ -195,7 +195,8 @@ def evaluate(root: pathlib.Path, baseline: dict | None = None,
     # The master catalogue has a hard regression floor. Secondary feeds use
     # warnings because verification/stability populations can legitimately vary,
     # but large unexplained drops should be visible in every collection log.
-    for name in ("top.txt", "top_ipv6.txt", "stable.txt", "curated.txt", "ipv4_only.txt", "ipv6_only.txt"):
+    for name in ("top.txt", "top_discovery.txt", "top_ipv6.txt", "top_ipv6_discovery.txt",
+                 "stable.txt", "curated.txt", "ipv4_only.txt", "ipv6_only.txt"):
         old_feed = feed_line_count(previous, name)
         new_feed = feed_line_count(files, name)
         if old_feed >= 100 and new_feed < math.ceil(old_feed * CATEGORY_WARNING_RETAINED):
@@ -214,7 +215,8 @@ def evaluate(root: pathlib.Path, baseline: dict | None = None,
                 )
 
     tracked_feeds = ("everything.txt", "stable.txt", "curated.txt", "verified.txt",
-                     "verified_tls.txt", "top_ipv6.txt", "ipv4_only.txt", "ipv6_only.txt")
+                     "verified_tls.txt", "top.txt", "top_discovery.txt",
+                     "top_ipv6.txt", "top_ipv6_discovery.txt", "ipv4_only.txt", "ipv6_only.txt")
     feed_contraction = {}
     for name in tracked_feeds:
         previous_count = feed_line_count(previous, name)
@@ -263,7 +265,7 @@ def self_test() -> None:
         (root / "curated.txt").write_text("c\n" * 40, encoding="utf-8")
         (root / "ipv6_only.txt").write_text("v6\n" * 1_000, encoding="utf-8")
         snap = inspect_tree(root)
-        baseline = {"captured_at": "test", "identity_version": "canonical-host-port-v1",
+        baseline = {"captured_at": "test", "identity_version": "connection-profile-v2",
                     "total_bytes": snap["total_bytes"], "files": dict(snap["files"])}
         baseline["files"]["everything.txt"] = {"bytes": snap["files"]["everything.txt"]["bytes"] * 2, "lines": 15_000}
         baseline["files"]["everything_part2.txt"] = {"bytes": snap["files"]["everything_part2.txt"]["bytes"] * 2, "lines": 10_000}
@@ -276,7 +278,7 @@ def self_test() -> None:
         legacy_baseline = dict(baseline)
         legacy_baseline["identity_version"] = LEGACY_IDENTITY_VERSION
         migration_report, migration_errors = evaluate(
-            root, legacy_baseline, identity_version="canonical-host-port-v1"
+            root, legacy_baseline, identity_version="connection-profile-v2"
         )
         assert not migration_errors, migration_errors
         assert migration_report["identity_policy"]["migration_detected"]
@@ -313,7 +315,7 @@ def self_test() -> None:
             **migration_floor_baseline["files"]["everything_part2.txt"], "lines": 20_000
         }
         _, migration_floor_errors = evaluate(
-            root, migration_floor_baseline, identity_version="canonical-host-port-v1"
+            root, migration_floor_baseline, identity_version="connection-profile-v2"
         )
         assert any("identity-migration 35% floor" in x for x in migration_floor_errors), migration_floor_errors
         assert over_limit_files({"large.bin": {"bytes": 11}}, 10) == [("large.bin", 11)]

@@ -439,7 +439,7 @@ namespace ProxyCollector.Collector
             return 8;
         }
 		
-        // Per-source yield accounting. Unique counts first-winner canonical host+port
+        // Per-source yield accounting. Unique counts first-winner connection profiles
         // entries; Corroborated counts endpoint/source-group associations where this feed
         // added a genuinely distinct upstream group to an already selected endpoint.
         // These are separate signals: a source can add no new winner but still corroborate.
@@ -1340,14 +1340,13 @@ namespace ProxyCollector.Collector
 
             GroupStart("🧹 Step 2/5 — Parsing & smart dedup");
             LogInfo("🧹 Parsing & smart dedup...");
-            // One canonical identity across the collector: normalized host/IP + port.
-            // Fetching is parallel, but source replay is serial in workflow URL order and
-            // source line order, so first occurrence is the priority winner.
-            var byEndpointPort = new Dictionary<string, ParsedProxy>(StringComparer.Ordinal);
-            var endpointSources = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            // One canonical identity per full connection profile. EndpointPortKey remains
+            // separate for endpoint-level DNS/TCP safety checks and grouping.
+            var byProfile = new Dictionary<string, ParsedProxy>(StringComparer.Ordinal);
+            var profileSources = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
             var uniqueProxies = new List<ParsedProxy>();
             int processed = 0, badHostFiltered = 0, placeholderFiltered = 0,
-                emptyCredFiltered = 0, invalidWireguardFiltered = 0, duplicateEndpointPorts = 0;
+                emptyCredFiltered = 0, invalidWireguardFiltered = 0, duplicateProfiles = 0;
 
             foreach (var url in urls)
             {
@@ -1355,9 +1354,8 @@ namespace ProxyCollector.Collector
                 if (!sourceSpool.HasSource(sourceIndex)) continue;
 
                 long parseSourceStartedAt = Stopwatch.GetTimestamp();
-                // Count each valid canonical host+port once within this feed. Unlike
-                // Unique, this is independent of which source appeared earlier.
-                var advertisedEndpointPorts = new HashSet<string>(StringComparer.Ordinal);
+                // Count distinct advertised profiles once within this individual source.
+                var advertisedProfiles = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var line in sourceSpool.ReadSourceLines(sourceIndex))
                 {
                     processed++;
@@ -1382,29 +1380,30 @@ namespace ProxyCollector.Collector
                         continue;
                     }
 
-                    string key = p.EndpointPortKey;
-                    if (advertisedEndpointPorts.Add(key)) sourceStats[url].AdvertisedUnique++;
-                    string sourceGroup = GetSourceDiversityGroup(url);
-                    if (!byEndpointPort.TryGetValue(key, out var kept))
+                    string key = p.ProfileKey;
+                    if (advertisedProfiles.Add(key)) sourceStats[url].AdvertisedUnique++;
+                    if (profileSources.TryGetValue(key, out var existingSources))
                     {
-                        p.IranTested = IsIranTestedSource(url);
-                        p.SourceCount = 1;
-                        p.SourceGroup = sourceGroup;
-                        byEndpointPort.Add(key, p);
-                        endpointSources[key] = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { sourceGroup };
-                        uniqueProxies.Add(p);
-                        sourceStats[url].Unique++;
+                        duplicateProfiles++;
+                        // Corroboration applies only to the same complete profile. A different
+                        // protocol, credential, SNI, transport, security mode, path or URI option
+                        // is a separate candidate even when host and port are identical.
+                        if (existingSources.Add(GetSourceDiversityGroup(url)))
+                        {
+                            byProfile[key].SourceCount = existingSources.Count;
+                            sourceStats[url].Corroborated++;
+                        }
                     }
                     else
                     {
-                        duplicateEndpointPorts++;
-                        // Corroboration is reporting/ranking metadata only. It never replaces
-                        // the first-source link, protocol, credentials, SNI or transport.
-                        if (endpointSources[key].Add(sourceGroup))
-                        {
-                            kept.SourceCount = endpointSources[key].Count;
-                            sourceStats[url].Corroborated++;
-                        }
+                        string sourceGroup = GetSourceDiversityGroup(url);
+                        p.IranTested = IsIranTestedSource(url);
+                        p.SourceCount = 1;
+                        p.SourceGroup = sourceGroup;
+                        byProfile.Add(key, p);
+                        profileSources[key] = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { sourceGroup };
+                        uniqueProxies.Add(p);
+                        sourceStats[url].Unique++;
                     }
                 }
                 sourceStats[url].ParseElapsedMs +=
@@ -1412,8 +1411,8 @@ namespace ProxyCollector.Collector
             }
 
             sourceSpool.Dispose();
-            LogInfo($"After canonical host/port dedup: {uniqueProxies.Count} unique " +
-                    $"({duplicateEndpointPorts} lower-priority duplicate endpoint/port entries discarded; " +
+            LogInfo($"After connection-profile dedup: {uniqueProxies.Count} unique profiles " +
+                    $"({duplicateProfiles} exact-profile repeats collapsed; " +
                     $"{badHostFiltered} bad host/port, {placeholderFiltered} placeholder credential, " +
                     $"{emptyCredFiltered} empty credential, {invalidWireguardFiltered} invalid WireGuard filtered)");
             GroupEnd();
@@ -1465,7 +1464,7 @@ namespace ProxyCollector.Collector
             int providerSuccesses = sourceStats.Values.Sum(st => Volatile.Read(ref st.ProviderSuccesses));
             int advertisedUniqueTotal = sourceStats.Values.Sum(st => Volatile.Read(ref st.AdvertisedUnique));
             int corroboratedTotal = sourceStats.Values.Sum(st => Volatile.Read(ref st.Corroborated));
-            LogInfo($"Source health: {sourceStats.Count} sources — {healthyCount} yielded parsed proxies, {fetchFailed} fetch-failed, {emptyBody} empty-body, {unparsedContent} fetched-but-unparsed, {parseGap} extracted-but-rejected; per-feed advertised unique endpoint associations={advertisedUniqueTotal}, first-winner contributions={sourceStats.Values.Sum(st => Volatile.Read(ref st.Unique))}, distinct-source corroborations={corroboratedTotal}; nested provider fetches succeeded={providerSuccesses}, failed={providerFailures}.");
+            LogInfo($"Source health: {sourceStats.Count} sources — {healthyCount} yielded parsed proxies, {fetchFailed} fetch-failed, {emptyBody} empty-body, {unparsedContent} fetched-but-unparsed, {parseGap} extracted-but-rejected; per-feed advertised unique profile associations={advertisedUniqueTotal}, first-winner contributions={sourceStats.Values.Sum(st => Volatile.Read(ref st.Unique))}, distinct-source corroborations={corroboratedTotal}; nested provider fetches succeeded={providerSuccesses}, failed={providerFailures}.");
 
             // Publish a machine-readable source audit alongside generated subscriptions.
             // This separates network reachability from parser yield and unique contribution.
@@ -1609,7 +1608,7 @@ namespace ProxyCollector.Collector
                 {
                     Link = cleanLink, Proto = proto, CountryCode = cc,
                     Continent = continent, Remark = remark, Host = p.Host,
-                    Port = p.Port, NodeId = HistKey(p.EndpointPortKey),
+                    Port = p.Port, NodeId = HistKey(p.ProfileKey),
                     Credential = p.Credential, PresharedKey = p.PresharedKey,
                     Sni = p.Sni, Network = p.Network, Security = p.Security,
                     VlessEncryption = NormalizeVlessEncryption(p.VlessEncryption),
@@ -1637,12 +1636,12 @@ namespace ProxyCollector.Collector
             if (finalCloudflareDropped > 0)
                 LogWarning($"Final-output Cloudflare/WARP safety filter dropped {finalCloudflareDropped} converted entries before any files were written.");
 
-            // Final safety guard uses the same canonical host+port identity and keeps
+            // Final safety guard uses the same canonical connection-profile identity and keeps
             // the first candidate; it never reselects by protocol, evidence or score.
             int finalDuplicateCount = finalProxies.Count;
             finalProxies = DeduplicateFinalProxies(finalProxies);
             if (finalDuplicateCount != finalProxies.Count)
-                LogSuccess($"Final endpoint/port audit: discarded {finalDuplicateCount - finalProxies.Count} repeated canonical host+port entry(ies) before category generation.");
+                LogSuccess($"Final profile audit: discarded {finalDuplicateCount - finalProxies.Count} repeated connection-profile entry(ies) before category generation.");
 
             await SaveAllCategories(finalProxies, sourceReportCsv);
             GroupEnd();
@@ -1929,17 +1928,27 @@ namespace ProxyCollector.Collector
         {
             if (maxCount <= 0) return new List<ParsedProxy>();
 
-            // Evidence first: current liveness evidence, then distinct-source consensus.
-            // Geography is only a tie-breaker, so a nearby single-source node cannot
-            // outrank a far-away node supported by substantially more distinct feeds.
-            return proxies
+            // Evidence first. Permit at most two distinct configurations per endpoint
+            // so alternate SNI/credentials/transport settings get a chance without allowing
+            // one popular server to consume the entire Xray probe budget.
+            var ranked = proxies
                 .Where(p => IsXrayCandidate(p) && int.TryParse(p.Port, out _))
                 .OrderByDescending(p => p.TlsVerified)
                 .ThenByDescending(p => p.IranTested)
                 .ThenByDescending(p => p.SourceCount)
-                .ThenBy(p => countryCache.TryGetValue(p.Host, out var cc) ? ProximityTier(cc) : 9)
-                .Take(maxCount)
-                .ToList();
+                .ThenBy(p => countryCache.TryGetValue(p.Host, out var cc) ? ProximityTier(cc) : 9);
+            var selected = new List<ParsedProxy>(Math.Min(maxCount, XrayTopN));
+            var perEndpoint = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var candidate in ranked)
+            {
+                string endpoint = candidate.EndpointPortKey;
+                perEndpoint.TryGetValue(endpoint, out int count);
+                if (count >= 2) continue;
+                perEndpoint[endpoint] = count + 1;
+                selected.Add(candidate);
+                if (selected.Count >= maxCount) break;
+            }
+            return selected;
         }
 
         private async Task XrayVerifyAsync(List<ParsedProxy> proxies,
@@ -2641,8 +2650,8 @@ namespace ProxyCollector.Collector
             }
 
             var pool = new List<ParsedProxy>();
-            // One Worker probe per canonical endpoint host/IP + port. The first
-            // source-priority profile supplies the SNI sent to the Worker.
+            // One Worker TLS probe per endpoint+effective-SNI pair. Different SNI
+            // variants at the same host/port receive independent edge verdicts.
             var seen = new HashSet<string>(StringComparer.Ordinal);
             int cfSkipped = 0;
             async Task AddToPoolAsync(ParsedProxy p)
@@ -2655,7 +2664,10 @@ namespace ProxyCollector.Collector
                         : await Resolver.ResolveAllAsync(p.Host);
                     if (addresses.Any(IsCloudflareIp)) { cfSkipped++; return; }
                 }
-                if (seen.Add(BuildEndpointPortKey(p.Host, p.Port)))
+                string effectiveSni = ResolveEffectiveSni(p.Protocol, p.Host, p.Security, p.Sni);
+                string tlsKey = BuildEndpointPortKey(p.Host, p.Port) + "\u001f" +
+                    NormalizeIdentityHost(effectiveSni);
+                if (seen.Add(tlsKey))
                     pool.Add(p);
             }
 
@@ -2698,6 +2710,20 @@ namespace ProxyCollector.Collector
             var sniUnconfirmedSamples = new ConcurrentQueue<int>();
             var edgeReasons = new ConcurrentDictionary<string, int>();
             var workerBuilds = new ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
+
+            // A Worker TLS handshake is an endpoint+SNI verdict, not a credential or
+            // transport verdict. Propagate each confirmed result to every supported
+            // profile sharing that exact endpoint and effective SNI.
+            var profilesByTlsTarget = proxies
+                .Where(p => IsTlsCandidate(p) && int.TryParse(p.Port, out _))
+                .GroupBy(p =>
+                {
+                    string effectiveSni = ResolveEffectiveSni(p.Protocol, p.Host, p.Security, p.Sni);
+                    return BuildEndpointPortKey(p.Host, p.Port) + "\u001f" +
+                        NormalizeIdentityHost(effectiveSni);
+                }, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
+
             var batches = pool.Select((p, i) => (Node: p, Idx: i))
                 .GroupBy(x => x.Idx / EdgeBatchSize).ToList();
 
@@ -2830,10 +2856,19 @@ namespace ProxyCollector.Collector
 
                                 // Only a TCP-connected result with confirmed SNI and a
                                 // recognized TLS outcome counts as an actual edge test.
-                                pool[id].EdgeTested = true;
+                                string effectiveSni = ResolveEffectiveSni(
+                                    pool[id].Protocol, pool[id].Host, pool[id].Security, pool[id].Sni);
+                                string tlsKey = BuildEndpointPortKey(pool[id].Host, pool[id].Port) +
+                                    "\u001f" + NormalizeIdentityHost(effectiveSni);
+                                if (profilesByTlsTarget.TryGetValue(tlsKey, out var matchingProfiles))
+                                    foreach (var profile in matchingProfiles)
+                                        profile.EdgeTested = true;
+
                                 if (string.Equals(tlsR, "ok", StringComparison.OrdinalIgnoreCase))
                                 {
-                                    pool[id].EdgeVerified = true;
+                                    if (matchingProfiles is not null)
+                                        foreach (var profile in matchingProfiles)
+                                            profile.EdgeVerified = true;
                                     Interlocked.Increment(ref ok);
                                 }
                                 else
@@ -3013,7 +3048,7 @@ namespace ProxyCollector.Collector
             var seenNow = new HashSet<string>(StringComparer.Ordinal);
             foreach (var p in alive)
             {
-                string key = HistKey(p.EndpointPortKey);
+                string key = HistKey(p.ProfileKey);
                 // Defensive first-wins handling for direct callers with repeated entries.
                 // A later duplicate does not own presence/stability state for this run.
                 if (!seenNow.Add(key))
@@ -4398,6 +4433,8 @@ namespace ProxyCollector.Collector
         public string SourceRemark { get; set; } = "";
         public string EndpointPortKey =>
             ProxyCollector.BuildEndpointPortKey(Host, Port, BaseLink, Protocol);
+        public string ProfileKey =>
+            ProxyCollector.BuildProfileKey(Host, Port, BaseLink, Protocol);
     }
 
     public class FinalProxy

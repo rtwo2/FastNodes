@@ -40,9 +40,11 @@ A few useful feeds, without making you dig through the whole collection.
 
 | Feed | A good choice when you want… | Open |
 |:--|:--|:--:|
-| ⚡ **Top ranked** | A balanced shortlist ranked using current test evidence, source quality, and diversity | [top.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top.txt) |
-| 🛡️ **Xray verified** | Nodes that completed a full Xray proxy round-trip in the latest collection | [verified.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/verified.txt) |
-| 🌐 **Top IPv6** | A ranked shortlist of IPv6-capable candidates | [top_ipv6.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top_ipv6.txt) |
+| ⚡ **Top ranked** | Current-run full Xray round-trip passes, ranked with diversity-aware backfill | [top.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top.txt) |
+| 🛡️ **Xray verified** | The complete set of profiles that passed a current-run Xray proxy round-trip | [verified.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/verified.txt) |
+| 🔎 **Discovery** | A wider pool without a current-run full Xray pass | [top_discovery.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top_discovery.txt) |
+| 🌐 **Top IPv6** | Current-run Xray-passed profiles with IPv6-capable advertised hosts | [top_ipv6.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top_ipv6.txt) |
+| 🌐 **IPv6 discovery** | Wider IPv6-capable candidates without current Xray success | [top_ipv6_discovery.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top_ipv6_discovery.txt) |
 | 📦 **Everything** | The broad collection after parsing and safety filters | [everything.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/everything.txt) |
 
 <details>
@@ -58,9 +60,19 @@ https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top.txt
 https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/verified.txt
 ```
 
+**Discovery**
+```text
+https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top_discovery.txt
+```
+
 **Top IPv6**
 ```text
 https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top_ipv6.txt
+```
+
+**IPv6 discovery**
+```text
+https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top_ipv6_discovery.txt
 ```
 
 **Everything**
@@ -69,7 +81,7 @@ https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/everything.txt
 ```
 </details>
 
-> **Tiny tip:** Start with Top ranked. If you need a wider pool, try Everything. If you specifically need IPv6, use Top IPv6.
+> **Tiny tip:** Start with Top ranked for current Xray evidence. Use Discovery for more candidates, or IPv6 discovery when you need IPv6 alternatives.
 
 ## 🔎 What does “verified” mean?
 
@@ -79,9 +91,11 @@ We keep different kinds of evidence separate. A TLS handshake is useful, but it 
 |:--|:--|
 | `verified.txt` | Xray completed a proxy round-trip over HTTPS with normal certificate/hostname validation and received the expected **HTTP 204** response during the current run. It may be empty when nothing passes. |
 | `verified_tls.txt` | A TLS handshake completed during the current run using the configured SNI. The probe intentionally does not validate certificate identity, so this is partial connectivity evidence, not proof of server identity or a working proxy. |
-| `top.txt` | Global shortlist using 55% full-roundtrip, 30% partial-connectivity, and 15% source/stability evidence lanes, with an IPv6 reservation and diversity caps. |
-| `top_ipv6.txt` | IPv6-capable shortlist using the same 55/30/15 evidence mix and source/provider/hostname/transport/protocol diversity controls. |
-| `stable.txt` | The selected canonical host+port representative has appeared in at least three consecutive collection runs. Any missing run resets its presence streak. Persistence is not a promise of reachability. |
+| `top.txt` | Current-run full Xray round-trip passes only, ranked with IPv6 preference and diversity-aware backfill. |
+| `top_discovery.txt` | Wider candidate pool without a current-run full Xray round-trip pass. |
+| `top_ipv6.txt` | Current-run full Xray round-trip passes from the IPv6-capable pool. |
+| `top_ipv6_discovery.txt` | Wider IPv6-capable candidate pool without current Xray success. |
+| `stable.txt` | The selected complete connection profile has appeared in at least three consecutive collection runs. Any missing run resets its presence streak. Persistence is not a promise of reachability. |
 | `curated.txt` | Trusted-source candidates, or candidates that are both stable and TLS-verified. |
 | `everything.txt` | One first-source-priority representative per canonical advertised host/IP + port that survives parsing and safety filters. Many entries are not individually verified. |
 
@@ -93,21 +107,21 @@ Both top feeds use the same evidence mix:
 - **30% — Partial connectivity:** useful TLS/connectivity signals, without pretending they prove a working tunnel.
 - **15% — Source and stability:** source quality and persistence, including candidates a remote runner cannot currently reach.
 
-### Single endpoint deduplication rule
+### Connection-profile identity and endpoint safety
 
-FastNodes keeps exactly one profile for each **canonical advertised host/IP + port**. The first valid occurrence in the workflow's configured Sources list wins; within that source, original line order decides. Fetching can remain parallel without changing the priority order used during parsing.
+FastNodes keeps one published entry for each **complete normalized connection profile**, not one entry for each host/port. The first valid occurrence of an exact profile in the configured Sources list wins; exact repeats from other sources add corroboration but do not replace it.
 
-Protocol, transport, path, SNI, TLS settings, password, UUID, REALITY key, WireGuard keys, plugins, and other configuration differences do not create a second entry for the same host+port. A different port is a different entry. Hostnames are normalized (case, trailing dot and IDNA); IP literals are normalized. A hostname and an IP literal remain separate even when DNS currently resolves them to the same address.
+Different protocols, credentials, SNI, transport, path, TLS/REALITY settings, VLESS Encryption, WireGuard keys, plugin options, and unknown connection-affecting URI parameters remain separate profiles even when they share the same advertised endpoint and port. Equivalent spelling differences—hostname case, numeric port formatting, query ordering, Base64 padding, and display-only remarks—are normalized when their semantics are known. Different ports remain separate.
 
-Later duplicates are discarded. Their presence may contribute to a distinct-source count, but no later candidate can replace the selected link or lend it credentials, SNI, test evidence or source-tested status. Even when the first valid candidate later fails a connectivity test, a lower-priority duplicate is not promoted. This deliberately favors deterministic source-list priority over trying every variant of one endpoint.
+Endpoint-level safety checks deliberately use the coarser host/port identity. DNS and TCP refusal results can apply to the shared network destination, while the collector still preserves alternate profiles for independent Xray testing and client export. TLS and Cloudflare edge handshake results are coalesced by endpoint plus effective SNI, because a custom SNI changes the handshake request.
 
-DNS is still used for safety, GeoIP and IPv4/IPv6 classification, but never changes the dedup key. The top feeds continue to rank the unique endpoint winners using their existing verification evidence, IPv6 reservation and diversity controls.
+The everything catalogue and its protocol, country, continent, transport, security, VLESS Encryption, and combined-profile categories are projections of the profile-complete catalogue. This applies to all supported protocol families, not just VLESS.
 
-The global feed also reserves its configured IPv6 share. When one evidence lane or diversity group cannot fill its allocation, other lanes can backfill available slots without turning off diversity controls.
+**Top-feed evidence is intentionally stricter than discovery.** top.txt and top_ipv6.txt contain only profiles with a full Xray proxy round-trip pass in the current run. Diversity caps guide the first selection pass, then relax in rank order if they would otherwise leave verified profiles out. top_discovery.txt and top_ipv6_discovery.txt hold candidates without current Xray success; TLS-only or source/stability evidence is never presented as a full round-trip pass.
 
-**A test result is a snapshot, not a promise.** Reachability can change after collection, and results depend on the runner's network location. A node that fails from the runner may still work from your ISP or country.
+**A test result is a snapshot, not a promise.** Reachability can change after collection, and results depend on the runner network location. A node that fails from the runner may still work from your ISP or country.
 
-The Cloudflare edge check sends each target's effective TLS SNI separately from its endpoint hostname. A custom-SNI result is credited only when the Worker applies and echoes the exact requested SNI. The edge Worker also requires certificate authorization, so its pass is stricter than the handshake-only `verified_tls.txt` check. Its build label is logged by the collector; see [the Worker contract](docs/EDGE-WORKER-CONTRACT.md) and [Worker tests](cloudflare/worker-core.test.mjs) before deploying an update.
+The Cloudflare edge check sends each target effective TLS SNI separately from its endpoint hostname. A custom-SNI result is credited only when the Worker applies and echoes the exact requested SNI. The edge Worker also requires certificate authorization, so its pass is stricter than the handshake-only verified_tls.txt check. See [the Worker contract](docs/EDGE-WORKER-CONTRACT.md) and [Worker tests](cloudflare/worker-core.test.mjs) before deploying an update.
 
 ### Protocol note: Mieru
 
@@ -194,7 +208,7 @@ Examples:
 
 **Important:** `ws` and `tcp` are transports, not encryption methods. `security/none` means no *outer* TLS/REALITY layer; a VLESS profile in that feed can still use the independent VLESS Encryption layer. The `mlkem768x25519plus` method is the hybrid ML-KEM-768 + X25519 VLESS Encryption handshake. Its final authentication token can use either X25519 (32 decoded bytes) or ML-KEM-768 (1,184 decoded bytes); both remain within the post-quantum handshake mode, but only the latter uses ML-KEM for the server-authentication key.
 
-All these feeds are projections of the existing canonical catalogue. The current first-source-wins host+port rule still selects only one configuration for an endpoint; another advertisement of the same host+port with a different transport, SNI, or credential can be discarded before these feeds are generated. The new directories classify the selected representative, not every possible same-endpoint alternative.
+All these feeds are projections of the complete profile catalogue. A VLESS WS/no-outer-TLS/ML-KEM profile remains separate from a TCP/TLS or different-credential profile at the same endpoint. The same preservation applies to VMess, Trojan, Shadowsocks, Hysteria, TUIC, AnyTLS, SOCKS, WireGuard, and the other supported families.
 
 ### Big feeds, little pieces
 

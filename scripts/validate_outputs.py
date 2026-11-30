@@ -1109,7 +1109,10 @@ def self_test() -> None:
         raise ValidationError("self-test collapsed different protocol/metadata variants at the same host+port")
     with tempfile.TemporaryDirectory() as duplicate_tmp:
         duplicate_path = pathlib.Path(duplicate_tmp) / "duplicate.txt"
-        duplicate_path.write_text(vless_a + "\n" + vless_b + "\n", encoding="utf-8")
+        duplicate_path.write_text(
+            vless_a + "#first-label\n" + vless_a + "#second-label\n",
+            encoding="utf-8",
+        )
         examples = duplicate_examples(duplicate_path)
         if not examples or "same canonical connection profile" not in examples[0]:
             raise ValidationError("self-test failed to explain semantic duplicate output entries")
@@ -1228,8 +1231,7 @@ def self_test() -> None:
         else:
             raise ValidationError("self-test allowed malformed JSON-as-Shadowsocks into a generated feed")
 
-    # Cross-protocol service identity: an SS SIP002 URI and an SSR Base64 payload
-    # with the same canonical host+port must not survive as two public rows.
+    # Different protocol families at one endpoint are separate connection profiles.
     cross_password = "QozzuzLs2W32"
     cross_ss = (
         "ss://"

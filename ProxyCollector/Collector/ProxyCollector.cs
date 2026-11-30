@@ -1612,6 +1612,7 @@ namespace ProxyCollector.Collector
                     Port = p.Port, NodeId = HistKey(p.EndpointPortKey),
                     Credential = p.Credential, PresharedKey = p.PresharedKey,
                     Sni = p.Sni, Network = p.Network, Security = p.Security,
+                    VlessEncryption = NormalizeVlessEncryption(p.VlessEncryption),
                     Path = p.Path, Flow = p.Flow, Pbk = p.Pbk, Sid = p.Sid,
                     ObfsPassword = p.ObfsPassword, Aid = p.Aid,
                     IranTested = p.IranTested, IsStable = p.IsStable,
@@ -2399,15 +2400,25 @@ namespace ProxyCollector.Collector
                 case "vless":
                 {
                     if (!IsValidVlessCredential(p.Credential)) return null;
-                    var user = new Dictionary<string, object?> { ["id"] = p.Credential, ["encryption"] = "none" };
+                    string vlessEncryption = NormalizeVlessEncryption(
+                        string.IsNullOrWhiteSpace(p.VlessEncryption)
+                            ? q.GetValueOrDefault("encryption", "none")
+                            : p.VlessEncryption);
+                    if (!IsSupportedVlessEncryptionForXray(vlessEncryption)) return null;
+                    var user = new Dictionary<string, object?>
+                    {
+                        ["id"] = p.Credential,
+                        ["encryption"] = vlessEncryption
+                    };
                     if (!string.IsNullOrWhiteSpace(p.Flow))
                     {
                         // These are the two flow values supported by current Xray outbounds.
-                        // Normalize case before emitting the enum-like value; accepting mixed
-                        // case but passing it through verbatim can still invalidate the batch.
+                        // VLESS Encryption is an independent inner layer and permits Vision
+                        // even when the outer stream security is "none".
                         string flow = p.Flow.Trim().ToLowerInvariant();
                         if (flow is not ("xtls-rprx-vision" or "xtls-rprx-vision-udp443") ||
-                            (!tls && !reality))
+                            (!tls && !reality &&
+                             vlessEncryption.Equals("none", StringComparison.OrdinalIgnoreCase)))
                             return null;
                         user["flow"] = flow;
                     }
@@ -3649,6 +3660,9 @@ namespace ProxyCollector.Collector
                         }
 
                         string flow = ob.TryGetProperty("flow", out var fl) ? fl.GetString() ?? "" : "";
+                        string vlessEncryption = type == "vless"
+                            ? GetJsonString(ob, "encryption", "none")
+                            : "";
                         string transport = "tcp", path = "", hostHeader = "", serviceName = "", earlyDataHeaderName = "";
                         string obfsType = "", obfsPassword = "", upMpbs = "", downMpbs = "";
                         bool zeroRttHandshake = false;
@@ -3713,7 +3727,7 @@ namespace ProxyCollector.Collector
                                     hostHeader, fingerprint, alpn, vmessCipher,
                                     serviceName, earlyData, earlyDataHeaderName, allowInsecure),
                             "vless" when !string.IsNullOrEmpty(uuid) =>
-                                $"vless://{Uri.EscapeDataString(uuid)}@{uriServer}:{port}?{Query(("security", realityPbk.Length > 0 ? "reality" : tls ? "tls" : "none"), ("type", transport), ("sni", sni), ("path", path), ("host", hostHeader), ("flow", flow), ("fp", fingerprint), ("alpn", alpn), ("pbk", realityPbk), ("sid", realitySid), ("serviceName", serviceName), ("allowInsecure", allowInsecure ? "1" : ""))}#{remark}",
+                                $"vless://{Uri.EscapeDataString(uuid)}@{uriServer}:{port}?{Query(("security", realityPbk.Length > 0 ? "reality" : tls ? "tls" : "none"), ("type", transport), ("encryption", vlessEncryption), ("sni", sni), ("path", path), ("host", hostHeader), ("flow", flow), ("fp", fingerprint), ("alpn", alpn), ("pbk", realityPbk), ("sid", realitySid), ("serviceName", serviceName), ("allowInsecure", allowInsecure ? "1" : ""))}#{remark}",
                             "trojan" when !string.IsNullOrEmpty(password) =>
                                 $"trojan://{Uri.EscapeDataString(password)}@{uriServer}:{port}?{Query(("security", realityPbk.Length > 0 ? "reality" : tls ? "tls" : "none"), ("sni", sni), ("type", transport), ("path", path), ("host", hostHeader), ("fp", fingerprint), ("alpn", alpn), ("pbk", realityPbk), ("sid", realitySid), ("serviceName", serviceName), ("allowInsecure", allowInsecure ? "1" : ""))}#{remark}",
                             "hysteria2" or "hy2" when !string.IsNullOrEmpty(password) =>
@@ -4354,6 +4368,7 @@ namespace ProxyCollector.Collector
         public string Credential  { get; set; } = "";
         public string Network     { get; set; } = "tcp";
         public string Security    { get; set; } = "";
+        public string VlessEncryption { get; set; } = "none";
         public string Sni         { get; set; } = "";
         public string Path        { get; set; } = "";
         public string Pbk         { get; set; } = ""; // REALITY/WireGuard peer public key
@@ -4395,6 +4410,7 @@ namespace ProxyCollector.Collector
         public string  Sni              { get; set; } = "";
         public string  Network          { get; set; } = "tcp";
         public string  Security         { get; set; } = "";
+        public string  VlessEncryption  { get; set; } = "none";
         public string  Path             { get; set; } = "";
         public string  Flow             { get; set; } = "";
         public string  Pbk              { get; set; } = "";

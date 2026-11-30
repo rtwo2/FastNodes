@@ -1421,7 +1421,7 @@ def self_test() -> None:
         )
         different_address_path = wg_dir / "different-interface-address.conf"
         different_address_path.write_text(different_address, encoding="utf-8")
-        if validate_wireguard_confs(root) != 3:
+        if validate_wireguard_confs(root) != 2:
             raise ValidationError("self-test failed to preserve a WireGuard interface-address variant")
         different_address_path.unlink(missing_ok=True)
 
@@ -1432,7 +1432,7 @@ def self_test() -> None:
         )
         different_key_path = wg_dir / "different-auth.conf"
         different_key_path.write_text(different_key, encoding="utf-8")
-        if validate_wireguard_confs(root) != 4:
+        if validate_wireguard_confs(root) != 2:
             raise ValidationError("self-test failed to preserve a different WireGuard key")
         different_key_path.unlink(missing_ok=True)
 

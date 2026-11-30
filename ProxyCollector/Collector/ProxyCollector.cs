@@ -2400,10 +2400,12 @@ namespace ProxyCollector.Collector
                 case "vless":
                 {
                     if (!IsValidVlessCredential(p.Credential)) return null;
+                    // The original URI is authoritative when available. This also
+                    // protects manually constructed ParsedProxy instances whose new
+                    // structured field has not been populated by a caller.
                     string vlessEncryption = NormalizeVlessEncryption(
-                        string.IsNullOrWhiteSpace(p.VlessEncryption)
-                            ? q.GetValueOrDefault("encryption", "none")
-                            : p.VlessEncryption);
+                        q.GetValueOrDefault("encryption",
+                            string.IsNullOrWhiteSpace(p.VlessEncryption) ? "none" : p.VlessEncryption));
                     if (!IsSupportedVlessEncryptionForXray(vlessEncryption)) return null;
                     var user = new Dictionary<string, object?>
                     {

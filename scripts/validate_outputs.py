@@ -845,7 +845,10 @@ def validate_wireguard_confs(root: pathlib.Path) -> int:
     directory = root / "wireguard"
     if not directory.exists():
         return 0
-    paths = sorted(directory.rglob("*.conf"))
+    paths = sorted(
+        path for path in directory.rglob("*")
+        if path.is_file() and path.suffix.lower() == ".conf"
+    )
     if not paths:
         # The collector may create this directory before discovering that every
         # candidate has invalid key material. An empty directory is valid only when
@@ -856,14 +859,19 @@ def validate_wireguard_confs(root: pathlib.Path) -> int:
                 f"{directory}: WireGuard YAML exists but no matching .conf files were generated"
             )
         return 0
-    seen: dict[tuple, pathlib.Path] = {}
+    seen: list[tuple[tuple, pathlib.Path]] = []
     for path in paths:
         identity = validate_wireguard_conf(path)
-        if identity in seen:
+        duplicate = next(
+            ((prior_path, prior_identity) for prior_identity, prior_path in seen
+             if prior_identity == identity),
+            None,
+        )
+        if duplicate is not None:
             raise ValidationError(
-                f"{path}: duplicate WireGuard profile already emitted as {seen[identity]}"
+                f"{path}: duplicate WireGuard profile already emitted as {duplicate[0]}"
             )
-        seen[identity] = path
+        seen.append((identity, path))
     return len(paths)
 
 
@@ -1399,15 +1407,23 @@ def self_test() -> None:
         # Copy the already validated file byte-for-byte so this fixture can only
         # exercise the semantic duplicate guard, not serialization differences.
         exact_duplicate_path.write_bytes(wg_conf_path.read_bytes())
-        if validate_wireguard_conf(wg_conf_path) != validate_wireguard_conf(exact_duplicate_path):
+        duplicate_identity_a = validate_wireguard_conf(wg_conf_path)
+        duplicate_identity_b = validate_wireguard_conf(exact_duplicate_path)
+        if duplicate_identity_a != duplicate_identity_b:
             raise ValidationError("self-test setup error: byte-identical WireGuard files had different profile identities")
+        scanned_conf_paths = sorted(
+            path for path in wg_dir.rglob("*")
+            if path.is_file() and path.suffix.lower() == ".conf"
+        )
+        if wg_conf_path not in scanned_conf_paths or exact_duplicate_path not in scanned_conf_paths:
+            raise ValidationError(f"self-test setup error: WireGuard duplicate scan missed one of two files: {scanned_conf_paths}")
         try:
             validate_wireguard_confs(root)
         except ValidationError as exc:
             if "duplicate WireGuard profile" not in str(exc):
                 raise
         else:
-            raise ValidationError("self-test failed to reject an exact duplicate WireGuard profile")
+            raise ValidationError(f"self-test failed to reject an exact duplicate WireGuard profile (scan found {len(scanned_conf_paths)} files)")
         finally:
             exact_duplicate_path.unlink(missing_ok=True)
 

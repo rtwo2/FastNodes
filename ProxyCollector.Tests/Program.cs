@@ -1456,7 +1456,9 @@ internal static class Program
         string convertedSocksV6 = convertedSingbox.Single(x => x.StartsWith("socks5://[2001:4860:4860::8888]:1083", StringComparison.Ordinal));
         Checks.That(CollectorType.ParseProxyLine(convertedSocksV6) is not null,
             "sing-box SOCKS conversion brackets IPv6 endpoints so the generated URI remains parseable");
-        string convertedVless = convertedSingbox.Single(x => x.StartsWith("vless://", StringComparison.Ordinal));
+        string convertedVless = convertedSingbox.Single(x =>
+            x.StartsWith("vless://", StringComparison.Ordinal) &&
+            x.Contains("vless.example.net", StringComparison.Ordinal));
         Checks.That(convertedVless.Contains("host=ws-vless.example.net", StringComparison.Ordinal) &&
                     convertedVless.Contains("fp=chrome", StringComparison.Ordinal) &&
                     convertedVless.Contains("alpn=h2", StringComparison.Ordinal) &&

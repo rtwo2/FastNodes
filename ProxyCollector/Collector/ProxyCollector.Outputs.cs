@@ -88,7 +88,8 @@ namespace ProxyCollector.Collector
             // old creation loop, and File.WriteAllLinesAsync never creates intermediate
             // directories, so the first protocols/vless.txt write crashed the run.
             foreach (var d in new[]
-                     { "protocols", "countries", "continents", "transports", "security", "vless_encryption", "profiles" })
+                     { "protocols", "countries", "continents", "transports", "security",
+                       "vless_encryption", "vless_encryption/authentication", "profiles" })
                 Directory.CreateDirectory(Path.Combine(sub, d));
 
             // Pick one canonical representative per endpoint + port + effective SNI + auth.
@@ -297,6 +298,13 @@ namespace ProxyCollector.Collector
             {
                 await WriteTxt(Path.Combine(sub, "vless_encryption", g.Key), g.ToList());
                 LogSuccess($"  → vless_encryption/{g.Key} ({g.Count()})");
+            }
+
+            foreach (var g in vlessProfiles.GroupBy(GetVlessEncryptionAuthenticationCategory)
+                .OrderBy(g => g.Key, StringComparer.Ordinal))
+            {
+                await WriteTxt(Path.Combine(sub, "vless_encryption", "authentication", g.Key), g.ToList());
+                LogSuccess($"  → vless_encryption/authentication/{g.Key} ({g.Count()})");
             }
 
             foreach (var g in catalogueProfiles.GroupBy(GetConnectionProfileCategory)
@@ -698,6 +706,16 @@ namespace ProxyCollector.Collector
                 GetTransportCategory(proxy),
                 GetOuterSecurityCategory(proxy),
                 GetVlessEncryptionCategory(proxy));
+
+        internal static string GetVlessEncryptionAuthenticationCategory(FinalProxy proxy)
+        {
+            if (NormalizeProto(proxy.Proto) != "vless") return "not-applicable";
+            string encryption = (proxy.VlessEncryption ?? "").Trim();
+            if (encryption.Length == 0)
+                encryption = ParseProxyLine(proxy.Link)?.VlessEncryption ?? "none";
+            return TryGetVlessEncryptionAuthenticationKind(encryption, out string kind)
+                ? kind : "other";
+        }
 
         internal static int GetTopEvidenceLane(FinalProxy p) =>
             p.XrayVerified ? 0 :
@@ -1344,7 +1362,7 @@ namespace ProxyCollector.Collector
         {
             var topLinks = top.Select(x => x.Link).ToHashSet(StringComparer.Ordinal);
             var topIpv6Links = topIpv6.Select(x => x.Link).ToHashSet(StringComparer.Ordinal);
-            const string header = "diagnostic_rank,node_id,host,port,protocol,transport,outer_security,vless_encryption,evidence_tier,evidence_level,selection_lane,top_selection_score,probe_limited_protocol,stable,verification_status,score,tls_status,xray_status,edge_status,source_tested,source_count,source_group,provider_group,hostname_group,transport_group,presence_streak,tls_success_streak,xray_success_streak,in_top_txt,in_top_ipv6_txt";
+            const string header = "diagnostic_rank,node_id,host,port,protocol,transport,outer_security,vless_encryption,vless_encryption_authentication,evidence_tier,evidence_level,selection_lane,top_selection_score,probe_limited_protocol,stable,verification_status,score,tls_status,xray_status,edge_status,source_tested,source_count,source_group,provider_group,hostname_group,transport_group,presence_streak,tls_success_streak,xray_success_streak,in_top_txt,in_top_ipv6_txt";
 
             // The report grows with every collected node. Stream it directly through
             // gzip instead of keeping a 70–100+ MiB StringBuilder and plain CSV blob
@@ -1364,6 +1382,7 @@ namespace ProxyCollector.Collector
                         EscapeRankingCsv(p.Proto), EscapeRankingCsv(GetTransportCategory(p)),
                         EscapeRankingCsv(GetOuterSecurityCategory(p)),
                         EscapeRankingCsv(GetVlessEncryptionCategory(p)),
+                        EscapeRankingCsv(GetVlessEncryptionAuthenticationCategory(p)),
                         p.EvidenceTier.ToString(CultureInfo.InvariantCulture),
                         EscapeRankingCsv(GetEvidenceLevel(p)), EscapeRankingCsv(GetTopEvidenceLaneName(p)),
                         CalculateTopSelectionScore(p).ToString(CultureInfo.InvariantCulture),

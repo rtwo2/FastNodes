@@ -940,6 +940,58 @@ internal static class Program
         var encodedVlessUser = (Dictionary<string, object?>)encodedVlessUsers[0];
         Checks.Equal(encodedCustomVlessId, (string)encodedVlessUser["id"]!,
             "decoded custom VLESS ID reaches the generated Xray outbound unchanged");
+
+        const string mlkemClientEncryption =
+            "mlkem768x25519plus.native.0rtt.100-111-1111.75-0-111.50-0-3333.ptjHQxBQxTJ9MWr2cd5qWIflBSACHOevTauCQwa_71U";
+        var vlessWsMlkem = CollectorType.ParseProxyLine(
+            $"vless://{validVlessUuid}@mlkem-ws.example.net:443?security=none&type=ws&encryption={Uri.EscapeDataString(mlkemClientEncryption)}&path=%2Fws&flow=xtls-rprx-vision");
+        Checks.That(vlessWsMlkem is not null,
+            "VLESS WS with no outer TLS and an ML-KEM VLESS Encryption layer parses");
+        Checks.Equal(mlkemClientEncryption, vlessWsMlkem!.VlessEncryption,
+            "the complete VLESS Encryption client value is preserved");
+        Checks.That(CollectorType.IsSupportedVlessEncryptionForXray(mlkemClientEncryption),
+            "the documented ML-KEM-768 hybrid client setting is eligible for Xray validation");
+        Checks.That(!CollectorType.IsSupportedVlessEncryptionForXray("mlkem768x25519plus.native"),
+            "an incomplete VLESS Encryption setting is skipped before it can poison a shared Xray batch");
+        var vlessWsMlkemOutbound = CollectorType.BuildXrayOutbound(vlessWsMlkem, "vless-ws-mlkem")!;
+        var mlkemSettings = (Dictionary<string, object?>)vlessWsMlkemOutbound["settings"]!;
+        var mlkemVnext = (List<object>)mlkemSettings["vnext"]!;
+        var mlkemEndpoint = (Dictionary<string, object?>)mlkemVnext[0];
+        var mlkemUsers = (List<object>)mlkemEndpoint["users"]!;
+        var mlkemUser = (Dictionary<string, object?>)mlkemUsers[0];
+        Checks.Equal(mlkemClientEncryption, (string)mlkemUser["encryption"]!,
+            "Xray outbound uses the node's actual VLESS Encryption value instead of hardcoding none");
+        Checks.Equal("xtls-rprx-vision", (string)mlkemUser["flow"]!,
+            "VLESS Encryption allows Vision without an outer TLS/REALITY layer");
+        var mlkemStream = (Dictionary<string, object?>)vlessWsMlkemOutbound["streamSettings"]!;
+        Checks.Equal("ws", (string)mlkemStream["network"]!,
+            "ML-KEM VLESS Encryption does not replace the independent WebSocket transport");
+        Checks.That(!mlkemStream.ContainsKey("security"),
+            "security=none remains no outer TLS/REALITY when VLESS Encryption is enabled");
+
+        var profileCategories = new ProxyCollector.Collector.FinalProxy
+        {
+            Link = vlessWsMlkem.BaseLink, Proto = "vless", Network = vlessWsMlkem.Network,
+            Security = vlessWsMlkem.Security, VlessEncryption = vlessWsMlkem.VlessEncryption,
+            Pbk = vlessWsMlkem.Pbk
+        };
+        Checks.Equal("ws", CollectorType.GetTransportCategory(profileCategories),
+            "WebSocket is classified as a transport, not as a security layer");
+        Checks.Equal("none", CollectorType.GetOuterSecurityCategory(profileCategories),
+            "the absence of outer TLS/REALITY is kept distinct from VLESS Encryption");
+        Checks.Equal("mlkem768x25519plus", CollectorType.GetVlessEncryptionCategory(profileCategories),
+            "ML-KEM VLESS Encryption receives its own category");
+        Checks.Equal("vless-ws-none-mlkem768x25519plus",
+            CollectorType.GetConnectionProfileCategory(profileCategories),
+            "the combined profile category describes protocol, transport, outer security and VLESS Encryption");
+        Checks.Equal("quic", CollectorType.GetTransportCategory(new ProxyCollector.Collector.FinalProxy
+        {
+            Proto = "hysteria2", Network = "udp"
+        }), "Hysteria2 is grouped with QUIC transports");
+        Checks.Equal("native", CollectorType.GetOuterSecurityCategory(new ProxyCollector.Collector.FinalProxy
+        {
+            Proto = "wireguard", Network = "udp"
+        }), "WireGuard is classified as protocol-native tunnel security");
         Checks.That(CollectorType.ParseProxyLine(
             "vmess://not-a-uuid@valid-vmess.example.net:443?security=tls") is not null,
             "short custom VMess IDs remain valid as documented by Xray");
@@ -1260,6 +1312,12 @@ internal static class Program
               }
             },
             {
+              "type": "vless", "tag": "vless-mlkem-ws", "server": "vless-mlkem.example.net",
+              "server_port": 443, "uuid": "01234567-89ab-cdef-0123-456789abcdef",
+              "encryption": "mlkem768x25519plus.native.0rtt.100-111-1111.75-0-111.50-0-3333.ptjHQxBQxTJ9MWr2cd5qWIflBSACHOevTauCQwa_71U",
+              "transport": { "type": "ws", "path": "/ws" }
+            },
+            {
               "type": "hysteria2", "tag": "hy2-options", "server": "hy2.example.net",
               "server_port": 8443, "password": "hy2-secret",
               "obfs": { "type": "salamander", "password": "obfs-secret" },
@@ -1296,8 +1354,8 @@ internal static class Program
         """;
         var convertedSingbox = CollectorType.DecodeAndExtractLines(
             singboxJson, "https://example.net/config.json");
-        Checks.Equal(8, convertedSingbox.Count,
-            "sing-box conversion preserves VMess, VLESS, Hysteria2, plugin-based Shadowsocks, SOCKS4 and SOCKS5 outbounds including IPv6");
+        Checks.Equal(9, convertedSingbox.Count,
+            "sing-box conversion preserves VMess, VLESS including ML-KEM, Hysteria2, plugin-based Shadowsocks, SOCKS4 and SOCKS5 outbounds including IPv6");
         string convertedVmess = convertedSingbox.Single(x => x.StartsWith("vmess://", StringComparison.Ordinal));
         string convertedVmessJson = Encoding.UTF8.GetString(Convert.FromBase64String(convertedVmess["vmess://".Length..]));
         using (var convertedVmessDoc = JsonDocument.Parse(convertedVmessJson))
@@ -1351,6 +1409,13 @@ internal static class Program
         Checks.That(convertedVlessParsed is not null, "converted VLESS link remains parseable");
         Checks.Equal("tls-vless.example.net", convertedVlessParsed!.Sni,
             "converted VLESS retains the configured TLS SNI");
+        string convertedVlessMlkem = convertedSingbox.Single(x =>
+            x.Contains("vless-mlkem.example.net", StringComparison.Ordinal));
+        var convertedVlessMlkemParsed = CollectorType.ParseProxyLine(convertedVlessMlkem);
+        Checks.That(convertedVlessMlkemParsed is not null,
+            "sing-box VLESS Encryption conversion remains parseable");
+        Checks.Equal(mlkemClientEncryption, convertedVlessMlkemParsed!.VlessEncryption,
+            "sing-box VLESS outbound encryption field survives conversion into the share link");
         string convertedHy2 = convertedSingbox.Single(x => x.StartsWith("hysteria2://", StringComparison.Ordinal));
         Checks.That(convertedHy2.Contains("obfs=salamander", StringComparison.Ordinal) &&
                     convertedHy2.Contains("obfs-password=obfs-secret", StringComparison.Ordinal) &&

@@ -949,8 +949,15 @@ internal static class Program
             "VLESS WS with no outer TLS and an ML-KEM VLESS Encryption layer parses");
         Checks.Equal(mlkemClientEncryption, vlessWsMlkem!.VlessEncryption,
             "the complete VLESS Encryption client value is preserved");
+        var sameEndpointNoEncryption = CollectorType.ParseProxyLine(
+            $"vless://{validVlessUuid}@mlkem-ws.example.net:443?security=none&type=ws&path=%2Fws");
+        Checks.Equal(sameEndpointNoEncryption!.EndpointPortKey, vlessWsMlkem.EndpointPortKey,
+            "the existing host+port-only endpoint identity remains unchanged by VLESS Encryption");
         Checks.That(CollectorType.IsSupportedVlessEncryptionForXray(mlkemClientEncryption),
             "the documented ML-KEM-768 hybrid client setting is eligible for Xray validation");
+        Checks.That(CollectorType.IsSupportedVlessEncryptionForXray(
+                "mlkem768x25519plus.native.1rtt." + new string('A', 1579)),
+            "full-size ML-KEM-768 authentication material is not incorrectly rejected by the probe guard");
         Checks.That(!CollectorType.IsSupportedVlessEncryptionForXray("mlkem768x25519plus.native"),
             "an incomplete VLESS Encryption setting is skipped before it can poison a shared Xray batch");
         var vlessWsMlkemOutbound = CollectorType.BuildXrayOutbound(vlessWsMlkem, "vless-ws-mlkem")!;
@@ -984,6 +991,34 @@ internal static class Program
         Checks.Equal("vless-ws-none-mlkem768x25519plus",
             CollectorType.GetConnectionProfileCategory(profileCategories),
             "the combined profile category describes protocol, transport, outer security and VLESS Encryption");
+        Checks.Equal("tcp", CollectorType.GetTransportCategory(new ProxyCollector.Collector.FinalProxy
+        {
+            Proto = "vless", Network = "tcp"
+        }), "TCP receives its own transport category");
+        Checks.Equal("grpc", CollectorType.GetTransportCategory(new ProxyCollector.Collector.FinalProxy
+        {
+            Proto = "vless", Network = "grpc"
+        }), "gRPC receives its own transport category");
+        Checks.Equal("httpupgrade", CollectorType.GetTransportCategory(new ProxyCollector.Collector.FinalProxy
+        {
+            Proto = "vless", Network = "httpupgrade"
+        }), "HTTPUpgrade receives its own transport category");
+        Checks.Equal("tls", CollectorType.GetOuterSecurityCategory(new ProxyCollector.Collector.FinalProxy
+        {
+            Proto = "vless", Security = "tls"
+        }), "TLS is classified as outer security");
+        Checks.Equal("reality", CollectorType.GetOuterSecurityCategory(new ProxyCollector.Collector.FinalProxy
+        {
+            Proto = "vless", Security = "reality"
+        }), "REALITY is classified separately from ordinary TLS");
+        Checks.Equal("none", CollectorType.GetVlessEncryptionCategory(new ProxyCollector.Collector.FinalProxy
+        {
+            Proto = "vless", VlessEncryption = "none"
+        }), "VLESS without its encryption layer is classified as none");
+        Checks.Equal("other", CollectorType.GetVlessEncryptionCategory(new ProxyCollector.Collector.FinalProxy
+        {
+            Proto = "vless", VlessEncryption = "future-method.value"
+        }), "unknown future VLESS encryption methods are kept in an explicit other category");
         Checks.Equal("quic", CollectorType.GetTransportCategory(new ProxyCollector.Collector.FinalProxy
         {
             Proto = "hysteria2", Network = "udp"

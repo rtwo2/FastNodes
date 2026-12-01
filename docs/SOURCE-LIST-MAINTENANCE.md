@@ -1,0 +1,92 @@
+# Source-list maintenance
+
+_Last reviewed: 1 December 2026_
+
+## Scope and method
+
+The Sources environment block in .github/workflows/collect.yml is a
+maintenance-managed priority snapshot. It is intentionally not rewritten
+automatically by production runs.
+
+This review compared:
+
+- the 1,206 configured source URLs;
+- the 14-snapshot per-source history in
+  sub/diagnostics/source-health-trends.csv;
+- per-feed endpoint coverage and corroboration in
+  sub/diagnostics/source-health.csv; and
+- the latest completed collection's source-health artifact (run #1216).
+
+The latest run's source-health stage reported all 1,206 feeds as healthy. Its
+later output-validation failure was unrelated to source fetching; see
+production run #1216:
+https://github.com/rtwo2/FastNodes/actions/runs/46547722660
+
+The cleanup rule was deliberately conservative. A URL was removed only when
+another configured URL addressed the exact same GitHub repository, branch and
+file, and the history showed the duplicate alias never added first-winner
+contribution or independent corroboration. We did not use first-winner counts
+alone to remove a distinct feed.
+
+## Removed alias-only entries
+
+Each removed URL below is an alternate spelling of the retained URL. The pair
+had the same parsed and advertised-unique counts in the source-health snapshot;
+the removed spelling was classified as overlap-only, with 14/14 successful
+fetches, 14/14 zero first-winner contributions, and zero corroboration in the
+bounded history.
+
+| Removed duplicate URL | Retained equivalent URL |
+|---|---|
+| https://raw.githubusercontent.com/Mahdi0024/ProxyCollector/master/sub/proxies.txt | https://raw.githubusercontent.com/Mahdi0024/ProxyCollector/refs/heads/master/sub/proxies.txt |
+| https://raw.githubusercontent.com/mohamadfg-dev/telegram-v2ray-configs-collector/main/category/vless.txt | https://raw.githubusercontent.com/mohamadfg-dev/telegram-v2ray-configs-collector/refs/heads/main/category/vless.txt |
+| https://raw.githubusercontent.com/miladtahanian/V2RayCFGDumper/main/sub.txt | https://raw.githubusercontent.com/miladtahanian/V2RayCFGDumper/refs/heads/main/sub.txt |
+| https://raw.githubusercontent.com/NiREvil/vless/main/sub/exclave-wg.txt | https://raw.githubusercontent.com/NiREvil/vless/refs/heads/main/sub/exclave-wg.txt |
+| https://raw.githubusercontent.com/Pawdroid/Free-servers/main/sub | https://raw.githubusercontent.com/Pawdroid/Free-servers/refs/heads/main/sub |
+| https://raw.githubusercontent.com/Leon406/SubCrawler/main/sub/share/a11 | https://raw.githubusercontent.com/Leon406/SubCrawler/refs/heads/main/sub/share/a11 |
+| https://raw.githubusercontent.com/NiREvil/vless/main/sub/v2rayng-wg.txt | https://raw.githubusercontent.com/NiREvil/vless/refs/heads/main/sub/v2rayng-wg.txt |
+| https://raw.githubusercontent.com/FLAT447/v2ray-lists/main/BLACK_FULL.txt | https://raw.githubusercontent.com/FLAT447/v2ray-lists/refs/heads/main/BLACK_FULL.txt |
+| https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/refs/heads/main/subscriptions/v2ray/all_sub.txt | https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/all_sub.txt |
+| https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/refs/heads/main/subscriptions/v2ray/super-sub.txt | https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/super-sub.txt |
+
+Result: 10 alias URLs removed; 1,196 source URLs remain. No distinct
+repository/file feed was removed.
+
+## Feeds deliberately retained
+
+Several sources were flagged by historical fetch-failure rates but recovered
+in the latest run. They were retained because their current contribution was
+material:
+
+- gitverse.ru/.../MishaLan.txt: latest run parsed 815 configurations,
+  advertised 780 distinct endpoint associations, and added 224 corroboration
+  associations.
+- free-sub.indevs.in/star: latest run parsed 41 configurations, advertised
+  38 endpoint associations, and contributed 29 first-winner plus 9
+  corroboration associations.
+- gitverse.ru/.../AetrisVPN_Black_list/configs.txt: latest run parsed 209
+  configurations, advertised 202 endpoint associations, and contributed 169
+  first-winner plus 33 corroboration associations.
+
+These examples are why the review did not automatically remove sources based
+on a historical failure label.
+
+## Ongoing safeguards
+
+scripts/check_source_list.py checks for duplicate GitHub raw-file aliases
+in both CI and the collection preflight. It normalizes equivalent
+/main/, /refs/heads/main/, and GitHub web /raw/ routes while keeping
+branch names, file-path case and query strings significant.
+
+For future source maintenance:
+
+1. Review the latest source-health CSV and 14-run trend history together.
+2. Consider order-independent advertised coverage and cross-repository
+   corroboration, not only first-winner contribution.
+3. Review endpoint/profile limitations before deleting protocol-specific
+   feeds. Host/port health counts do not measure every distinct connection
+   profile, credential, SNI, transport or WireGuard key.
+4. Keep useful independent corroborators even when they add few first-winner
+   nodes.
+5. Remove exact aliases without waiting for a production run to rediscover
+   the duplicated download.

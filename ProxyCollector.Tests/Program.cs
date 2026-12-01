@@ -1941,6 +1941,13 @@ internal static class Program
         Checks.That(localNoiseA is not null && localNoiseB is not null &&
                     localNoiseA.ProfileKey == localNoiseB.ProfileKey,
             "display labels, DNS, MTU, query order and equivalent URI casing do not split one VLESS profile");
+        var omittedDefaultPort = CollectorType.ParseProxyLine(
+            "vless://same-secret@profile-normalization.example.net?security=tls&type=ws&sni=front-one.example.net&path=%2Fedge&fp=chrome");
+        var explicitDefaultPort = CollectorType.ParseProxyLine(
+            "vless://same-secret@profile-normalization.example.net:443?security=tls&type=ws&sni=front-one.example.net&path=%2Fedge&fp=chrome");
+        Checks.That(omittedDefaultPort is not null && explicitDefaultPort is not null &&
+                    omittedDefaultPort.ProfileKey == explicitDefaultPort.ProfileKey,
+            "omitted and explicit default VLESS ports normalize to one connection profile");
         var localDifferentPort = CollectorType.ParseProxyLine(
             "trojan://two@profile-normalization.example.net:8443?sni=front-two.example.net");
         Checks.That(localDifferentPort is not null &&

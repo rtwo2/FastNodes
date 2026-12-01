@@ -515,7 +515,14 @@ def _canonical_profile_token(line: str, scheme: str) -> str:
             userinfo = quote(raw_credential, safe="") + "@"
         host = _normalize_identity_host(parsed.hostname)
         host_text = f"[{host}]" if ":" in host else host
-        port_text = f":{parsed.port}" if parsed.port is not None else ""
+        default_ports = {
+            "socks": 1080, "socks4": 1080, "socks5": 1080,
+            "brook": 9999, "snell": 61825, "wireguard": 51820,
+        }
+        effective_port = parsed.port
+        if effective_port is None and scheme != "mieru":
+            effective_port = default_ports.get(scheme, 443)
+        port_text = f":{effective_port}" if effective_port is not None else ""
         path = unquote(parsed.path)
         pairs = []
         for raw_pair in parsed.query.split("&") if parsed.query else []:
@@ -1245,6 +1252,10 @@ def self_test() -> None:
     )
     if semantic_subscription_identity(vless_a) != semantic_subscription_identity(vless_local_preferences):
         raise ValidationError("self-test failed to collapse non-connection VLESS metadata variants")
+    vless_default_port = "vless://same-secret@same.example.net?security=tls&type=ws&sni=front.example.net&path=%2Fedge&fp=chrome"
+    vless_explicit_default_port = "vless://same-secret@same.example.net:443?security=tls&type=ws&sni=front.example.net&path=%2Fedge&fp=chrome"
+    if semantic_subscription_identity(vless_default_port) != semantic_subscription_identity(vless_explicit_default_port):
+        raise ValidationError("self-test failed to normalize an omitted default port")
     with tempfile.TemporaryDirectory() as duplicate_tmp:
         duplicate_path = pathlib.Path(duplicate_tmp) / "duplicate.txt"
         duplicate_path.write_text(

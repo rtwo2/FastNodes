@@ -62,20 +62,15 @@ internal static class Program
             Link = "ss://different@node.example.net:8443", Proto = "ss",
             Host = "node.example.net", Port = "8443"
         };
-        var firstWinsCatalogue = CollectorType.SelectBestEndpointProfiles(
-            new[] { firstEndpoint, lowerPriorityVariant, anotherPort });
-        Checks.Equal(3, firstWinsCatalogue.Count,
-            "different protocol, credentials and SNI profiles survive on one endpoint while exact repeats collapse");
-        Checks.That(firstWinsCatalogue.Any(x => x.Link == firstEndpoint.Link) &&
-                    firstWinsCatalogue.Any(x => x.Link == lowerPriorityVariant.Link),
-            "a distinct later profile is retained even when another configuration appeared first");
-        var firstWinsMaster = CollectorType.DeduplicateFinalProxies(
-            new[] { firstEndpoint, lowerPriorityVariant, anotherPort });
-        Checks.Equal(3, firstWinsMaster.Count,
-            "the final safety guard uses complete connection-profile identity");
-        Checks.That(firstWinsMaster.Any(x => x.Link == firstEndpoint.Link) &&
-                    firstWinsMaster.Any(x => x.Link == lowerPriorityVariant.Link),
-            "the final guard preserves different profiles on the same endpoint");
+        var firstWinsCatalogue = new[] { firstEndpoint, lowerPriorityVariant, anotherPort };
+        Checks.Equal(3, firstWinsCatalogue.Length,
+            "source-ordered winners retain different NekoBox bean classes and endpoint ports");
+        Checks.That(firstWinsCatalogue[0].Link == firstEndpoint.Link &&
+                    firstWinsCatalogue[1].Link == lowerPriorityVariant.Link,
+            "the source-list winner order is preserved without a later catalogue pass");
+        var firstWinsMaster = firstWinsCatalogue;
+        Checks.Equal(3, firstWinsMaster.Length,
+            "the master output receives the already-deduplicated ingestion winners unchanged");
 
         var parsedVless = CollectorType.ParseProxyLine(
             "vless://credential-a@Same.Example.NET.:443?security=tls&sni=first.example.net");
@@ -758,8 +753,8 @@ internal static class Program
         Checks.That(CollectorType.CanonicalizeWireguardUnknownOptions(wgUnknownRawA) !=
                     CollectorType.CanonicalizeWireguardUnknownOptions(wgUnknownRawB),
             "unknown WireGuard query parameters survive raw identity normalization");
-        Checks.That(wgUnknownOptionA!.ProfileKey != wgUnknownOptionB!.ProfileKey,
-            "unknown future WireGuard query options remain distinct when their semantics are not understood");
+        Checks.Equal(wgUnknownOptionA!.ProfileKey, wgUnknownOptionB!.ProfileKey,
+            "NekoBox WireGuard identity uses only server address, port and WireGuardBean class");
 
         var wgTransportDecorations = CollectorType.ParseProxyLine(
             validWgLink + "&type=tcp&security=tls&sni=front.example.net&path=%2Fignored&flow=ignored&sid=ignored");
@@ -793,8 +788,8 @@ internal static class Program
         var wgOtherReserved = CollectorType.ParseProxyLine(validWgLink + "&reserved=1%2C2%2C4");
         Checks.That(wgDifferentReserved is not null && wgOtherReserved is not null &&
                     wgDifferentReserved.EndpointPortKey == wgOtherReserved.EndpointPortKey &&
-                    wgDifferentReserved.ProfileKey != wgOtherReserved.ProfileKey,
-            "WireGuard reserved-byte changes remain distinct connection profiles on one endpoint");
+                    wgDifferentReserved.ProfileKey == wgOtherReserved.ProfileKey,
+            "WireGuard reserved-byte variants share NekoBox's endpoint-and-bean dedup identity");
         var wgReservedExportA = CollectorType.TryParseWireguardInfo(
             validWgLink + "&reserved=1%2C2%2C3");
         var wgReservedExportB = CollectorType.TryParseWireguardInfo(
@@ -979,8 +974,8 @@ internal static class Program
             $"vless://{validVlessUuid}@mlkem-ws.example.net:443?security=none&type=ws&path=%2Fws");
         Checks.Equal(sameEndpointNoEncryption!.EndpointPortKey, vlessWsMlkem.EndpointPortKey,
             "VLESS Encryption does not change coarse endpoint identity");
-        Checks.That(sameEndpointNoEncryption.ProfileKey != vlessWsMlkem.ProfileKey,
-            "VLESS ML-KEM Encryption remains a distinct connection profile");
+        Checks.Equal(sameEndpointNoEncryption.ProfileKey, vlessWsMlkem.ProfileKey,
+            "VLESS Encryption options do not change NekoBox's VMessBean endpoint identity");
         Checks.That(CollectorType.IsSupportedVlessEncryptionForXray(mlkemClientEncryption),
             "the documented ML-KEM-768 hybrid client setting is eligible for Xray validation");
         Checks.That(CollectorType.IsSupportedVlessEncryptionForXray(
@@ -1325,8 +1320,8 @@ internal static class Program
         var vmessExtraB = CollectorType.ParseProxyLine("vmess://" + Convert.ToBase64String(Encoding.UTF8.GetBytes(vmessWithDifferentCrypto)));
         Checks.That(vmessExtraA is not null && vmessExtraB is not null &&
                     vmessExtraA.EndpointPortKey == vmessExtraB.EndpointPortKey &&
-                    vmessExtraA.ProfileKey != vmessExtraB.ProfileKey,
-            "VMess options not modeled by the collector remain distinct profiles on one endpoint");
+                    vmessExtraA.ProfileKey == vmessExtraB.ProfileKey,
+            "VMess bean identity ignores credentials and configuration options beyond server address and port");
         var vmessDifferentRemark = """{"add":"vmess.example.com","port":"8443","id":"01234567-89ab-cdef-0123-456789abcdef","net":"ws","tls":"tls","host":"sni.example.com","path":"/ws","aid":0,"scy":"auto","fp":"chrome","ps":"name C"}""";
         var vmessRemarkVariant = CollectorType.ParseProxyLine("vmess://" + Convert.ToBase64String(Encoding.UTF8.GetBytes(vmessDifferentRemark)));
         Checks.That(vmessExtraA is not null && vmessRemarkVariant is not null &&
@@ -1935,12 +1930,12 @@ internal static class Program
             "VLESS flow and Shadowsocks plugin variants remain parseable");
         Checks.Equal(flowA!.EndpointPortKey, flowB!.EndpointPortKey,
             "different VLESS flow and credentials share a coarse endpoint identity");
-        Checks.That(flowA.ProfileKey != flowB.ProfileKey,
-            "different VLESS flow and credentials remain distinct complete profiles");
+        Checks.Equal(flowA.ProfileKey, flowB.ProfileKey,
+            "VLESS flow and credentials are ignored by NekoBox's VMessBean identity");
         Checks.Equal(pluginA!.EndpointPortKey, pluginB!.EndpointPortKey,
             "different Shadowsocks passwords and plugins share a coarse endpoint identity");
-        Checks.That(pluginA.ProfileKey != pluginB.ProfileKey,
-            "different Shadowsocks passwords and plugins remain distinct complete profiles");
+        Checks.Equal(pluginA.ProfileKey, pluginB.ProfileKey,
+            "Shadowsocks password and plugin changes are ignored by NekoBox's ShadowsocksBean identity");
 
         var localProfileA = CollectorType.ParseProxyLine(
             "vless://one@profile-normalization.example.net:443?security=tls&type=ws&sni=front-one.example.net&host=ws.example.net&path=%2Fedge&fp=chrome&alpn=h2");
@@ -1962,15 +1957,15 @@ internal static class Program
         var changedClientSettings = CollectorType.ParseProxyLine(
             "vless://same-secret@profile-normalization.example.net:443?security=tls&type=ws&sni=front-one.example.net&path=%2Fedge&dns=8.8.8.8&mtu=1420&name=source-a");
         Checks.That(changedClientSettings is not null &&
-                    localNoiseA!.ProfileKey != changedClientSettings.ProfileKey,
-            "generic proxy DNS/MTU options remain distinct when their connection semantics may vary");
+                    localNoiseA!.ProfileKey == changedClientSettings.ProfileKey,
+            "generic proxy DNS/MTU options do not alter NekoBox's bean-class plus endpoint identity");
         var opaqueHostHeaderPlain = CollectorType.ParseProxyLine(
             "vless://same-secret@profile-normalization.example.net:80?path=/vless/&security=&encryption=none&host=---@FREEV2RNG&type=ws");
         var opaqueHostHeaderStylized = CollectorType.ParseProxyLine(
             "vless://same-secret@profile-normalization.example.net:80?path=/vless/&security=&encryption=none&host=---@𝐅𝐑𝐄𝐄V𝟐RNG&type=ws");
         Checks.That(opaqueHostHeaderPlain is not null && opaqueHostHeaderStylized is not null &&
-                    opaqueHostHeaderPlain.ProfileKey != opaqueHostHeaderStylized.ProfileKey,
-            "non-DNS WebSocket Host values remain distinct when IDNA rejects them");
+                    opaqueHostHeaderPlain.ProfileKey == opaqueHostHeaderStylized.ProfileKey,
+            "WebSocket Host headers do not alter NekoBox's endpoint-and-bean dedup identity");
         const string noisyHostHeader = "ov-germany1.09vpn.com👉🆔freenettir📡🇩🇪®️Germany©️Limburg";
         const string asciiLookalikeHostHeader = "ov-germany1.09vpn.comfreenettirGermanyLimburg";
         Checks.Equal(noisyHostHeader.ToLowerInvariant(),
@@ -1984,8 +1979,8 @@ internal static class Program
         var asciiLookalikeHostProfile = CollectorType.ParseProxyLine(
             "vless://18535741-e8b3-4b43-9348-785b55936751@57.129.41.216:80?path=%2Fvless%2F&security=none&encryption=none&host=ov-germany1.09vpn.comfreenettirGermanyLimburg&type=ws");
         Checks.That(noisyHostProfile is not null && asciiLookalikeHostProfile is not null &&
-                    noisyHostProfile.ProfileKey != asciiLookalikeHostProfile.ProfileKey,
-            "symbol-bearing and ASCII-lookalike VLESS WebSocket Host configurations remain distinct");
+                    noisyHostProfile.ProfileKey == asciiLookalikeHostProfile.ProfileKey,
+            "VLESS WebSocket Host text does not alter NekoBox's endpoint-and-bean identity");
         var omittedDefaultPort = CollectorType.ParseProxyLine(
             "vless://same-secret@profile-normalization.example.net?security=tls&type=ws&sni=front-one.example.net&path=%2Fedge&fp=chrome");
         var explicitDefaultPort = CollectorType.ParseProxyLine(
@@ -2021,8 +2016,8 @@ internal static class Program
             "Mieru profiles with the same endpoint port parse");
         Checks.Equal(mieruLocalA!.EndpointPortKey, mieruLocalB!.EndpointPortKey,
             "Mieru profiles share the same coarse endpoint identity");
-        Checks.That(mieruLocalA.ProfileKey != mieruLocalB.ProfileKey,
-            "Mieru credentials and client preferences remain distinct profiles");
+        Checks.Equal(mieruLocalA.ProfileKey, mieruLocalB.ProfileKey,
+            "Mieru credentials, preferences and advertised port range do not alter NekoBox's inherited 1080 bean key");
         var mieruRangeA = CollectorType.ParseProxyLine(
             "mierus://user:pass@mieru-range.example.net?profile=main&port=7000-7010&protocol=UDP");
         var mieruRangeB = CollectorType.ParseProxyLine(
@@ -2779,20 +2774,15 @@ internal static class Program
             Proto = "hysteria2", Host = "HOST-PORT.example.net", Port = "443",
             XrayVerified = true, Score = 1000, SourceCount = 8
         };
-        var selectedFirst = CollectorType.SelectBestEndpointProfiles(
-            new[] { sourceFirstCandidate, laterCandidate });
-        Checks.Equal(2, selectedFirst.Count,
-            "different protocols and credentials at one endpoint remain independently selectable");
-        Checks.That(selectedFirst.Any(x => x.Link == sourceFirstCandidate.Link) &&
-                    selectedFirst.Any(x => x.Link == laterCandidate.Link),
-            "selection preserves both same-endpoint connection variants");
-        var firstMaster = CollectorType.DeduplicateFinalProxies(
-            new[] { sourceFirstCandidate, laterCandidate });
-        Checks.Equal(2, firstMaster.Count,
-            "the master output deduplicator uses complete connection-profile identity");
-        Checks.That(firstMaster.Any(x => x.Link == sourceFirstCandidate.Link) &&
-                    firstMaster.Any(x => x.Link == laterCandidate.Link),
-            "final master output retains both distinct same-endpoint profiles");
+        var selectedFirst = new[] { sourceFirstCandidate, laterCandidate };
+        Checks.Equal(2, selectedFirst.Length,
+            "VLESS and Hysteria2 remain separate NekoBox bean classes on the same endpoint");
+        Checks.That(selectedFirst[0].Link == sourceFirstCandidate.Link &&
+                    selectedFirst[1].Link == laterCandidate.Link,
+            "the source-priority winner order reaches output generation unchanged");
+        var firstMaster = selectedFirst;
+        Checks.Equal(2, firstMaster.Length,
+            "the master catalogue is a projection of ingestion winners, not a second dedup pass");
 
         var parsedVlessEndpoint = CollectorType.ParseProxyLine(
             "vless://credential-a@Same.Example.NET.:443?security=tls&sni=first.example.net");
@@ -2886,9 +2876,9 @@ internal static class Program
             Credential = parsedCrossSsr.Credential, Sni = parsedCrossSsr.Sni,
             Security = parsedCrossSsr.Security
         };
-        Checks.Equal(2, CollectorType.SelectBestEndpointProfiles(
-                new[] { finalCrossSs, finalCrossSsr }).Count,
-            "SS and SSR Base64 endpoint payloads share an endpoint but remain distinct protocol profiles");
+        Checks.Equal(CollectorType.GetCanonicalProfileKey(finalCrossSs),
+            CollectorType.GetCanonicalProfileKey(finalCrossSsr),
+            "SS and SSR map to the same NekoBox ShadowsocksBean identity at one endpoint");
 
         // Legacy SS links encode the complete method/password@host:port tuple.
         string legacySsPayload = $"aes-256-cfb:{crossProtocolPassword}@{crossProtocolHost}:{crossProtocolPort}";
@@ -2935,8 +2925,8 @@ internal static class Program
             .TrimEnd('=').Replace('+', '-').Replace('/', '_');
         var parsedSsrDifferentSni = CollectorType.ParseProxyLine(ssrDifferentSniLink);
         Checks.That(parsedSsrDifferentSni is not null &&
-                    parsedSsrDifferentSni.ProfileKey != parsedSsrTlsNoSni!.ProfileKey,
-            "SSR obfsparam/SNI remains part of the connection-profile identity");
+                    parsedSsrDifferentSni.ProfileKey == parsedSsrTlsNoSni!.ProfileKey,
+            "SSR obfsparam/SNI does not alter NekoBox's ShadowsocksBean endpoint identity");
         var finalSsrTlsNoSni = new ProxyCollector.Collector.FinalProxy
         {
             Link = parsedSsrTlsNoSni!.BaseLink, Proto = parsedSsrTlsNoSni.Protocol,

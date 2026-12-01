@@ -1317,7 +1317,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p state
-          printf '%s\n' 'connection-profile-v3' > state/endpoint-identity-version.txt
+          printf '%s\n' 'connection-profile-v4' > state/endpoint-identity-version.txt
 
       - name: Track source health trends and summarize ranking calibration
         if: ${{ success() && (inputs.source_limit == '' || inputs.source_limit == '0') }}

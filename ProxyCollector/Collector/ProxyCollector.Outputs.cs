@@ -906,7 +906,8 @@ namespace ProxyCollector.Collector
         private static string FormatTopSelectionDiagnostics(
             string feedName, TopSelectionDiagnostics diagnostics)
             => $"{feedName} diversity diagnostics: candidates={diagnostics.CandidateCount}, " +
-               $"selected={diagnostics.LaneSelected.Sum()}; " +
+               $"requested={diagnostics.RequestedCount}, selected={diagnostics.LaneSelected.Sum()}, " +
+               $"blocked-by-any-cap={diagnostics.LaneCapBlockedCandidates.Sum()}; " +
                $"caps source={diagnostics.SourceCap}, provider={diagnostics.ProviderCap}, " +
                $"hostname={diagnostics.HostnameCap}, transport={diagnostics.TransportCap}, protocol={diagnostics.ProtocolCap}; " +
                $"cap-blocked source={diagnostics.SourceCapBlockedCandidates}, " +

@@ -533,12 +533,13 @@ def _canonical_nekobox_vless_profile(line: str) -> str:
         def get(key: str) -> str | None:
             return params.get(key)
 
-        node_type = get("type") if get("type") is not None else "tcp"
-        if node_type == "h2" or get("headerType") == "http":
-            node_type = "http"
-        if not node_type.strip():
-            node_type = "tcp"
-        node_type = node_type.lower()
+        parser_type = get("type") if get("type") is not None else "tcp"
+        if parser_type == "h2" or get("headerType") == "http":
+            parser_type = "http"
+        # NekoBox+ selects the parser branch before initializeDefaultValues()
+        # lowercases the stored type. Keep both stages: type=WS is eventually stored
+        # as "ws", but its host/path/ed fields were not imported by the exact "ws" branch.
+        node_type = "tcp" if not parser_type.strip() else parser_type.lower()
 
         security = get("security") or ""
         if not security.strip():
@@ -574,15 +575,15 @@ def _canonical_nekobox_vless_profile(line: str) -> str:
             else ""
         )
         transport_host = ""
-        if node_type in {"http", "ws", "httpupgrade", "xhttp"}:
+        if parser_type in {"http", "ws", "httpupgrade", "xhttp"}:
             transport_host = get("host") or ""
             transport_path = get("path") if get("path") is not None else transport_path
-        elif node_type == "grpc":
+        elif parser_type == "grpc":
             transport_path = get("serviceName") if get("serviceName") is not None else transport_path
 
         ws_max_early_data = 0
         early_data_header_name = ""
-        if node_type == "ws" and get("ed") is not None:
+        if parser_type == "ws" and get("ed") is not None:
             try:
                 ws_max_early_data = int(get("ed") or "")
             except ValueError:
@@ -595,7 +596,7 @@ def _canonical_nekobox_vless_profile(line: str) -> str:
         kcp_tti = 0
         kcp_cwnd_multiplier = 0
         kcp_max_sending_window = 0
-        if node_type == "kcp":
+        if parser_type == "kcp":
             kcp_seed = get("seed") or ""
             if get("headerType") and (get("headerType") or "").strip():
                 kcp_header_type = get("headerType") or ""
@@ -615,7 +616,7 @@ def _canonical_nekobox_vless_profile(line: str) -> str:
 
         xhttp_mode = "auto"
         xhttp_extra = ""
-        if node_type == "xhttp":
+        if parser_type == "xhttp":
             if get("mode") and (get("mode") or "").strip():
                 xhttp_mode = get("mode") or "auto"
             extra = get("extra")
@@ -1498,10 +1499,19 @@ def self_test() -> None:
         raise ValidationError("self-test collapsed different protocol variants at the same host+port")
     vless_local_preferences = (
         "vless://same-secret@SAME.example.net.:443?path=%2Fedge&sni=front.example.net&"
-        "type=WS&security=tls&fp=CHROME&dns=8.8.8.8&mtu=1420&name=source-b"
+        "type=ws&security=tls&fp=CHROME&dns=8.8.8.8&mtu=1420&name=source-b"
     )
     if semantic_subscription_identity(vless_a) != semantic_subscription_identity(vless_local_preferences):
         raise ValidationError("self-test failed to match NekoBox+ handling of DNS/MTU and display-only VLESS query metadata")
+
+    vless_uppercase_transport = (
+        "vless://same-secret@same.example.net:443?security=tls&type=WS&sni=front.example.net&path=%2Fedge"
+    )
+    vless_lowercase_transport = (
+        "vless://same-secret@same.example.net:443?security=tls&type=ws&sni=front.example.net&path=%2Fedge"
+    )
+    if semantic_subscription_identity(vless_uppercase_transport) == semantic_subscription_identity(vless_lowercase_transport):
+        raise ValidationError("self-test failed to preserve NekoBox case-sensitive transport parsing before type normalization")
 
     vless_telegram_metadata = (
         "vless://00112233-4455-6677-8899-aabbccddeeff@mlkem.example.net:443"

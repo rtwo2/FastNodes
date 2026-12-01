@@ -616,59 +616,103 @@ def _canonical_profile_token(line: str, scheme: str) -> str:
         return f"{scheme}://{rest}"
 
 
+def _nekobox_bean_class(scheme: str) -> str:
+    """Concrete AbstractBean class used by NekoBox's Protocols.Deduplication."""
+    scheme = {
+        "hy2": "hysteria2",
+        "shadowsocks": "ss",
+        "wg": "wireguard",
+        "mierus": "mieru",
+    }.get(scheme.lower(), scheme.lower())
+    return {
+        "socks": "io.nekohasekai.sagernet.fmt.socks.SOCKSBean",
+        "socks4": "io.nekohasekai.sagernet.fmt.socks.SOCKSBean",
+        "socks5": "io.nekohasekai.sagernet.fmt.socks.SOCKSBean",
+        "http": "io.nekohasekai.sagernet.fmt.http.HttpBean",
+        "https": "io.nekohasekai.sagernet.fmt.http.HttpBean",
+        "ss": "io.nekohasekai.sagernet.fmt.shadowsocks.ShadowsocksBean",
+        "ssr": "io.nekohasekai.sagernet.fmt.shadowsocks.ShadowsocksBean",
+        "vless": "io.nekohasekai.sagernet.fmt.v2ray.VMessBean",
+        "vmess": "io.nekohasekai.sagernet.fmt.v2ray.VMessBean",
+        "trojan": "io.nekohasekai.sagernet.fmt.trojan.TrojanBean",
+        "trojan-go": "io.nekohasekai.sagernet.fmt.trojan_go.TrojanGoBean",
+        "hysteria": "io.nekohasekai.sagernet.fmt.hysteria.HysteriaBean",
+        "hysteria2": "io.nekohasekai.sagernet.fmt.hysteria.HysteriaBean",
+        "tuic": "io.nekohasekai.sagernet.fmt.tuic.TuicBean",
+        "naive": "io.nekohasekai.sagernet.fmt.naive.NaiveBean",
+        "ssh": "io.nekohasekai.sagernet.fmt.ssh.SSHBean",
+        "wireguard": "io.nekohasekai.sagernet.fmt.wireguard.WireGuardBean",
+        "anytls": "moe.matsuri.nb4a.proxy.anytls.AnyTLSBean",
+        "shadowtls": "moe.matsuri.nb4a.proxy.shadowtls.ShadowTLSBean",
+        "mieru": "io.nekohasekai.sagernet.fmt.mieru.MieruBean",
+    }.get(scheme, "moe.matsuri.nb4a.proxy.config.ConfigBean")
+
+
 def semantic_subscription_identity(line: str) -> tuple | None:
-    """Identity is endpoint + full normalized protocol/share-link configuration."""
+    """Mirror NekoBox's bean-class + endpoint dedup key, not URI semantics."""
     value = line.strip()
     if not URI_RE.fullmatch(value):
         return None
     scheme = value.split("://", 1)[0].lower()
-    scheme = {
-        "hy2": "hysteria2", "shadowsocks": "ss",
-        "wg": "wireguard", "mierus": "mieru",
-    }.get(scheme, scheme)
+    bean_class = _nekobox_bean_class(scheme)
+
+    # NekoBox's ConfigBean hashes only its config text, without endpoint/type.
+    # Unknown FastNodes-only schemes use their fragment-free URI as the opaque
+    # config payload because no corresponding NekoBox bean is available.
+    if bean_class == "moe.matsuri.nb4a.proxy.config.ConfigBean":
+        return ("config", value.split("#", 1)[0])
 
     if scheme == "wireguard":
-        return wireguard_uri_identity(value)
-    if scheme == "vmess" and "@" not in value.split("://", 1)[1].split("#", 1)[0]:
+        parsed_identity = wireguard_uri_identity(value)
+        if parsed_identity is None:
+            return None
+        host, _port, _profile = parsed_identity
+    elif scheme == "vmess" and "@" not in value.split("://", 1)[1].split("#", 1)[0]:
         endpoint = _vmess_json_identity(value)
+        if endpoint is None:
+            return None
+        host, _port = endpoint
     elif scheme == "ss":
         endpoint = _ss_identity(value)
+        if endpoint is None:
+            return None
+        host, _port = endpoint
     elif scheme == "ssr":
         endpoint = _ssr_identity(value)
+        if endpoint is None:
+            return None
+        host, _port = endpoint
     else:
         try:
             parsed = urlsplit(value)
             if not parsed.hostname or not _is_valid_share_host(parsed.hostname):
                 return None
             host = _normalize_identity_host(parsed.hostname)
-            if scheme == "mieru":
-                params = {key.lower(): item for key, item in parse_qsl(parsed.query, keep_blank_values=True)}
-                binding = params.get("port", "")
-                parts = binding.split("-", 1)
-                first = int(parts[0])
-                if not 1 <= first <= 65535:
-                    return None
-                port = first
-                if len(parts) == 2:
-                    last = int(parts[1])
-                    if last < first or last > 65535:
-                        return None
-                    port = f"{first}-{last}"
-            else:
-                defaults = {
-                    "socks": 1080, "socks4": 1080, "socks5": 1080,
-                    "brook": 9999, "snell": 61825, "wireguard": 51820,
-                }
-                port = parsed.port if parsed.port is not None else defaults.get(scheme, 443)
-            if isinstance(port, int) and not 1 <= port <= 65535:
-                return None
-            endpoint = (host, port)
-        except (ValueError, UnicodeError, IndexError):
+        except (ValueError, UnicodeError):
             return None
-    if endpoint is None:
-        return None
-    return endpoint[0], endpoint[1], scheme, _canonical_profile_token(value, scheme)
 
+    # HysteriaBean and MieruBean retain their advertised port/range in a
+    # separate serverPorts property. AbstractBean.serverPort stays at 1080,
+    # and NekoBox's exact hash therefore uses 1080 for those bean classes.
+    if scheme in {"hysteria", "hysteria2", "hy2", "mieru", "mierus"}:
+        server_port = 1080
+    else:
+        try:
+            parsed = urlsplit(value)
+            defaults = {
+                "socks": 1080, "socks4": 1080, "socks5": 1080,
+                "brook": 9999, "snell": 61825, "wireguard": 51820,
+            }
+            server_port = parsed.port if parsed.port is not None else defaults.get(scheme, 443)
+            if not isinstance(server_port, int) or not 1 <= server_port <= 65535:
+                return None
+        except (ValueError, UnicodeError):
+            return None
+
+    # NekoBox concatenates serverAddress + serverPort + bean.javaClass.toString()
+    # literally. It does not include credentials, transport, SNI, path, keys,
+    # protocol options, or URI-fragment labels.
+    return ("bean", host, str(server_port), bean_class)
 
 def duplicate_examples(path: pathlib.Path, limit: int = 3) -> list[str]:
     """Return concrete exact/semantic duplicate pairs for actionable CI diagnostics."""

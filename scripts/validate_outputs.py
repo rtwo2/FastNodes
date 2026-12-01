@@ -1173,8 +1173,8 @@ def self_test() -> None:
 
     wg_uri_a = "wireguard://private@wg.example.net:51820?pk=server&ip=10.0.0.2%2F32&dns=1.1.1.1&mtu=1280"
     wg_uri_b = "wireguard://private@wg.example.net:51820?mtu=1420&ip=10.0.0.3%2F32&pk=server&dns=8.8.8.8"
-    if semantic_subscription_identity(wg_uri_a) == semantic_subscription_identity(wg_uri_b):
-        raise ValidationError("self-test collapsed different WireGuard DNS/MTU profiles")
+    if semantic_subscription_identity(wg_uri_a) != semantic_subscription_identity(wg_uri_b):
+        raise ValidationError("self-test failed to collapse WireGuard client-local DNS/MTU/address variants")
     wg_uri_different_key = "wireguard://another-private@wg.example.net:51820?pk=server&ip=10.0.0.2%2F32"
     if semantic_subscription_identity(wg_uri_a) == semantic_subscription_identity(wg_uri_different_key):
         raise ValidationError("self-test collapsed WireGuard nodes with different keys at the same endpoint/port")
@@ -1185,7 +1185,13 @@ def self_test() -> None:
     vless_a = "vless://same-secret@same.example.net:443?security=tls&type=ws&sni=front.example.net&path=%2Fedge&fp=chrome&dns=1.1.1.1&mtu=1280&name=source-a"
     vless_b = "trojan://same-secret@same.example.net:443?sni=front.example.net&mtu=1420&name=source-b&dns=8.8.8.8"
     if semantic_subscription_identity(vless_a) == semantic_subscription_identity(vless_b):
-        raise ValidationError("self-test collapsed different protocol/metadata variants at the same host+port")
+        raise ValidationError("self-test collapsed different protocol variants at the same host+port")
+    vless_local_preferences = (
+        "vless://same-secret@SAME.example.net.:443?path=%2Fedge&sni=FRONT.EXAMPLE.NET&"
+        "type=WS&security=TLS&fp=CHROME&dns=8.8.8.8&mtu=1420&name=source-b"
+    )
+    if semantic_subscription_identity(vless_a) != semantic_subscription_identity(vless_local_preferences):
+        raise ValidationError("self-test failed to collapse non-connection VLESS metadata variants")
     with tempfile.TemporaryDirectory() as duplicate_tmp:
         duplicate_path = pathlib.Path(duplicate_tmp) / "duplicate.txt"
         duplicate_path.write_text(
@@ -1198,10 +1204,10 @@ def self_test() -> None:
     vless_other_port = vless_b.replace(":443", ":8443")
     if semantic_subscription_identity(vless_a) == semantic_subscription_identity(vless_other_port):
         raise ValidationError("self-test incorrectly collapsed different endpoint ports")
-    vless_other_sni = vless_b.replace("front.example.net", "other-front.example.net")
+    vless_other_sni = vless_a.replace("front.example.net", "other-front.example.net")
     if semantic_subscription_identity(vless_a) == semantic_subscription_identity(vless_other_sni):
         raise ValidationError("self-test collapsed different SNI values at the same host and port")
-    vless_other_password = vless_b.replace("same-secret", "different-secret")
+    vless_other_password = vless_a.replace("same-secret", "different-secret")
     if semantic_subscription_identity(vless_a) == semantic_subscription_identity(vless_other_password):
         raise ValidationError("self-test collapsed different credentials at the same host and port")
 
@@ -1212,8 +1218,8 @@ def self_test() -> None:
 
     ss_a = "ss://YWVzLTEyOC1nY206cHc=@same.example.net:8388?dns=1.1.1.1&mtu=1280"
     ss_b = "ss://YWVzLTEyOC1nY206cHc=@same.example.net:8388?mtu=1420&dns=8.8.8.8"
-    if semantic_subscription_identity(ss_a) == semantic_subscription_identity(ss_b):
-        raise ValidationError("self-test collapsed distinct Shadowsocks query variants")
+    if semantic_subscription_identity(ss_a) != semantic_subscription_identity(ss_b):
+        raise ValidationError("self-test failed to collapse Shadowsocks DNS/MTU-only variants")
     ss_other_password = "ss://YWVzLTEyOC1nY206b3RoZXI=@same.example.net:8388"
     if semantic_subscription_identity(ss_a) == semantic_subscription_identity(ss_other_password):
         raise ValidationError("self-test collapsed different Shadowsocks passwords at the same host and port")
@@ -1409,13 +1415,16 @@ def self_test() -> None:
             "PersistentKeepalive = 25\n"
             "MTU = 1380\n"
         )
-        # Duplicate the first endpoint+port in Clash YAML: this must be
-        # rejected even though the block name is different.
+        # Duplicate the first peer while changing only client-local settings.
+        # The validator must still recognize the same authenticated remote peer.
         duplicate_yaml = yaml + (
             '  - name: "WG exact duplicate profile"\n'
             '    type: wireguard\n'
             '    server: "2001:db8::1"\n'
             '    port: 51820\n'
+            '    ip: "10.0.0.3/32"\n'
+            '    dns: "8.8.8.8"\n'
+            '    mtu: 1420\n'
             '    persistent-keepalive: 0\n'
             '    reserved:\n'
             '      - 0\n'
@@ -1448,20 +1457,32 @@ def self_test() -> None:
         ).replace("MTU = 1380", "MTU = 1280")
         duplicate_path = wg_dir / "alternate-local-preferences.conf"
         duplicate_path.write_text(duplicate_conf, encoding="utf-8")
-        if validate_wireguard_confs(root) != 2:
-            raise ValidationError("self-test failed to preserve a WireGuard profile with different DNS/MTU")
-        duplicate_path.unlink(missing_ok=True)
+        try:
+            validate_wireguard_confs(root)
+        except ValidationError as exc:
+            if "duplicate WireGuard profile" not in str(exc):
+                raise
+        else:
+            raise ValidationError("self-test failed to collapse a WireGuard DNS/MTU-only duplicate")
+        finally:
+            duplicate_path.unlink(missing_ok=True)
 
-        # Interface addresses are part of each downloadable WireGuard profile.
+        # Interface address is also client-local and cannot create another peer.
         different_address = valid_conf.replace(
             "Address = 10.0.0.2/32, fd00::2/128",
             "Address = 10.0.0.3/32, fd00::2/128"
         )
         different_address_path = wg_dir / "different-interface-address.conf"
         different_address_path.write_text(different_address, encoding="utf-8")
-        if validate_wireguard_confs(root) != 2:
-            raise ValidationError("self-test failed to preserve a WireGuard interface-address variant")
-        different_address_path.unlink(missing_ok=True)
+        try:
+            validate_wireguard_confs(root)
+        except ValidationError as exc:
+            if "duplicate WireGuard profile" not in str(exc):
+                raise
+        else:
+            raise ValidationError("self-test failed to collapse a WireGuard interface-address-only duplicate")
+        finally:
+            different_address_path.unlink(missing_ok=True)
 
         # Private keys are part of the downloadable WireGuard profile identity.
         different_key = valid_conf.replace(
@@ -1473,6 +1494,17 @@ def self_test() -> None:
         if validate_wireguard_confs(root) != 2:
             raise ValidationError("self-test failed to preserve a different WireGuard key")
         different_key_path.unlink(missing_ok=True)
+
+        # Peer reserved bytes affect the handshake and remain identity material.
+        different_reserved = valid_conf.replace(
+            "AllowedIPs = 0.0.0.0/0, ::/0\n",
+            "AllowedIPs = 0.0.0.0/0, ::/0\nReserved = 1, 2, 4\n"
+        )
+        different_reserved_path = wg_dir / "different-reserved.conf"
+        different_reserved_path.write_text(different_reserved, encoding="utf-8")
+        if validate_wireguard_confs(root) != 2:
+            raise ValidationError("self-test failed to preserve different WireGuard reserved bytes")
+        different_reserved_path.unlink(missing_ok=True)
 
         exact_duplicate_path = wg_dir / "exact-duplicate.conf"
         # Copy the already validated file byte-for-byte so this fixture can only

@@ -69,7 +69,7 @@ def render(csv_path: pathlib.Path) -> str:
         f"- Parsed configurations before global deduplication/filtering: **{parsed:,}**",
         f"- Per-feed advertised unique connection-profile associations (order-independent): **{advertised_unique:,}**",
         f"- First-winner unique connection-profile contributions (source-order dependent): **{unique:,}**",
-        f"- Distinct-source corroboration associations: **{corroborated:,}**",
+        f"- Distinct-source connection-profile corroboration associations: **{corroborated:,}**",
         f"- Nested provider fetches: **{provider_ok:,} succeeded / {provider_bad:,} failed**",
         f"- Fetched but unparsed sources: **{len(fetched_unparsed):,}**",
         f"- Parsed sources adding no first-contributor nodes this run: **{len(parsed_zero_unique):,}**",
@@ -168,7 +168,7 @@ def self_test() -> None:
         assert "fetch-failed" in report and "20" in report
         assert "Parsed sources adding no first-contributor nodes this run: **2**" in report
         assert "Of those, sources adding independent corroboration: **1**" in report
-        assert "Distinct-source corroboration associations: **3**" in report
+        assert "Distinct-source connection-profile corroboration associations: **3**" in report
         assert "Slowest source fetch/provider processing" in report
         assert "Slowest source parsing/deduplication" in report
         print("Source-health summary self-tests passed.")

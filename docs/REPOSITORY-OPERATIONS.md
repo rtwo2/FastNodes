@@ -82,16 +82,16 @@ publication.
 The output snapshot stores `state/endpoint-identity-version.txt` alongside the
 generated feeds and history. The workflow reads this marker before collection,
 records it in the temporary output baseline, then writes the current value
-(`connection-profile-v3`) before running the health gate.
+(`connection-profile-v4`) before running the health gate.
 
 A missing/legacy marker compared with the current marker activates a migration-only
 Everything retention floor of 35% for that collection. This is intentionally lower
-than the normal same-policy 65% floor because the effective-profile policy merges
-known local-preference/display-only variants while preserving genuinely different
-connection configurations.
+than the normal same-policy 65% floor because the v4 identity policy applies the
+NekoBox+ parsed-bean projection to VLESS while preserving complete identities for
+the other protocol families.
 The absolute 10,000-line Everything minimum, top-feed minimum, per-file size ceiling,
 generated-subscription validation, and final Cloudflare/WARP audit are not bypassed.
-After a validated snapshot containing `connection-profile-v3` is published,
+After a validated snapshot containing `connection-profile-v4` is published,
 the normal 65% retention floor applies again. If the run fails before publication,
 the old marker remains on `outputs` and the migration allowance remains pending.
 The currently published snapshot is still the old `canonical-host-port-v1`

@@ -1573,8 +1573,8 @@ def self_test() -> None:
         "?path=/vless/&security=none&encryption=none"
         "&host=ov-germany1.09vpn.com%EF%BF%BD%9&type=ws"
     )
-    if semantic_subscription_identity(malformed_utf8_host_link) == semantic_subscription_identity(replacement_host_link):
-        raise ValidationError("self-test collapsed distinct malformed UTF-8 and replacement-character Host values")
+    if semantic_subscription_identity(malformed_utf8_host_link) != semantic_subscription_identity(replacement_host_link):
+        raise ValidationError("self-test failed to match NekoBox+ replacement-character decoding for malformed UTF-8 query values")
     vless_display_only = vless_a.replace("name=source-a", "name=source-b")
     if semantic_subscription_identity(vless_a) != semantic_subscription_identity(vless_display_only):
         raise ValidationError("self-test failed to collapse a display-label-only VLESS variant")

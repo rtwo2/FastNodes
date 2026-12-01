@@ -48,8 +48,10 @@ bounded history.
 | https://raw.githubusercontent.com/FLAT447/v2ray-lists/main/BLACK_FULL.txt | https://raw.githubusercontent.com/FLAT447/v2ray-lists/refs/heads/main/BLACK_FULL.txt |
 | https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/refs/heads/main/subscriptions/v2ray/all_sub.txt | https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/all_sub.txt |
 | https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/refs/heads/main/subscriptions/v2ray/super-sub.txt | https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/super-sub.txt |
+| https://raw.githubusercontent.com/aqayerez/MatnOfficial-VPN/refs/heads/main/MatnOfficial#MatnOfficial | https://raw.githubusercontent.com/aqayerez/MatnOfficial-VPN/refs/heads/main/MatnOfficial |
+| https://raw.githubusercontent.com/AzadNetCH/Clash/main/AzadNet.txt#(AzadNet.t.me) | https://raw.githubusercontent.com/AzadNetCH/Clash/refs/heads/main/AzadNet.txt |
 
-Result: 10 alias URLs removed; 1,196 source URLs remain. No distinct
+Result: 12 alias URLs removed; 1,194 source URLs remain. No distinct
 repository/file feed was removed.
 
 ## Feeds deliberately retained
@@ -75,8 +77,9 @@ on a historical failure label.
 
 scripts/check_source_list.py checks for duplicate GitHub raw-file aliases
 in both CI and the collection preflight. It normalizes equivalent
-/main/, /refs/heads/main/, and GitHub web /raw/ routes while keeping
-branch names, file-path case and query strings significant.
+/main/, /refs/heads/main/, and GitHub web /raw/ routes, and ignores URL
+fragments because HTTP does not send them to the server. Branch names,
+file-path case and query strings remain significant.
 
 For future source maintenance:
 

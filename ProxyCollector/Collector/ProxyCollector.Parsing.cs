@@ -1013,14 +1013,20 @@ namespace ProxyCollector.Collector
             int separator = value.IndexOf("://", StringComparison.Ordinal);
             if (separator <= 0) return value;
 
-            string scheme = NormalizeProto(string.IsNullOrWhiteSpace(protocol) ? value[..separator] : protocol!);
+            string sourceScheme = value[..separator].ToLowerInvariant();
+            string scheme = NormalizeProto(string.IsNullOrWhiteSpace(protocol) ? sourceScheme : protocol!);
             string rest = value[(separator + 3)..];
 
-            // VLESS identity intentionally follows NekoBox+'s parsed bean hash: only
-            // fields its VLESS importer actually stores participate. Public-feed labels
-            // such as Telegram=..., unsupported query keys, and ignored per-transport
-            // options must not prevent the same effective NekoBox profile from collapsing.
-            if (TryCanonicalizeNekoBoxShareProfile(value, scheme, out string nekoBoxIdentity))
+            // Use the scheme actually dispatched by NekoBox. FastNodes aliases such as
+            // shadowsocks:// and mieru:// are not NekoBox import schemes and must not be
+            // silently treated as ss:// or mierus://.
+            if (sourceScheme is "shadowsocks" or "brook" or "mieru" or "naive")
+                return "nekobox-unimportable:" + sourceScheme + ":" + value;
+
+            // NekoBox identity is the parsed bean hash. Its typed bean projection decides
+            // which source labels/query fields matter, and aliases collapse only when the
+            // actual NekoBox parser dispatches them into the same bean type.
+            if (TryCanonicalizeNekoBoxShareProfile(value, sourceScheme, out string nekoBoxIdentity))
                 return nekoBoxIdentity;
 
             // WireGuard exports are compared by their effective peer identity, not
@@ -1419,9 +1425,9 @@ namespace ProxyCollector.Collector
                                 case "grpc":
                                     streamPath = GetOr("serviceName", "");
                                     if (Get("authority") is string authority && authority.Length > 0)
-                                        customOutbound = JsonSerializer.Serialize(new object?[]
+                                        customOutbound = JsonSerializer.Serialize(new
                                         {
-                                            "transport", authority
+                                            transport = new { authority }
                                         });
                                     break;
                                 case "xhttp":
@@ -1438,7 +1444,7 @@ namespace ProxyCollector.Collector
 
                         var fields = new List<object?>
                         {
-                            host, uri.Port > 0 ? uri.Port : Port(8388), method, password, plugin, false,
+                            host, uri.Port > 0 ? uri.Port : Port(443), method, password, plugin, false,
                             false, false, 0, 8, 0, 4, 4, false, 100, 100
                         };
                         if (streamConfigured && (normalizedType != "tcp" || streamSecurity != "none"))
@@ -1620,8 +1626,10 @@ namespace ProxyCollector.Collector
                         int keepalive = IntOr(WgGet("persistent_keepalive_interval"));
                         string reserved = WgGet("reserved");
                         int[] reservedNumbers = reserved.Split('-', StringSplitOptions.RemoveEmptyEntries)
-                            .Select(x => IntOr(x, -1)).Where(x => x >= 0).Take(3).ToArray();
-                        reserved = reservedNumbers.Length == 3 ? string.Join(",", reservedNumbers) : "";
+                            .Select(x => IntOr(x, -1)).ToArray();
+                        reserved = reservedNumbers.Length == 3 && reservedNumbers.All(x => x >= 0)
+                            ? string.Join(",", reservedNumbers)
+                            : "";
                         identity = NekoKey("wireguard", new object?[]
                         {
                             host, Port(-1), localAddress, WgGet("private_key"), peerKey, psk,

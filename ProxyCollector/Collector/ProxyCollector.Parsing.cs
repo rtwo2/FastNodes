@@ -989,16 +989,72 @@ namespace ProxyCollector.Collector
             return JsonSerializer.Serialize(new[] { canonicalHost, canonicalPort });
         }
 
-        // Endpoint identity remains coarse for network safety checks. Public feed
-        // identity includes the full connection configuration to preserve working variants.
+        // Mirrors NekoBox's Protocols.Deduplication.hash() at the pinned upstream
+        // implementation: ConfigBean compares its config text; every other bean
+        // compares serverAddress + serverPort + the concrete Java bean class name.
+        // Deliberately do not include credentials, transport, SNI, path, flow, keys,
+        // protocol options, or display labels when NekoBox's bean class ignores them.
         internal static string BuildProfileKey(string? host, string? port, string? link, string? protocol)
         {
-            string endpoint = BuildEndpointPortKey(host, port, link, protocol);
-            string normalizedProtocol = NormalizeProto(protocol ?? "");
-            string canonicalLink = CanonicalizeProfileLink(link, normalizedProtocol);
-            string material = JsonSerializer.Serialize(new[] { endpoint, normalizedProtocol, canonicalLink });
-            return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(material)));
+            string beanClass = GetNekoBoxBeanClassName(protocol);
+            if (beanClass == NekoBoxConfigBeanClass)
+            {
+                string config = (link ?? "").Trim();
+                int fragment = config.IndexOf('#');
+                return fragment >= 0 ? config[..fragment] : config;
+            }
+
+            // Match NekoBox's literal concatenation. Its identity does not add
+            // separators, canonicalize host spelling, or hash the value.
+            return string.Concat(host ?? "", port ?? "", beanClass);
         }
+
+        private const string NekoBoxConfigBeanClass =
+            "class moe.matsuri.nb4a.proxy.config.ConfigBean";
+
+        internal static string GetNekoBoxBeanClassName(string? protocol)
+        {
+            string scheme = NormalizeProto(protocol ?? "");
+            return scheme switch
+            {
+                "socks" or "socks4" or "socks5" =>
+                    "class io.nekohasekai.sagernet.fmt.socks.SOCKSBean",
+                "http" or "https" =>
+                    "class io.nekohasekai.sagernet.fmt.http.HttpBean",
+                "ss" or "ssr" =>
+                    "class io.nekohasekai.sagernet.fmt.shadowsocks.ShadowsocksBean",
+                "vless" or "vmess" =>
+                    "class io.nekohasekai.sagernet.fmt.v2ray.VMessBean",
+                "trojan" =>
+                    "class io.nekohasekai.sagernet.fmt.trojan.TrojanBean",
+                "trojan-go" =>
+                    "class io.nekohasekai.sagernet.fmt.trojan_go.TrojanGoBean",
+                "hysteria" or "hysteria2" =>
+                    "class io.nekohasekai.sagernet.fmt.hysteria.HysteriaBean",
+                "tuic" =>
+                    "class io.nekohasekai.sagernet.fmt.tuic.TuicBean",
+                "naive" =>
+                    "class io.nekohasekai.sagernet.fmt.naive.NaiveBean",
+                "ssh" =>
+                    "class io.nekohasekai.sagernet.fmt.ssh.SSHBean",
+                "wireguard" =>
+                    "class io.nekohasekai.sagernet.fmt.wireguard.WireGuardBean",
+                "anytls" =>
+                    "class moe.matsuri.nb4a.proxy.anytls.AnyTLSBean",
+                "shadowtls" =>
+                    "class moe.matsuri.nb4a.proxy.shadowtls.ShadowTLSBean",
+                "mieru" =>
+                    "class io.nekohasekai.sagernet.fmt.mieru.MieruBean",
+                // NekoBox stores custom/sing-box configurations in ConfigBean.
+                // FastNodes-only schemes without a native bean use their fragment-free
+                // source text as the config payload, so only identical config content matches.
+                _ => NekoBoxConfigBeanClass
+            };
+        }
+
+        internal static bool TryAddNekoBoxFirstWinner<T>(
+            Dictionary<string, T> firstWinners, string key, T candidate) where T : class
+            => firstWinners.TryAdd(key, candidate);
 
         internal static string CanonicalizeProfileLink(string? link, string? protocol)
         {

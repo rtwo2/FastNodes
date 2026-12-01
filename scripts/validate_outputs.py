@@ -9,6 +9,7 @@ import json
 import pathlib
 import re
 import sys
+import unicodedata
 from collections import Counter
 from urllib.parse import parse_qsl, quote, unquote, urlsplit
 
@@ -45,19 +46,25 @@ def _normalize_identity_host(host: str) -> str:
             address = address.ipv4_mapped
         return address.compressed.lower()
     except ValueError:
+        # Apply IDNA only to hostname-shaped text. Python's built-in IDNA codec
+        # can compatibility-map/drop symbols (emoji, replacement characters,
+        # decorative marks) that .NET IdnMapping rejects. Those values can be
+        # intentional WebSocket Host headers or malformed source data; preserve
+        # them as opaque, lowercased strings so the independent validator matches
+        # the collector and never invents a duplicate connection profile.
+        for character in value:
+            if character in ".-":
+                continue
+            if unicodedata.category(character)[0] in {"L", "M", "N"}:
+                continue
+            return value.lower()
+
         try:
             ascii_value = value.encode("idna").decode("ascii").lower()
         except UnicodeError:
-            # Match NormalizeIdentityHost in the C# collector: values that cannot
-            # be represented as DNS hostnames stay opaque and are only lowercased.
             return value.lower()
 
-        # Host/SNI parameters are normally DNS names, but public feeds sometimes
-        # put arbitrary display-like tokens in the HTTP Host field. IDNA libraries
-        # can compatibility-map mathematical/alphanumeric Unicode symbols even
-        # when the complete value is not a valid hostname (for example a leading
-        # hyphen run). .NET IdnMapping rejects those values and falls back to
-        # invariant lowercasing; keep this independent validator in lockstep.
+        # Keep the resulting ASCII spelling within the DNS hostname grammar.
         labels = ascii_value.split(".")
         if (len(ascii_value) <= 253 and all(
             1 <= len(label) <= 63 and
@@ -1274,6 +1281,15 @@ def self_test() -> None:
     if opaque_host_plain != _normalize_identity_host("---@freev2rng"):
         raise ValidationError("self-test failed to case-normalize an opaque non-DNS Host value")
 
+    # A public feed uses symbol/decorative text in the WS Host parameter.
+    # IDNA compatibility mapping must not erase it into a DNS-like spelling.
+    noisy_host = "ov-germany1.09vpn.com👉🆔freenettir📡🇩🇪®️Germany©️Limburg"
+    noisy_host_ascii_lookalike = "ov-germany1.09vpn.comfreenettirGermanyLimburg"
+    if _normalize_identity_host(noisy_host) != noisy_host.lower():
+        raise ValidationError("self-test failed to preserve a symbol-bearing opaque Host header")
+    if _normalize_identity_host(noisy_host) == _normalize_identity_host(noisy_host_ascii_lookalike):
+        raise ValidationError("self-test collapsed a symbol-bearing Host header into a different ASCII Host value")
+
     wg_uri_a = "wireguard://private@wg.example.net:51820?pk=server&ip=10.0.0.2%2F32&dns=1.1.1.1&mtu=1280"
     wg_uri_b = "wireguard://private@wg.example.net:51820?mtu=1420&ip=10.0.0.3%2F32&pk=server&dns=8.8.8.8"
     if semantic_subscription_identity(wg_uri_a) != semantic_subscription_identity(wg_uri_b):
@@ -1315,6 +1331,18 @@ def self_test() -> None:
     )
     if semantic_subscription_identity(opaque_host_plain_link) == semantic_subscription_identity(opaque_host_stylized_link):
         raise ValidationError("self-test collapsed distinct opaque WebSocket Host header values")
+    noisy_host_link = (
+        "vless://18535741-e8b3-4b43-9348-785b55936751@57.129.41.216:80"
+        "?path=%2Fvless%2F&security=none&encryption=none"
+        "&host=ov-germany1.09vpn.com👉🆔freenettir📡🇩🇪®️Germany©️Limburg&type=ws"
+    )
+    ascii_lookalike_host_link = (
+        "vless://18535741-e8b3-4b43-9348-785b55936751@57.129.41.216:80"
+        "?path=%2Fvless%2F&security=none&encryption=none"
+        "&host=ov-germany1.09vpn.comfreenettirGermanyLimburg&type=ws"
+    )
+    if semantic_subscription_identity(noisy_host_link) == semantic_subscription_identity(ascii_lookalike_host_link):
+        raise ValidationError("self-test collapsed symbol-bearing and ASCII WebSocket Host profiles")
     vless_display_only = vless_a.replace("name=source-a", "name=source-b")
     if semantic_subscription_identity(vless_a) != semantic_subscription_identity(vless_display_only):
         raise ValidationError("self-test failed to collapse a display-label-only VLESS variant")

@@ -1444,6 +1444,15 @@ def self_test() -> None:
     ).decode("ascii").rstrip("=")
     if semantic_subscription_identity(ssr_tls_a) == semantic_subscription_identity(ssr_tls_b):
         raise ValidationError("self-test collapsed SSR links with different SNI/obfsparam values")
+    ssr_display_payload = _decode_strict_urlsafe_base64(ssr_tls_a.split("://", 1)[1])
+    ssr_display_payload += "&remarks_base64=" + base64.urlsafe_b64encode(b"label-a").decode().rstrip("=")
+    ssr_display_payload += "&group=" + base64.urlsafe_b64encode(b"group-a").decode().rstrip("=")
+    ssr_display_variant = "ssr://" + base64.urlsafe_b64encode(
+        ssr_display_payload.encode()
+    ).decode().rstrip("=")
+    ssr_display_identity = semantic_subscription_identity(ssr_display_variant)
+    if ssr_display_identity != semantic_subscription_identity(ssr_tls_a):
+        raise ValidationError("self-test failed to collapse SSR display/group metadata")
     for line in (
         "https://example.com/subscription",
         "not a proxy URI",

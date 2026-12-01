@@ -743,7 +743,9 @@ internal static class Program
         Checks.That(nekoMieruA.ProfileKey != nekoMieruDifferentPort!.ProfileKey,
             "NekoBox Mieru identity preserves port and transport bindings");
 
-        string nekoWgLink = $"wg://wg.example.net:51820?private_key={Uri.EscapeDataString(validWgPrivateKey)}&public_key={Uri.EscapeDataString(validWgPublicKey)}&local_address=10.0.0.2%2F32&mtu=1280";
+        string nekoWgPrivateKey = Convert.ToBase64String(Enumerable.Range(1, 32).Select(i => (byte)i).ToArray());
+        string nekoWgPublicKey = Convert.ToBase64String(Enumerable.Range(33, 32).Select(i => (byte)i).ToArray());
+        string nekoWgLink = $"wg://wg.example.net:51820?private_key={Uri.EscapeDataString(nekoWgPrivateKey)}&public_key={Uri.EscapeDataString(nekoWgPublicKey)}&local_address=10.0.0.2%2F32&mtu=1280";
         string nekoWgOtherMtu = nekoWgLink.Replace("mtu=1280", "mtu=1420", StringComparison.Ordinal);
         string nekoWgOtherAddress = nekoWgLink.Replace("10.0.0.2%2F32", "10.0.0.3%2F32", StringComparison.Ordinal);
         var nekoWgA = CollectorType.ParseProxyLine(nekoWgLink + "#one");

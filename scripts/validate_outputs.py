@@ -1506,14 +1506,14 @@ def self_test() -> None:
             "[Interface]\n"
             f"PrivateKey = {valid_key_1}\n"
             "Address = 10.0.0.2/32, fd00::2/128\n"
-            "DNS = 1.1.1.1, 2606:4700:4700::1111\n\n"
+            "DNS = 1.1.1.1, 2606:4700:4700::1111\n"
+            "MTU = 1380\n\n"
             "[Peer]\n"
             f"PublicKey = {valid_key_2}\n"
             f"PresharedKey = {valid_key_1}\n"
             "Endpoint = [2001:4860:4860::8888]:51820\n"
             "AllowedIPs = 0.0.0.0/0, ::/0\n"
             "PersistentKeepalive = 25\n"
-            "MTU = 1380\n"
         )
         wireguard_conf_link = "wireguard://" + base64.urlsafe_b64encode(
             valid_conf.encode("utf-8")

@@ -1713,16 +1713,16 @@ namespace ProxyCollector.Collector
             string wsEarlyDataHeader = "";
             if (parserType == "ws" && Get("ed") is string ed)
             {
-                wsEarlyData = IntOr(ed, 0);
+                wsEarlyData = NekoInt(ed, 0);
                 wsEarlyDataHeader = Get("eh") ?? "";
             }
 
             string kcpSeed = parserType == "kcp" ? (Get("seed") ?? "") : "";
             string kcpHeader = parserType == "kcp" && Get("headerType") is string kh && kh.Length > 0
                 ? kh : "none";
-            int kcpMtu = parserType == "kcp" ? IntOr(Get("mtu")) : 0;
-            int kcpTti = parserType == "kcp" ? IntOr(Get("tti")) : 0;
-            int kcpCwnd = parserType == "kcp" ? IntOr(Get("cwnd")) : 0;
+            int kcpMtu = parserType == "kcp" ? NekoInt(Get("mtu")) : 0;
+            int kcpTti = parserType == "kcp" ? NekoInt(Get("tti")) : 0;
+            int kcpCwnd = parserType == "kcp" ? NekoInt(Get("cwnd")) : 0;
 
             string xhttpMode = "auto", xhttpExtra = "";
             if (parserType == "xhttp")

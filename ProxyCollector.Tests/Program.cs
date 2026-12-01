@@ -2579,6 +2579,16 @@ internal static class Program
         Checks.Equal(15, skewedVerifiedCandidates.Select(x => x.SourceGroup)
                 .Distinct(StringComparer.OrdinalIgnoreCase).Count(),
             "source-cap regression fixture models 15 independent contributor repositories");
+        var previousPolicyTop = CollectorType.SelectTopWithIpv6Diversity(
+            skewedVerifiedCandidates, new HashSet<string>(StringComparer.Ordinal),
+            maxCount: 1000, ipv6SharePercent: 0);
+        var previousPolicyDiagnostics = CollectorType.AnalyzeTopSelection(
+            skewedVerifiedCandidates, previousPolicyTop,
+            new HashSet<string>(StringComparer.Ordinal), maxCount: 1000, ipv6SharePercent: 0);
+        Checks.Equal(250, previousPolicyTop.Count,
+            "the existing 5% default reproduces Run #1222's 250-entry source-limited shortlist");
+        Checks.Equal(340, previousPolicyDiagnostics.SourceCapBlockedCandidates,
+            "the existing 5% default reproduces Run #1222's 340 source-cap-blocked candidates");
         var skewedVerifiedTop = CollectorType.SelectTopWithIpv6Diversity(
             skewedVerifiedCandidates, new HashSet<string>(StringComparer.Ordinal),
             maxCount: 1000, ipv6SharePercent: 0, sourceMaxSharePercent: 8);

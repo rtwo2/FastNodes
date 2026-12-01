@@ -1217,11 +1217,92 @@ namespace ProxyCollector.Collector
             // intentionally left on FastNodes' conservative canonicalizer.
             if (scheme is not ("vless" or "vmess" or "trojan" or "ss" or "ssr" or
                 "snell" or "hysteria" or "hysteria2" or "hy2" or "tuic" or "juicity" or
-                "anytls" or "wg" or "wireguard" or "socks" or "socks4" or "socks5"))
+                "anytls" or "wg" or "wireguard" or "mierus" or "socks" or "socks4" or "socks5"))
                 return false;
 
             try
             {
+                if (scheme == "mierus")
+                {
+                    var allValues = ParseNekoBoxQueryValues(uri.Query);
+                    List<string> Values(string key) =>
+                        allValues.TryGetValue(key, out var values) ? values : new List<string>();
+                    List<string> ports = Values("port");
+                    List<string> protocols = Values("protocol");
+                    if (ports.Count == 0 || ports.Count != protocols.Count)
+                        throw new FormatException("Invalid Mieru port/protocol pairs.");
+
+                    string rawUser = User();
+                    int separator = rawUser.IndexOf(':');
+                    if (separator <= 0 || separator == rawUser.Length - 1)
+                        throw new FormatException("Invalid Mieru user credentials.");
+                    string username = rawUser[..separator];
+                    string password = rawUser[(separator + 1)..];
+                    var tcpPorts = new List<string>();
+                    var udpPorts = new List<string>();
+                    for (int i = 0; i < ports.Count; i++)
+                    {
+                        switch (protocols[i])
+                        {
+                            case "TCP": tcpPorts.Add(ports[i]); break;
+                            case "UDP": udpPorts.Add(ports[i]); break;
+                            default: throw new FormatException("Unknown Mieru transport.");
+                        }
+                    }
+
+                    string? multiplexing = Get("multiplexing");
+                    int multiplexingLevel = multiplexing switch
+                    {
+                        "MULTIPLEXING_OFF" => 1,
+                        "MULTIPLEXING_LOW" => 2,
+                        "MULTIPLEXING_MIDDLE" => 3,
+                        "MULTIPLEXING_HIGH" => 4,
+                        _ => 0
+                    };
+                    string? handshake = Get("handshake-mode");
+                    int handshakeMode = handshake switch
+                    {
+                        "HANDSHAKE_STANDARD" => 0,
+                        "HANDSHAKE_NO_WAIT" => 1,
+                        _ => 2
+                    };
+                    string trafficPattern = Get("traffic-pattern") ?? "";
+                    string lowEntropyMode = Get("low-entropy-mode") ?? "";
+                    string lowEntropyMaskRotation = Get("low-entropy-mask-rotation") ?? "";
+
+                    string BuildMieruBeanKey(List<string> beanPorts, int transport)
+                    {
+                        if (beanPorts.Count == 0) return "";
+                        bool singleNumericPort = beanPorts.Count == 1 &&
+                            int.TryParse(beanPorts[0], NumberStyles.Integer,
+                                CultureInfo.InvariantCulture, out int numericPort);
+                        int beanPort = singleNumericPort ? numericPort : 0;
+                        string portRange = singleNumericPort ? "" : string.Join("\n", beanPorts);
+                        // MieruBean writes MTU only for UDP. Its default is 1400;
+                        // TCP never serializes the mtu member.
+                        return NekoKey("mieru", new object?[]
+                        {
+                            host, beanPort, transport, username, password,
+                            transport == 1 ? 1400 : 0,
+                            multiplexingLevel, handshakeMode, portRange,
+                            trafficPattern, lowEntropyMode, lowEntropyMaskRotation
+                        });
+                    }
+
+                    var beanKeys = new List<string>();
+                    string tcpKey = BuildMieruBeanKey(tcpPorts, 0);
+                    string udpKey = BuildMieruBeanKey(udpPorts, 1);
+                    if (tcpKey.Length > 0) beanKeys.Add(tcpKey);
+                    if (udpKey.Length > 0) beanKeys.Add(udpKey);
+                    if (beanKeys.Count == 0)
+                        throw new FormatException("Mieru link produces no bean.");
+                    beanKeys.Sort(StringComparer.Ordinal);
+                    identity = beanKeys.Count == 1
+                        ? beanKeys[0]
+                        : "nekobox-profile:mieru-set:" + JsonSerializer.Serialize(beanKeys);
+                    return true;
+                }
+
                 if (scheme == "ssr")
                 {
                     string encoded = link[(link.IndexOf("://", StringComparison.Ordinal) + 3)..].Split('#')[0];
@@ -1890,6 +1971,24 @@ namespace ProxyCollector.Collector
         {
             try { return Uri.UnescapeDataString(value.Replace("+", "%2B", StringComparison.Ordinal)); }
             catch { return value; }
+        }
+
+        private static Dictionary<string, List<string>> ParseNekoBoxQueryValues(string query)
+        {
+            var result = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            if (string.IsNullOrEmpty(query)) return result;
+            foreach (string pair in query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+            {
+                int equals = pair.IndexOf('=');
+                string rawKey = equals < 0 ? pair : pair[..equals];
+                string rawValue = equals < 0 ? "" : pair[(equals + 1)..];
+                string key = UnescapeQueryComponent(rawKey);
+                string value = UnescapeQueryComponent(rawValue);
+                if (!result.TryGetValue(key, out var values))
+                    result.Add(key, values = new List<string>());
+                values.Add(value);
+            }
+            return result;
         }
 
         private static Dictionary<string, string> ParseNekoBoxQuery(string query)

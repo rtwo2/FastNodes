@@ -20,7 +20,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using ProxyCollector.Configuration;
 using ProxyCollector.Services;
-using YamlDotNet.Serialization;
 using Nager.PublicSuffix;
 using Nager.PublicSuffix.RuleProviders;
 
@@ -308,96 +307,6 @@ namespace ProxyCollector.Collector
                 LogSuccess($"  → profiles/{g.Key} ({g.Count()})");
             }
 
-            // v6.16: WireGuard Clash YAML + .conf files
-            // NekoBox's JSON parser has a bug with WireGuard outbounds, so we output
-            // Clash YAML which NekoBox parses perfectly. The official WireGuard app
-            // imports .conf files. We output BOTH so either client can use the data.
-            // WireGuard export identity is the complete effective client configuration.
-            // Endpoint/port remains the coarse reachability identity.
-            var wgNodes = SelectCatalogueProfilesForCategory(catalogueProfiles, x => x.Proto == "wireguard");
-            if (wgNodes.Count > 0)
-            {
-                var wgDir = Path.Combine(sub, "wireguard");
-                Directory.CreateDirectory(wgDir);
-
-                var clashProxies = new List<Dictionary<string, object?>>();
-                var seenWireguardProfiles = new HashSet<string>(StringComparer.Ordinal);
-                var seenWireguardExportProfiles = new HashSet<string>(StringComparer.Ordinal);
-                var seenWireguardConfProfiles = new HashSet<string>(StringComparer.Ordinal);
-                int parsed = 0, confCount = 0, duplicates = 0;
-                int unsupportedExportVariants = 0, confEquivalentProfiles = 0;
-
-                foreach (var node in wgNodes)
-                {
-                    var wgInfo = TryParseWireguardInfo(node.Link);
-                    if (wgInfo == null) continue;
-                    parsed++;
-
-                    // The master catalogue already preserves effective profile variants,
-                    // including distinct reserved-byte settings and conservative unknown
-                    // options. Keep every selected peer in Clash/Mihomo output.
-                    string profileKey = GetCanonicalProfileKey(node);
-                    if (!seenWireguardProfiles.Add(profileKey))
-                    {
-                        duplicates++;
-                        continue;
-                    }
-
-                    // The specialized YAML schema can preserve modeled peer
-                    // settings, including reserved bytes, but not arbitrary unknown URI
-                    // options. Keep such variants in the master share-link feeds while
-                    // emitting only one equivalent modeled Clash/Mihomo peer.
-                    if (!seenWireguardExportProfiles.Add(GetWireguardProfileKey(wgInfo)))
-                    {
-                        unsupportedExportVariants++;
-                        continue;
-                    }
-                    clashProxies.Add(BuildWireguardClashProxy(node.Remark, wgInfo));
-
-                    // Standard WireGuard .conf cannot represent reserved bytes or
-                    // unknown client options. Emit only one file for each distinct
-                    // configuration that the standard format can faithfully express.
-                    string confKey = GetWireguardConfProfileKey(wgInfo);
-                    if (!seenWireguardConfProfiles.Add(confKey))
-                    {
-                        confEquivalentProfiles++;
-                        continue;
-                    }
-
-                    confCount++;
-                    string fileName = BuildWireguardConfFileName(confCount, node.Remark);
-                    await File.WriteAllTextAsync(
-                        Path.Combine(wgDir, fileName), BuildWireguardConf(wgInfo));
-                }
-
-                string wireguardProtocolDirectory = Path.Combine(sub, "protocols");
-                foreach (string stalePart in Directory.GetFiles(wireguardProtocolDirectory, "wireguard_part*.txt"))
-                    File.Delete(stalePart);
-
-                if (clashProxies.Count > 0)
-                {
-                    var yamlParts = SerializeWireguardClashYamlParts(clashProxies);
-                    for (int partIndex = 0; partIndex < yamlParts.Count; partIndex++)
-                    {
-                        string fileName = partIndex == 0
-                            ? "wireguard.txt"
-                            : $"wireguard_part{partIndex + 1}.txt";
-                        await File.WriteAllTextAsync(
-                            Path.Combine(wireguardProtocolDirectory, fileName), yamlParts[partIndex]);
-                    }
-                }
-                else
-                {
-                    File.Delete(Path.Combine(wireguardProtocolDirectory, "wireguard.txt"));
-                }
-
-                LogSuccess($"Saved wireguard: {parsed}/{wgNodes.Count} parsed; " +
-                           $"{clashProxies.Count} distinct Clash/Mihomo peer profile(s), " +
-                           $"{confCount} standard .conf file(s); {duplicates} duplicate master profile(s), " +
-                           $"{unsupportedExportVariants} unknown-option variant(s) not representable in Clash/Mihomo, and " +
-                           $"{confEquivalentProfiles} .conf-equivalent variant(s) omitted from the standard format.");
-            }
-
             // Diagnostics are part of the same staged tree, so published subscriptions
             // and their source-health report always describe the same completed run.
             string diagnosticsDir = Path.Combine(sub, "diagnostics");
@@ -473,8 +382,7 @@ namespace ProxyCollector.Collector
                         lower.Contains("pages.dev") ||
                         lower.Contains("trycloudflare.com") ||
                         lower.Contains("warp://") ||
-                        HasWarpRemark(link) ||
-                        (NormalizeProto(parsed.Protocol) == "wireguard" && lower.Contains("warp")))
+                        HasWarpRemark(link))
                         return;
 
                     bool isUnsafeAddress = false;
@@ -521,7 +429,7 @@ namespace ProxyCollector.Collector
             {
                 if (!item.HasValue) continue;
                 var entry = item.Value;
-                if (seenProfiles.Add(entry.Parsed.ProfileKey))
+                if (seenProfiles.Add(entry.Parsed.NekoBoxProfileKey))
                     filtered.Add(entry.Link);
             }
 
@@ -667,9 +575,6 @@ namespace ProxyCollector.Collector
             string proto = NormalizeProto(proxy.Proto);
             if (proto is "hysteria" or "hysteria2" or "tuic" or "juicity")
                 return "quic";
-            if (proto == "wireguard")
-                return "udp";
-
             string network = (proxy.Network ?? "").Trim().ToLowerInvariant();
             return network switch
             {
@@ -693,9 +598,8 @@ namespace ProxyCollector.Collector
             string proto = NormalizeProto(proxy.Proto);
             string security = (proxy.Security ?? "").Trim().ToLowerInvariant();
 
-            if (proto == "wireguard") return "native";
             if (security == "reality" ||
-                (proto != "wireguard" && !string.IsNullOrWhiteSpace(proxy.Pbk)))
+                !string.IsNullOrWhiteSpace(proxy.Pbk))
                 return "reality";
             if (security == "tls" ||
                 proto is "trojan" or "hysteria" or "hysteria2" or "tuic" or
@@ -756,7 +660,7 @@ namespace ProxyCollector.Collector
         {
             string proto = NormalizeProto(p.Proto);
             return proto is "hysteria" or "hysteria2" or "tuic" or
-                "juicity" or "wireguard" or "mieru";
+                "juicity" or "mieru";
         }
 
         internal static int CalculateTopSelectionScore(FinalProxy p)
@@ -1126,8 +1030,8 @@ namespace ProxyCollector.Collector
         internal static string GetCanonicalProfileKey(FinalProxy proxy)
         {
             var parsed = ParseProxyLine(proxy.Link);
-            return parsed?.ProfileKey ??
-                BuildProfileKey(proxy.Host, proxy.Port, proxy.Link, proxy.Proto);
+            return parsed?.NekoBoxProfileKey ??
+                BuildNekoBoxProfileKey(proxy.Host, proxy.Port, proxy.Link, proxy.Proto);
         }
 
         internal static int GetVerifiedSnapshotReplacementFloor(int previousVerifiedCount) =>
@@ -1654,220 +1558,6 @@ namespace ProxyCollector.Collector
             return (ipv4, ipv6);
         }
 
-        // ====================== WIREGUARD CONF DECODER (v6.16) ======================
-        // WireGuard has NO standard share-link format — the official app only
-        // imports .conf files, and wireguard:// URIs are unrecognized by every
-        // major client. This extracts the parameters from whatever the source published.
-        internal sealed class WgInfo
-        {
-            public string? PrivateKey = null;
-            public string? PublicKey = null;
-            public string Address = "10.0.0.2/32";
-            public string Dns = "1.1.1.1";
-            public string AllowedIPs = "0.0.0.0/0, ::/0";
-            public string? PresharedKey = null;
-            public string Host = "";
-            public int Port = 51820;
-            public int? PersistentKeepalive = null;
-            public int? Mtu = null;
-            public string[] Reserved = Array.Empty<string>();
-        }
-
-        internal static bool IsValidWireguardIpList(string value, bool requirePrefix)
-        {
-            if (string.IsNullOrWhiteSpace(value) || value.Any(char.IsControl)) return false;
-            var entries = value.Split(',', StringSplitOptions.TrimEntries);
-            if (entries.Length == 0 || entries.Any(string.IsNullOrEmpty)) return false;
-
-            foreach (var entry in entries)
-            {
-                int slash = entry.IndexOf('/');
-                if (slash < 0)
-                {
-                    if (requirePrefix || !IPAddress.TryParse(entry, out _)) return false;
-                    continue;
-                }
-
-                if (slash == 0 || slash != entry.LastIndexOf('/') ||
-                    !IPAddress.TryParse(entry[..slash], out var address))
-                    return false;
-
-                string prefixText = entry[(slash + 1)..];
-                if (prefixText.Length == 0 ||
-                    prefixText.Any(ch => ch < '0' || ch > '9') ||
-                    !int.TryParse(prefixText, out int prefix))
-                    return false;
-
-                int maxPrefix = address.AddressFamily == AddressFamily.InterNetwork ? 32 :
-                    address.AddressFamily == AddressFamily.InterNetworkV6 ? 128 : 0;
-                if (prefix < 0 || prefix > maxPrefix) return false;
-            }
-            return true;
-        }
-
-        internal static bool IsValidWireguardDns(string value)
-        {
-            if (value.Any(char.IsControl)) return false;
-            if (string.IsNullOrWhiteSpace(value)) return true;
-            var entries = value.Split(',', StringSplitOptions.TrimEntries);
-            return entries.Length > 0 &&
-                entries.All(entry => !string.IsNullOrEmpty(entry) && IPAddress.TryParse(entry, out _));
-        }
-
-        internal static bool IsValidWireguardHost(string host)
-        {
-            if (string.IsNullOrWhiteSpace(host) || host.Any(char.IsControl) || host.Any(char.IsWhiteSpace))
-                return false;
-
-            string normalized = host.Trim().Trim('[', ']').TrimEnd('.');
-            if (IPAddress.TryParse(normalized, out _)) return true;
-            return normalized.Length <= 253 &&
-                normalized.Contains('.') &&
-                Uri.CheckHostName(normalized) == UriHostNameType.Dns;
-        }
-
-        internal static bool IsValidWireguardOutputFields(
-            string host, int port, string address, string dns, string allowedIps,
-            IEnumerable<string>? reserved = null)
-        {
-            if (port is < 1 or > 65535 ||
-                !IsValidWireguardHost(host) ||
-                !IsValidWireguardIpList(address, requirePrefix: false) ||
-                !IsValidWireguardDns(dns) ||
-                !IsValidWireguardIpList(allowedIps, requirePrefix: true))
-                return false;
-
-            var reservedValues = (reserved ?? Array.Empty<string>())
-                .Select(value => value.Trim())
-                .ToArray();
-            return reservedValues.Length == 0 ||
-                (reservedValues.Length == 3 && reservedValues.All(value => byte.TryParse(value, out _)));
-        }
-
-        // WireGuard exports follow the same global endpoint+port rule as every protocol.
-        internal static string GetWireguardEndpointPortKey(WgInfo info)
-        {
-            ArgumentNullException.ThrowIfNull(info);
-            return BuildEndpointPortKey(info.Host, info.Port.ToString(CultureInfo.InvariantCulture));
-        }
-
-        internal static string GetWireguardProfileKey(WgInfo info)
-        {
-            ArgumentNullException.ThrowIfNull(info);
-
-            // Address, DNS, MTU and PersistentKeepalive tune the local client
-            // interface; they do not identify a different remote peer. Keep the
-            // authentication material, endpoint, routing scope and reserved bytes.
-            string allowedIps = string.Join(",",
-                (info.AllowedIPs ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)
-                    .Select(value => value.Trim())
-                    .Where(value => value.Length > 0)
-                    .OrderBy(value => value, StringComparer.Ordinal));
-            string reserved = string.Join(",",
-                (info.Reserved ?? Array.Empty<string>()).Select(value => value.Trim()));
-
-            string material = JsonSerializer.Serialize(new[]
-            {
-                GetWireguardEndpointPortKey(info),
-                (info.PrivateKey ?? "").Trim(),
-                (info.PublicKey ?? "").Trim(),
-                (info.PresharedKey ?? "").Trim(),
-                allowedIps,
-                reserved
-            });
-            return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(material)));
-        }
-
-        internal static string GetWireguardConfProfileKey(WgInfo info)
-        {
-            ArgumentNullException.ThrowIfNull(info);
-
-            // Standard WireGuard .conf cannot carry reserved bytes. Unknown URI
-            // options are not modeled by either specialized exporter, so their
-            // distinct original links remain in the master share-link feeds.
-            string allowedIps = string.Join(",",
-                (info.AllowedIPs ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)
-                    .Select(value => value.Trim())
-                    .Where(value => value.Length > 0)
-                    .OrderBy(value => value, StringComparer.Ordinal));
-            string material = JsonSerializer.Serialize(new[]
-            {
-                GetWireguardEndpointPortKey(info),
-                (info.PrivateKey ?? "").Trim(),
-                (info.PublicKey ?? "").Trim(),
-                (info.PresharedKey ?? "").Trim(),
-                allowedIps
-            });
-            return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(material)));
-        }
-
-        internal static Dictionary<string, object?> BuildWireguardClashProxy(string name, WgInfo info)
-        {
-            ArgumentNullException.ThrowIfNull(info);
-            var proxy = new Dictionary<string, object?>
-            {
-                ["name"] = name,
-                ["type"] = "wireguard",
-                ["server"] = info.Host,
-                ["port"] = info.Port,
-                ["ip"] = info.Address,
-                ["public-key"] = info.PublicKey,
-                ["private-key"] = info.PrivateKey,
-                ["allowed-ips"] = info.AllowedIPs,
-                ["mtu"] = info.Mtu ?? 1280
-            };
-            if (!string.IsNullOrEmpty(info.Dns)) proxy["dns"] = info.Dns;
-            if (!string.IsNullOrEmpty(info.PresharedKey)) proxy["preshared-key"] = info.PresharedKey;
-            if (info.Reserved.Length == 3)
-                proxy["reserved"] = info.Reserved.Select(value => (int)byte.Parse(value.Trim())).ToArray();
-            if (info.PersistentKeepalive.HasValue)
-                proxy["persistent-keepalive"] = info.PersistentKeepalive.Value;
-            return proxy;
-        }
-
-        internal static string SerializeWireguardClashYaml(
-            IEnumerable<Dictionary<string, object?>> proxies)
-        {
-            var document = new Dictionary<string, object?>
-            {
-                ["proxies"] = proxies.ToList()
-            };
-            return new SerializerBuilder().Build().Serialize(document);
-        }
-
-        internal static List<string> SerializeWireguardClashYamlParts(
-            IReadOnlyList<Dictionary<string, object?>> proxies,
-            int maxNodesPerPart = 1000,
-            int maxBytesPerPart = 50 * 1024 * 1024)
-        {
-            if (maxNodesPerPart < 1) throw new ArgumentOutOfRangeException(nameof(maxNodesPerPart));
-            if (maxBytesPerPart < 1) throw new ArgumentOutOfRangeException(nameof(maxBytesPerPart));
-
-            var parts = new List<string>();
-            int offset = 0;
-            while (offset < proxies.Count)
-            {
-                int count = Math.Min(maxNodesPerPart, proxies.Count - offset);
-                string yaml;
-                while (true)
-                {
-                    yaml = SerializeWireguardClashYaml(proxies.Skip(offset).Take(count));
-                    if (Encoding.UTF8.GetByteCount(yaml) <= maxBytesPerPart)
-                        break;
-
-                    if (count == 1)
-                        throw new InvalidOperationException(
-                            "A single WireGuard YAML proxy entry exceeds the configured part-size limit.");
-                    count = Math.Max(1, count / 2);
-                }
-
-                parts.Add(yaml);
-                offset += count;
-            }
-
-            return parts;
-        }
-
         internal static List<string> DeduplicateFallbackLinks(IEnumerable<string> links)
         {
             var result = new List<string>();
@@ -1880,7 +1570,7 @@ namespace ProxyCollector.Collector
                 if (parsed is null) continue;
                 // Last-good snapshots are stored in evidence order. Preserve the first
                 // viable representative instead of alphabetizing away that ranking.
-                if (seen.Add(parsed.ProfileKey)) result.Add(link);
+                if (seen.Add(parsed.NekoBoxProfileKey)) result.Add(link);
             }
             return result;
         }
@@ -1892,268 +1582,9 @@ namespace ProxyCollector.Collector
                 {
                     string key = group.Key?.Trim() ?? "";
                     return key.Length > 0 &&
-                        !key.Equals("unknown", StringComparison.OrdinalIgnoreCase) &&
-                        !key.Equals("wireguard", StringComparison.OrdinalIgnoreCase);
+                        !key.Equals("unknown", StringComparison.OrdinalIgnoreCase);
                 })
                 .ToList();
-
-        internal static bool IsValidWireguardLink(string link)
-            => TryParseWireguardInfo(link) is not null;
-
-        internal static string BuildWireguardConfFileName(int index, string remark)
-        {
-            string safe = Regex.Replace(remark ?? "", @"[^\u0020-\u007E]", " ").Trim();
-            // Keep endpoint delimiters readable: a colon in host:port becomes a
-            // hyphen instead of disappearing and concatenating the two numbers.
-            safe = safe.Replace(':', '-');
-            safe = Regex.Replace(safe, @"[\\/\*\?""<>|]", "").Trim();
-            safe = Regex.Replace(safe, @"\s+", " ").TrimEnd('.').Trim();
-            if (safe.Length > 80) safe = safe[..80].Trim();
-            if (string.IsNullOrEmpty(safe)) safe = $"wg{index:D3}";
-            return $"{index:D3} {safe}.conf";
-        }
-
-        internal static WgInfo? TryParseWireguardInfo(string link)
-        {
-            try
-            {
-                string baseLink = link;
-                int hash = baseLink.IndexOf('#');
-                if (hash >= 0) baseLink = baseLink[..hash].Trim();
-                if (!baseLink.Contains("://")) return null;
-
-                string rest = baseLink[(baseLink.IndexOf("://") + 3)..];
-                var info = new WgInfo();
-
-                // Try 1: base64-encoded full .conf after the scheme
-                try
-                {
-                    string b64 = rest.Replace('-', '+').Replace('_', '/');
-                    int pad = b64.Length % 4; if (pad > 0) b64 += new string('=', 4 - pad);
-                    string decoded = Encoding.UTF8.GetString(Convert.FromBase64String(b64));
-                    if (decoded.Contains("[Interface]", StringComparison.OrdinalIgnoreCase) &&
-                        decoded.Contains("[Peer]", StringComparison.OrdinalIgnoreCase))
-                    {
-                        // One ParsedProxy represents one peer. Do not silently truncate a
-                        // valid multi-peer profile into a different one-peer configuration.
-                        int interfaceCount = Regex.Matches(decoded, @"(?im)^\s*\[Interface\]\s*$").Count;
-                        int peerCount = Regex.Matches(decoded, @"(?im)^\s*\[Peer\]\s*$").Count;
-                        if (interfaceCount != 1 || peerCount != 1) return null;
-
-                        info.PrivateKey = GetWireguardDirective(decoded, "Interface", "PrivateKey");
-                        info.PublicKey = GetWireguardDirective(decoded, "Peer", "PublicKey");
-                        string address = GetWireguardDirective(decoded, "Interface", "Address");
-                        if (!string.IsNullOrEmpty(address)) info.Address = address;
-                        string dns = GetWireguardDirective(decoded, "Interface", "DNS");
-                        if (!string.IsNullOrEmpty(dns)) info.Dns = dns;
-                        string mtu = GetWireguardDirective(decoded, "Interface", "MTU");
-                        if (!string.IsNullOrEmpty(mtu))
-                        {
-                            if (!int.TryParse(mtu, out int parsedMtu) || parsedMtu is < 576 or > 9000)
-                                return null;
-                            info.Mtu = parsedMtu;
-                        }
-                        string allowed = GetWireguardDirective(decoded, "Peer", "AllowedIPs");
-                        if (!string.IsNullOrEmpty(allowed)) info.AllowedIPs = allowed;
-                        string psk = GetWireguardDirective(decoded, "Peer", "PresharedKey");
-                        if (!string.IsNullOrEmpty(psk)) info.PresharedKey = psk;
-
-                        string endpoint = GetWireguardDirective(decoded, "Peer", "Endpoint");
-                        if (!string.IsNullOrEmpty(endpoint))
-                        {
-                            if (endpoint.StartsWith('['))
-                            {
-                                int close = endpoint.IndexOf(']');
-                                if (close <= 1 || close + 1 >= endpoint.Length || endpoint[close + 1] != ':')
-                                    return null;
-                                info.Host = endpoint[1..close];
-                                if (!int.TryParse(endpoint[(close + 2)..], out info.Port)) return null;
-                            }
-                            else
-                            {
-                                int colon = endpoint.LastIndexOf(':');
-                                if (colon <= 0 || !int.TryParse(endpoint[(colon + 1)..], out info.Port))
-                                    return null;
-                                info.Host = endpoint[..colon];
-                            }
-                        }
-
-                        string keepalive = GetWireguardDirective(decoded, "Peer", "PersistentKeepalive");
-                        if (!string.IsNullOrEmpty(keepalive))
-                        {
-                            if (!int.TryParse(keepalive, out int parsedKeepalive) ||
-                                parsedKeepalive is < 0 or > 65535)
-                                return null;
-                            info.PersistentKeepalive = parsedKeepalive;
-                        }
-                    }
-                }
-                catch { }
-
-                // Try 2: URI format — wg://privkey@host:port?pk=serverpub&ip=addr&dns=...
-                if (string.IsNullOrEmpty(info.PrivateKey) || string.IsNullOrEmpty(info.PublicKey))
-                {
-                    var uri = new Uri(baseLink);
-                    if (uri.Port == 0) return null;
-                    var q = ParseQuery(uri.Query);
-
-                    info.PrivateKey = Uri.UnescapeDataString(uri.UserInfo ?? "");
-                    if (string.IsNullOrEmpty(info.PrivateKey))
-                        info.PrivateKey = q.GetValueOrDefault("private_key", q.GetValueOrDefault("privatekey", ""));
-
-                    info.Host = uri.Host;
-                    info.Port = uri.Port > 0 ? uri.Port : 51820;
-                    info.PublicKey = q.GetValueOrDefault("peer_public_key",
-                        q.GetValueOrDefault("public_key",
-                        q.GetValueOrDefault("pk", q.GetValueOrDefault("publickey",
-                        q.GetValueOrDefault("server_publickey", "")))));
-                    info.Address = q.GetValueOrDefault("local_address",
-                        q.GetValueOrDefault("ip", q.GetValueOrDefault("address",
-                        q.GetValueOrDefault("allowed_ip", "10.0.0.2/32"))));
-                    info.Dns = q.GetValueOrDefault("dns", "1.1.1.1");
-                    info.AllowedIPs = q.GetValueOrDefault("allowedips", q.GetValueOrDefault("allowed_ips", "0.0.0.0/0, ::/0"));
-                    string mtu = q.GetValueOrDefault("mtu", "");
-                    if (!string.IsNullOrEmpty(mtu))
-                    {
-                        if (!int.TryParse(mtu, out int parsedMtu) || parsedMtu is < 576 or > 9000)
-                            return null;
-                        info.Mtu = parsedMtu;
-                    }
-                    info.PresharedKey = q.GetValueOrDefault("pre_shared_key",
-                        q.GetValueOrDefault("psk", q.GetValueOrDefault("presharedkey", "")));
-                    string keepalive = q.GetValueOrDefault("persistent_keepalive_interval",
-                        q.GetValueOrDefault("persistentkeepalive", q.GetValueOrDefault("keepalive", "")));
-                    if (!string.IsNullOrEmpty(keepalive))
-                    {
-                        if (!int.TryParse(keepalive, out int parsedKeepalive) ||
-                            parsedKeepalive is < 0 or > 65535)
-                            return null;
-                        info.PersistentKeepalive = parsedKeepalive;
-                    }
-                    info.Reserved = q.GetValueOrDefault("reserved", "").Split(',', StringSplitOptions.RemoveEmptyEntries);
-                }
-
-                if (string.IsNullOrEmpty(info.PrivateKey) || string.IsNullOrEmpty(info.PublicKey) ||
-                    string.IsNullOrEmpty(info.Host) || (!info.Host.Contains('.') && !info.Host.Contains(':')))
-                    return null;
-
-                // Sanitize and strictly validate keys. 
-                // If a key is invalid (garbage data, wrong length), we drop the node.
-                info.PrivateKey = SanitizeWgKey(info.PrivateKey);
-                info.PublicKey = SanitizeWgKey(info.PublicKey);
-                info.PresharedKey = SanitizeWgKey(info.PresharedKey); // Can be null if not present
-
-                if (info.PrivateKey == null || info.PublicKey == null ||
-                    info.PersistentKeepalive is < 0 or > 65535)
-                    return null;
-
-                info.Host = info.Host.Trim().Trim('[', ']');
-                if (!IsValidWireguardOutputFields(
-                        info.Host, info.Port, info.Address, info.Dns, info.AllowedIPs, info.Reserved))
-                    return null;
-
-                return info;
-            }
-            catch { return null; }
-        }
-
-        private static string GetWireguardDirective(string content, string sectionName, string directiveName)
-        {
-            string currentSection = "";
-            foreach (string rawLine in content.Split(new[] { "\r\n", "\n", "\r" }, StringSplitOptions.None))
-            {
-                string line = rawLine.Trim();
-                if (line.Length == 0 || line.StartsWith('#') || line.StartsWith(';'))
-                    continue;
-
-                if (line.StartsWith('[') && line.EndsWith(']'))
-                {
-                    currentSection = line[1..^1].Trim();
-                    continue;
-                }
-
-                if (!currentSection.Equals(sectionName, StringComparison.OrdinalIgnoreCase))
-                    continue;
-
-                int separator = line.IndexOf('=');
-                if (separator <= 0 ||
-                    !line[..separator].Trim().Equals(directiveName, StringComparison.OrdinalIgnoreCase))
-                    continue;
-
-                string value = line[(separator + 1)..].Trim();
-                int comment = value.IndexOf('#');
-                if (comment >= 0) value = value[..comment].TrimEnd();
-                return value;
-            }
-
-            return "";
-        }
-
-        // Bulletproof key sanitizer: removes spaces, normalizes URL-safe base64,
-        // handles hex keys, and strictly enforces 32-byte base64 decoding.
-        // Returns null if the key is fundamentally broken to prevent NekoBox crashes.
-        private static string? SanitizeWgKey(string? key)
-        {
-            if (string.IsNullOrEmpty(key)) return null;
-            try
-            {
-                // Remove ALL whitespace and newlines, normalize URL-safe base64
-                string k = key.Trim().Replace(" ", "").Replace("\n", "").Replace("\r", "")
-                              .Replace('-', '+').Replace('_', '/');
-
-                // Add missing padding
-                int pad = k.Length % 4;
-                if (pad > 0) k += new string('=', 4 - pad);
-
-                // Some sources provide a 64-character hex key instead of base64.
-                if (k.Length == 64 && Regex.IsMatch(k, @"^[0-9a-fA-F]+$"))
-                {
-                    byte[] hexBytes = new byte[32];
-                    for (int i = 0; i < 32; i++)
-                        hexBytes[i] = Convert.ToByte(k.Substring(i * 2, 2), 16);
-                    return Convert.ToBase64String(hexBytes);
-                }
-
-                // Strict validation: must decode to exactly 32 bytes
-                byte[] bytes = Convert.FromBase64String(k);
-                if (bytes.Length != 32) return null;
-                
-                return Convert.ToBase64String(bytes); // Return perfectly clean standard base64
-            }
-            catch
-            {
-                return null; // Not valid base64 at all
-            }
-        }
-
-        internal static string FormatWireguardEndpoint(string host, int port)
-        {
-            string normalizedHost = (host ?? "").Trim().Trim('[', ']');
-            if (IPAddress.TryParse(normalizedHost, out var ip) &&
-                ip.AddressFamily == AddressFamily.InterNetworkV6)
-                return $"[{normalizedHost}]:{port}";
-            return $"{normalizedHost}:{port}";
-        }
-
-        internal static string BuildWireguardConf(WgInfo info)
-        {
-            var sb = new StringBuilder();
-            sb.AppendLine("[Interface]");
-            sb.AppendLine($"PrivateKey = {info.PrivateKey}");
-            sb.AppendLine($"Address = {info.Address}");
-            if (info.Mtu.HasValue) sb.AppendLine($"MTU = {info.Mtu.Value}");
-            if (!string.IsNullOrEmpty(info.Dns)) sb.AppendLine($"DNS = {info.Dns}");
-            sb.AppendLine();
-            sb.AppendLine("[Peer]");
-            sb.AppendLine($"PublicKey = {info.PublicKey}");
-            if (!string.IsNullOrEmpty(info.PresharedKey))
-                sb.AppendLine($"PresharedKey = {info.PresharedKey}");
-            sb.AppendLine($"Endpoint = {FormatWireguardEndpoint(info.Host, info.Port)}");
-            sb.AppendLine($"AllowedIPs = {info.AllowedIPs}");
-            if (info.PersistentKeepalive.HasValue)
-                sb.AppendLine($"PersistentKeepalive = {info.PersistentKeepalive.Value}");
-            return sb.ToString();
-        }
 
         // ====================== WRITE TXT (chunked) ======================
         // First ChunkSize lines always go to <name>.txt — that filename never changes, so a

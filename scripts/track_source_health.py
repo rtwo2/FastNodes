@@ -328,7 +328,7 @@ def self_test() -> None:
                               identity_version="connection-profile-v3")
         assert not same_policy["identity_reset"] and same_policy["snapshot_count"] == 2, same_policy
         changed_policy = process(source_csv, history, output, captured_at="2026-01-06T00:00:00Z",
-                                  identity_version="connection-profile-v4")
+                                  identity_version="connection-profile-v5")
         assert changed_policy["identity_reset"] and changed_policy["snapshot_count"] == 1, changed_policy
         print("Source-health trend self-tests passed: legacy compatibility, identity-version resets, removed feeds, unparsed/rejected content, provider failures, corroborating-only and overlap-only feeds, repeated zero contribution and useful sources.")
 

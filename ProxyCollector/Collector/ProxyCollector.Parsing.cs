@@ -364,7 +364,7 @@ namespace ProxyCollector.Collector
                 int p = uri.Port > 0 ? uri.Port
                     : scheme switch { "socks" or "socks5" or "socks4" => 1080,
                                       "brook" => 9999, "snell" => 61825,
-                                      "wireguard" or "wg" => 51820, _ => 443 };
+                                      _ => 443 };
                 if (string.IsNullOrEmpty(h) || h == "0.0.0.0") return null;
 
                 var q = scheme == "vless" ? ParseNekoBoxVlessQuery(uri.Query) : ParseQuery(uri.Query);
@@ -378,8 +378,6 @@ namespace ProxyCollector.Collector
                 string path = q.GetValueOrDefault("path", "");
                 string pbk  = q.GetValueOrDefault("pbk", "");
                 string sid  = q.GetValueOrDefault("sid", "");
-                string presharedKey = q.GetValueOrDefault("psk",
-                    q.GetValueOrDefault("presharedkey", ""));
 
                 // Flow and obfs-password are preserved in the complete profile key
                 // and used to build the outbound; they intentionally do not change the
@@ -395,44 +393,12 @@ namespace ProxyCollector.Collector
                 if (string.IsNullOrEmpty(cred) && scheme == "hysteria")
                     cred = q.GetValueOrDefault("auth", "");
 
-                // Decode the advertised WireGuard endpoint from its actual tunnel payload;
-                // imported links can contain a stale placeholder URI authority.
-                WgInfo? wireguardInfo = null;
-                if (scheme is "wireguard" or "wg")
-                {
-                    wireguardInfo = TryParseWireguardInfo(baseLink);
-                    if (wireguardInfo != null)
-                    {
-                        h = NormalizeUriHost(wireguardInfo.Host);
-                        p = wireguardInfo.Port;
-                        cred = wireguardInfo.PrivateKey ?? cred;
-                        pbk = wireguardInfo.PublicKey ?? pbk;
-                        presharedKey = wireguardInfo.PresharedKey ?? presharedKey;
-
-                        // These generic URI fields describe TLS/stream transports and
-                        // are not consumed by a WireGuard tunnel.
-                        net = "udp";
-                        sec = "";
-                        sni = "";
-                        path = "";
-                        sid = "";
-                        flow = "";
-                        obfsPwd = "";
-                    }
-                    else if (string.IsNullOrEmpty(cred))
-                    {
-                        cred = q.GetValueOrDefault("privatekey",
-                            q.GetValueOrDefault("private_key", ""));
-                    }
-                }
-
                 return new ParsedProxy
                 {
                     Protocol   = scheme,
                     Host       = h,
                     Port       = p.ToString(),
                     Credential = cred,
-                    PresharedKey = presharedKey,
                     Network    = net,
                     Security   = sec,
                     VlessEncryption = scheme == "vless"
@@ -989,19 +955,30 @@ namespace ProxyCollector.Collector
             return JsonSerializer.Serialize(new[] { canonicalHost, canonicalPort });
         }
 
-        // Endpoint identity remains coarse for network safety checks. Public feed
-        // identity includes the full connection configuration to preserve working variants.
+        // Stage 1: the established FastNodes profile identity. Unknown/source-specific
+        // connection values remain significant unless already client-local/presentation-only.
         internal static string BuildProfileKey(string? host, string? port, string? link, string? protocol)
         {
             string endpoint = BuildEndpointPortKey(host, port, link, protocol);
             string normalizedProtocol = NormalizeProto(protocol ?? "");
             string canonicalLink = CanonicalizeProfileLink(link, normalizedProtocol);
-            // NekoBox's bean type and parsed fields define identity, not the original
-            // scheme spelling. Its aliases (hy2/hysteria2, wg/wireguard, socks/socks5)
-            // can therefore resolve to one identical bean hash.
-            string material = canonicalLink.StartsWith("nekobox-profile:", StringComparison.Ordinal)
-                ? JsonSerializer.Serialize(new[] { canonicalLink })
-                : JsonSerializer.Serialize(new[] { endpoint, normalizedProtocol, canonicalLink });
+            string material = JsonSerializer.Serialize(new[] { endpoint, normalizedProtocol, canonicalLink });
+            return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(material)));
+        }
+
+        // Stage 2: identity of the profile NekoBox+ actually imports. Unsupported
+        // schemes fall back to stage 1 rather than being guessed into an imported bean.
+        internal static string BuildNekoBoxProfileKey(string? host, string? port, string? link, string? protocol)
+        {
+            string value = (link ?? "").Trim();
+            int fragment = value.IndexOf('#');
+            if (fragment >= 0) value = value[..fragment];
+            int separator = value.IndexOf("://", StringComparison.Ordinal);
+            if (separator <= 0) return BuildProfileKey(host, port, link, protocol);
+            string sourceScheme = value[..separator].ToLowerInvariant();
+            if (!TryCanonicalizeNekoBoxShareProfile(value, sourceScheme, out string nekoBoxIdentity))
+                return BuildProfileKey(host, port, link, protocol);
+            string material = JsonSerializer.Serialize(new[] { nekoBoxIdentity });
             return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(material)));
         }
 
@@ -1016,39 +993,6 @@ namespace ProxyCollector.Collector
             string sourceScheme = value[..separator].ToLowerInvariant();
             string scheme = NormalizeProto(string.IsNullOrWhiteSpace(protocol) ? sourceScheme : protocol!);
             string rest = value[(separator + 3)..];
-
-            // Use the scheme actually dispatched by NekoBox. FastNodes aliases such as
-            // shadowsocks:// and mieru:// are not NekoBox import schemes and must not be
-            // silently treated as ss:// or mierus://.
-            if (sourceScheme is "shadowsocks" or "brook" or "mieru" or "naive")
-                return "nekobox-unimportable:" + sourceScheme + ":" + value;
-
-            // NekoBox identity is the parsed bean hash. Its typed bean projection decides
-            // which source labels/query fields matter, and aliases collapse only when the
-            // actual NekoBox parser dispatches them into the same bean type.
-            if (TryCanonicalizeNekoBoxShareProfile(value, sourceScheme, out string nekoBoxIdentity))
-                return nekoBoxIdentity;
-
-            // WireGuard exports are compared by their effective peer identity, not
-            // client-local Address/DNS/MTU/keepalive preferences or display metadata.
-            if (scheme == "wireguard")
-            {
-                try
-                {
-                    var wireguard = TryParseWireguardInfo(value);
-                    if (wireguard is not null)
-                    {
-                        string unknownOptions = CanonicalizeWireguardUnknownOptions(value);
-                        string identity = JsonSerializer.Serialize(new[]
-                        {
-                            GetWireguardProfileKey(wireguard),
-                            unknownOptions
-                        });
-                        return "wireguard-profile:" + identity;
-                    }
-                }
-                catch { /* Fall back to the conservative opaque representation. */ }
-            }
 
             // Base64 spelling differences are normalized without discarding payload data.
             if (scheme == "vmess" && !rest.Contains('@'))
@@ -1097,7 +1041,7 @@ namespace ProxyCollector.Collector
                 catch { return scheme + "://" + rest; }
             }
 
-            if ((scheme is "ss" or "wireguard") &&
+            if (scheme == "ss" &&
                 !rest.Contains('@') && !rest.Contains('?'))
             {
                 try { return scheme + "://" + EncodeIdentityBase64(DecodeIdentityBase64(rest)); }
@@ -1169,7 +1113,6 @@ namespace ProxyCollector.Collector
                     "socks" or "socks4" or "socks5" => 1080,
                     "brook" => 9999,
                     "snell" => 61825,
-                    "wireguard" => 51820,
                     _ => 443
                 };
                 portText = defaultPort.ToString(CultureInfo.InvariantCulture);
@@ -1191,7 +1134,6 @@ namespace ProxyCollector.Collector
                     // different remote service. Keep actual handshake/routing settings
                     // (credentials, protocol, transport, SNI, path, keys, plugins, etc.).
                     if (IsNonIdentityQueryParameter(key) ||
-                        (scheme == "wireguard" && IsWireguardLocalQueryParameter(key)) ||
                         IsDefaultConnectionParameter(scheme, key, item))
                         continue;
 
@@ -1217,7 +1159,7 @@ namespace ProxyCollector.Collector
             // intentionally left on FastNodes' conservative canonicalizer.
             if (scheme is not ("vless" or "vmess" or "trojan" or "ss" or "ssr" or
                 "snell" or "hysteria" or "hysteria2" or "hy2" or "tuic" or "juicity" or
-                "anytls" or "wg" or "wireguard" or "mierus" or "socks" or "socks4" or "socks5"))
+                "anytls" or "mierus" or "socks" or "socks4" or "socks5"))
                 return false;
 
             try
@@ -1684,58 +1626,6 @@ namespace ProxyCollector.Collector
                         return true;
                     }
 
-                    case "wg":
-                    case "wireguard":
-                    {
-                        string WgGet(string key)
-                        {
-                            string rawQuery = uri.Query.TrimStart('?');
-                            foreach (string part in rawQuery.Split('&', StringSplitOptions.RemoveEmptyEntries))
-                            {
-                                int equals = part.IndexOf('=');
-                                string rawKey = equals < 0 ? part : part[..equals];
-                                if (!rawKey.Equals(key, StringComparison.Ordinal)) continue;
-                                string encoded = equals < 0 ? "" : part[(equals + 1)..];
-                                // NekoBox's throneQueryParameter deliberately preserves '+'.
-                                return DecodeQueryPreservingPlus(encoded);
-                            }
-                            return "";
-                        }
-                        string rawAuthority = link[(link.IndexOf("://", StringComparison.Ordinal) + 3)..]
-                            .Split('/', '?', '#')[0];
-                        string explicitPortText = rawAuthority.StartsWith("[", StringComparison.Ordinal)
-                            ? rawAuthority[(rawAuthority.IndexOf(']') + 1)..].TrimStart(':')
-                            : rawAuthority[(rawAuthority.LastIndexOf(':') + 1)..];
-                        int explicitPort = NekoInt(explicitPortText, -1);
-                        string privateKey = WgGet("private_key");
-                        string peerKey = WgGet("peer_public_key");
-                        if (!queryKeyExists("peer_public_key")) peerKey = WgGet("public_key");
-                        bool queryKeyExists(string key) =>
-                            uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)
-                                .Any(part => part.Split('=', 2)[0] == key);
-                        if (explicitPort is < 1 or > 65535 ||
-                            string.IsNullOrWhiteSpace(privateKey) ||
-                            string.IsNullOrWhiteSpace(peerKey))
-                            throw new FormatException("NekoBox WireGuard import requires an explicit port and key fields.");
-                        string localAddress = string.Join("\n", WgGet("local_address").Split('-', StringSplitOptions.None));
-                        int mtu = IntOr(WgGet("mtu"), 1280);
-                        string psk = WgGet("pre_shared_key");
-                        int keepalive = IntOr(WgGet("persistent_keepalive_interval"));
-                        string reserved = WgGet("reserved");
-                        int[] reservedNumbers = reserved.Split('-', StringSplitOptions.None)
-                            .Select(x => int.TryParse(x, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed)
-                                ? (int?)parsed : null)
-                            .Where(x => x.HasValue).Select(x => x!.Value).ToArray();
-                        reserved = reservedNumbers.Length == 3
-                            ? string.Join(",", reservedNumbers)
-                            : "";
-                        identity = NekoKey("wireguard", new object?[]
-                        {
-                            host, explicitPort, localAddress, privateKey, peerKey, psk,
-                            keepalive, mtu, reserved
-                        });
-                        return true;
-                    }
                 }
             }
             catch
@@ -2273,54 +2163,9 @@ namespace ProxyCollector.Collector
             }
         }
 
-        internal static string CanonicalizeWireguardUnknownOptions(string link)
-        {
-            // Read the raw query directly instead of Uri.Query. System.Uri may
-            // normalize or reject custom-scheme authorities differently across
-            // runtimes; dedup must not silently lose unknown future options.
-            int fragment = link.IndexOf('#');
-            string value = fragment >= 0 ? link[..fragment] : link;
-            int separator = value.IndexOf("://", StringComparison.Ordinal);
-            if (separator < 0) return "";
-            int queryStart = value.IndexOf('?', separator + 3);
-            if (queryStart < 0 || queryStart == value.Length - 1) return "";
-            string rawQuery = value[(queryStart + 1)..];
-
-            var modeled = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-            {
-                "privatekey", "private_key", "pk", "publickey", "server_publickey",
-                "ip", "address", "allowed_ip", "dns", "allowedips", "allowed_ips",
-                "mtu", "psk", "presharedkey", "reserved", "keepalive",
-                "persistentkeepalive", "persistent-keepalive",
-                // These stream/TLS decorations are ignored by the WireGuard parser.
-                "type", "network", "security", "sni", "path", "sid", "flow",
-                "fp", "alpn", "host"
-            };
-            var pairs = new List<(string Key, string Value)>();
-            foreach (string part in rawQuery.Split('&', StringSplitOptions.RemoveEmptyEntries))
-            {
-                int equals = part.IndexOf('=');
-                string rawKey = equals < 0 ? part : part[..equals];
-                string rawValue = equals < 0 ? "" : part[(equals + 1)..];
-                string key = UnescapeQueryComponent(rawKey).ToLowerInvariant();
-                if (modeled.Contains(key) || IsNonIdentityQueryParameter(key)) continue;
-                string item = UnescapeQueryComponent(rawValue);
-                pairs.Add((key, item));
-            }
-
-            return string.Join("&", pairs
-                .OrderBy(x => x.Key, StringComparer.Ordinal)
-                .ThenBy(x => x.Value, StringComparer.Ordinal)
-                .Select(x => Uri.EscapeDataString(x.Key) + "=" + Uri.EscapeDataString(x.Value)));
-        }
-
         private static bool IsNonIdentityQueryParameter(string key)
             => key is "name" or "remark" or "remarks" or
                 "tag" or "comment" or "description" or "label";
-
-        private static bool IsWireguardLocalQueryParameter(string key)
-            => key is "ip" or "address" or "allowed_ip" or "dns" or "mtu" or
-                "keepalive" or "persistentkeepalive" or "persistent-keepalive";
 
         private static bool IsDefaultConnectionParameter(string scheme, string key, string value)
         {
@@ -2473,7 +2318,6 @@ namespace ProxyCollector.Collector
             proto = proto.ToLowerInvariant();
             if (proto == "hy2") return "hysteria2"; // alias only — do NOT merge plain "hysteria" (v1), a different incompatible protocol
             if (proto == "shadowsocks") return "ss";
-            if (proto == "wg") return "wireguard";
             if (proto == "mierus") return "mieru";
             return proto;
         }

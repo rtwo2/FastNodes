@@ -109,7 +109,7 @@ Diversity limits are applied to source, provider, hostname, transport, and proto
 
 FastNodes keeps one published entry for each **effective connection profile**, not one entry for each host/port and not one entry for every cosmetic variation of a share link. The first valid occurrence of an effective profile in the configured Sources list wins; later equivalent copies add corroboration but do not replace it.
 
-Distinct protocols, credentials, ports, SNI, transports, paths, TLS/REALITY settings, VLESS Encryption, plugins, and other connection-affecting options remain separate even when they share a host and port. **VLESS identity deliberately matches NekoBox+ import semantics:** FastNodes compares the fields its VLESS importer actually stores in the parsed bean, so public-source annotations such as `Telegram=...` and unsupported top-level query parameters do not create duplicate profiles. UUIDs, ML-KEM values, flow, effective SNI, REALITY keys, transport, and transport-specific host/path/service settings remain identity-bearing. For other protocols, unmodeled URI options remain significant unless the collector explicitly knows they are local or presentation-only. WireGuard specifically treats Interface Address, DNS, MTU, and PersistentKeepalive as local client preferences; private/public/preshared keys, AllowedIPs, and reserved bytes remain identity-bearing.
+Deduplication runs in two stages before any network probing. **Stage 1** applies the existing FastNodes connection-profile key and retains the first source-ordered winner for each strict profile. **Stage 2** applies NekoBox+'s actual parsed-bean identity to those winners, collapsing variants that NekoBox imports as the same profile. This final key drives history, verification and published-feed duplicate checks; share-link schemes not imported by NekoBox safely fall back to the stage-1 identity. The VLESS stage-2 projection retains UUID, ML-KEM, flow, effective SNI, REALITY keys, transport and transport-specific host/path/service settings, while ignoring public-source annotations and importer-ignored query options.
 
 Endpoint-level safety checks deliberately use the coarser host/port identity. DNS and TCP refusal results can apply to the shared network destination, while alternate effective profiles remain available for independent Xray testing and client export. TLS and Cloudflare edge handshake results are coalesced by endpoint plus effective SNI, because a custom SNI changes the handshake request.
 
@@ -128,7 +128,7 @@ FastNodes supports Mieru's human-readable `mierus://` simple-share format, inclu
 
 ## 🗂️ The full collection
 
-WireGuard `.conf` and Clash/Mihomo YAML exports preserve source MTU and persistent-keepalive values when supplied. AmneziaWG `reserved` bytes are retained in the Clash YAML feed; the standard WireGuard `.conf` format has no equivalent directive.
+The generated catalogue uses URI-per-line subscription files with consistent size and line-count chunking.
 
 All generated subscriptions live in:
 
@@ -162,7 +162,7 @@ Dual-stack hostnames can appear in both. These lists describe DNS address-family
 
 Browse the [protocol directory](https://github.com/rtwo2/FastNodes/tree/outputs/sub/protocols).
 
-**VLESS · VMess · Trojan · Shadowsocks · ShadowsocksR · Hysteria · Hysteria2 · TUIC · Naive · AnyTLS · Brook · Snell · Juicity · Mieru · SOCKS · WireGuard**
+**VLESS · VMess · Trojan · Shadowsocks · ShadowsocksR · Hysteria · Hysteria2 · TUIC · Naive · AnyTLS · Brook · Snell · Juicity · Mieru · SOCKS**
 
 Example:
 
@@ -170,10 +170,6 @@ Example:
 https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/protocols/vless.txt
 ```
 
-WireGuard also has two additional exports:
-
-- [Clash-compatible YAML](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/protocols/wireguard.txt)
-- [Individual WireGuard configuration files](https://github.com/rtwo2/FastNodes/tree/outputs/sub/wireguard), for compatible WireGuard clients
 
 ### By country & continent
 
@@ -206,7 +202,7 @@ Examples:
 
 **Important:** `ws` and `tcp` are transports, not encryption methods. `security/none` means no *outer* TLS/REALITY layer; a VLESS profile in that feed can still use the independent VLESS Encryption layer. The `mlkem768x25519plus` method is the hybrid ML-KEM-768 + X25519 VLESS Encryption handshake. Its final authentication token can use either X25519 (32 decoded bytes) or ML-KEM-768 (1,184 decoded bytes); both remain within the post-quantum handshake mode, but only the latter uses ML-KEM for the server-authentication key.
 
-All these feeds are projections of the complete profile catalogue. A VLESS WS/no-outer-TLS/ML-KEM profile remains separate from a TCP/TLS or different-credential profile at the same endpoint. The same preservation applies to VMess, Trojan, Shadowsocks, Hysteria, TUIC, AnyTLS, SOCKS, WireGuard, and the other supported families.
+All these feeds are projections of the final two-stage-deduplicated profile catalogue. Distinct VLESS WS/no-outer-TLS/ML-KEM, TCP/TLS, credential, SNI, transport and security-layer variants remain separate when NekoBox imports them as different beans.
 
 ### Big feeds, little pieces
 
@@ -251,7 +247,7 @@ Rank, diversify, validate & publish
 In practice, the collector:
 
 1. **Collects** public subscriptions and nested proxy-provider feeds.
-2. **Decodes** supported share links, Base64 subscriptions, JSON, Clash YAML, sing-box formats, and WireGuard configurations.
+2. **Decodes** supported share links, Base64 subscriptions, JSON, Clash YAML, and sing-box formats.
 3. **Normalizes** service profiles and filters malformed, placeholder, private/reserved, blacklisted, and detected Cloudflare/WARP endpoints.
 4. **Verifies** DNS/TCP safety, TLS handshakes, Xray end-to-end behavior, and available second-vantage edge checks.
 5. **Ranks and publishes** categorized feeds with evidence-aware scoring and diversity controls.

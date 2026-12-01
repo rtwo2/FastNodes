@@ -3,7 +3,7 @@
 import base64, html, ipaddress, json, pathlib, re, sys
 from urllib.parse import parse_qs, unquote, urlsplit
 
-URI_RE = re.compile(r"(?i)\b(vless|vmess|trojan|ss|shadowsocks|ssr|hysteria2?|hy2|tuic|naive|anytls|brook|snell|juicity|mierus|socks5?|socks4?|wireguard|wg)://([^\s<>\"']+)")
+URI_RE = re.compile(r"(?i)\b(vless|vmess|trojan|ss|shadowsocks|ssr|hysteria2?|hy2|tuic|naive|anytls|brook|snell|juicity|mierus|socks5?|socks4?)://([^\s<>\"']+)")
 WARP_RE = re.compile(r"(?i)(?<![a-z0-9])warp(?:\+)?(?![a-z0-9])")
 TRANSPORT_RE = re.compile(r"(?i)(?:^|[?&;])\s*(host|sni|server_name|servername|authority)\s*=\s*([^&;#\s]+)")
 KV_RE = re.compile(r"(?i)^\s*(server|server-host|server_host|endpoint|address|remote|host|sni|server_name|servername|authority)\s*[:=]\s*(.*?)\s*$")
@@ -262,7 +262,7 @@ def read_ranges(ipv4_path, ipv6_path):
 def self_test():
     ranges = [ipaddress.ip_network("203.0.113.0/24"), ipaddress.ip_network("2001:db8::/32")]
     assert endpoint_is_forbidden("203.0.113.3", ranges)
-    assert endpoint_is_forbidden("[2001:db8::3]:51820", ranges)
+    assert endpoint_is_forbidden("[2001:db8::3]:443", ranges)
     assert endpoint_is_forbidden("api.pages.dev", ranges)
     assert endpoint_is_forbidden("foo.cloudflare.com.attacker.test", ranges)
     assert not endpoint_is_forbidden("example.com:443", ranges)
@@ -270,7 +270,7 @@ def self_test():
     assert is_forbidden_label("vless://uuid@example.net:443#WARP+")
     assert is_forbidden_label('name: "Cloudflare WARP"')
     assert is_forbidden_label("- name: Cloudflare WARP")
-    assert is_forbidden_label("- {name: Cloudflare, type: wireguard}")
+    assert is_forbidden_label("- {name: Cloudflare, type: vless}")
     assert not is_forbidden_label("vless://uuid@example.net:443#warpath")
     assert not is_forbidden_label("vless://uuid@example.net:443?sni=www.cloudflare.com#US")
     assert not has_forbidden_transport_host("vless://uuid@example.net:443?sni=www.cloudflare.com&host=www.cloudflare.com#US")

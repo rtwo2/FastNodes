@@ -44,23 +44,22 @@ This is a Markdown manual designed to be readable in GitHub and in common Markdo
 5. [How a collection run works](#5-how-a-collection-run-works)
 6. [Source management and ingestion](#6-source-management-and-ingestion)
 7. [Supported protocols and input formats](#7-supported-protocols-and-input-formats)
-8. [Parsing, normalization, and endpoint identity](#8-parsing-normalization-and-endpoint-identity)
+8. [Parsing, normalization, and two-stage profile identity](#8-parsing-normalization-and-two-stage-profile-identity)
 9. [Network safety and filtering](#9-network-safety-and-filtering)
 10. [Connectivity verification and evidence](#10-connectivity-verification-and-evidence)
 11. [Ranking and diversity controls](#11-ranking-and-diversity-controls)
 12. [History, stability, and verified snapshots](#12-history-stability-and-verified-snapshots)
-13. [WireGuard exports](#13-wireguard-exports)
-14. [Diagnostics and reports](#14-diagnostics-and-reports)
-15. [GitHub Actions, configuration, and secrets](#15-github-actions-configuration-and-secrets)
-16. [Cloudflare Worker deployment contract](#16-cloudflare-worker-deployment-contract)
-17. [Development, testing, and contribution](#17-development-testing-and-contribution)
-18. [Troubleshooting and failure recovery](#18-troubleshooting-and-failure-recovery)
-19. [Security, privacy, and operational limitations](#19-security-privacy-and-operational-limitations)
-20. [Licensing and generated-data terms](#20-licensing-and-generated-data-terms)
-21. [Maintenance checklist and revision policy](#21-maintenance-checklist-and-revision-policy)
-22. [Appendix A: key settings and limits](#appendix-a-key-settings-and-limits)
-23. [Appendix B: output directory reference](#appendix-b-output-directory-reference)
-24. [Appendix C: important source files](#appendix-c-important-source-files)
+13. [Diagnostics and reports](#13-diagnostics-and-reports)
+14. [GitHub Actions, configuration, and secrets](#14-github-actions-configuration-and-secrets)
+15. [Cloudflare Worker deployment contract](#15-cloudflare-worker-deployment-contract)
+16. [Development, testing, and contribution](#16-development-testing-and-contribution)
+17. [Troubleshooting and failure recovery](#17-troubleshooting-and-failure-recovery)
+18. [Security, privacy, and operational limitations](#18-security-privacy-and-operational-limitations)
+19. [Licensing and generated-data terms](#19-licensing-and-generated-data-terms)
+20. [Maintenance checklist and revision policy](#20-maintenance-checklist-and-revision-policy)
+21. [Appendix A: key settings and limits](#appendix-a-key-settings-and-limits)
+22. [Appendix B: output directory reference](#appendix-b-output-directory-reference)
+23. [Appendix C: important source files](#appendix-c-important-source-files)
 
 ---
 
@@ -77,7 +76,7 @@ The project is designed around four principles:
 
 FastNodes is an aggregator and testing pipeline. It is not a VPN provider, does not own the listed servers, and does not guarantee that any configuration will work from a particular country, ISP, client, or device.
 
-## 1.1 What FastNodes does
+## 1.1. What FastNodes does
 
 - Fetches HTTP and HTTPS source feeds.
 - Expands supported nested Clash/Mihomo proxy-provider references.
@@ -88,10 +87,10 @@ FastNodes is an aggregator and testing pipeline. It is not a VPN provider, does 
 - Uses TCP, TLS, Xray, and an optional independent Cloudflare edge vantage to gather different kinds of evidence.
 - Maintains source contribution and profile history.
 - Ranks and diversifies shortlist feeds.
-- Creates global, protocol, country, continent, address-family, transport, outer-security, VLESS-encryption, combined-profile, and WireGuard outputs.
+- Creates global, protocol, country, continent, address-family, transport, outer-security, VLESS-encryption, and combined-profile outputs.
 - Validates the generated tree before publication to the outputs branch.
 
-## 1.2 What FastNodes does not do
+## 1.2. What FastNodes does not do
 
 - It does not operate, rent, own, or control the proxy servers.
 - It does not promise anonymity, privacy, security, speed, uptime, or suitability for sensitive activity.
@@ -107,7 +106,7 @@ FastNodes is an aggregator and testing pipeline. It is not a VPN provider, does 
 
 No account or local build is required to consume the published feeds.
 
-## 2.1 Recommended starting feeds
+## 2.1. Recommended starting feeds
 
 | Feed | Use it when… | Subscription URL |
 |---|---|---|
@@ -121,11 +120,11 @@ No account or local build is required to consume the published feeds.
 
 The raw URLs point to the outputs branch, not main. The generated subscription snapshot is intentionally separated from source code and tests.
 
-## 2.2 Import procedure
+## 2.2. Import procedure
 
 The wording varies by application, but the normal process is:
 
-1. Open a compatible V2Ray/Xray, sing-box, Clash/Mihomo, or WireGuard client.
+1. Open a compatible V2Ray/Xray, sing-box, or Clash/Mihomo client.
 2. Find the subscription, profile, or import-from-URL function.
 3. Paste the raw URL for the feed you want.
 4. Save the subscription and trigger an update.
@@ -133,16 +132,15 @@ The wording varies by application, but the normal process is:
 
 Some clients support only a subset of protocols. A mixed feed can therefore contain entries that a particular client cannot import or use.
 
-## 2.3 Choosing a feed
+## 2.3. Choosing a feed
 
 - Start with **top.txt** for the higher-confidence current-run Xray shortlist.
 - Use **verified.txt** for the complete current-run Xray success set. **top.txt** is its ranked subset; **top_discovery.txt** contains profiles without a current-run full Xray pass.
 - Use **top_ipv6.txt** for Xray-verified IPv6 profiles, or **top_ipv6_discovery.txt** for the wider IPv6 pool.
 - Use **everything.txt** for broad coverage, accepting that many entries have not passed a full proxy round-trip.
 - Use protocol-specific files when your client has limited protocol support.
-- Use individual WireGuard configuration files with a WireGuard-compatible application.
 
-## 2.4 Importing a complete large feed
+## 2.4. Importing a complete large feed
 
 A feed may be split into several files when it exceeds the per-file size limit or category line limit.
 
@@ -170,7 +168,7 @@ The main branch contains the source implementation, tests, scripts, documentatio
 | ProxyCollector/ | .NET collector application |
 | ProxyCollector/Collector/ProxyCollector.cs | Collection orchestration, network filters, probe stages, and profile/history logic |
 | ProxyCollector/Collector/ProxyCollector.Parsing.cs | Share-link parsing and endpoint/profile identity canonicalization |
-| ProxyCollector/Collector/ProxyCollector.Outputs.cs | Ranking, output selection, serialization, validation-facing report generation, and WireGuard export logic |
+| ProxyCollector/Collector/ProxyCollector.Outputs.cs | Ranking, output selection, serialization, and validation-facing report generation |
 | ProxyCollector/Configuration/CollectorConfig.cs | Reads and normalizes the source-list environment variable |
 | ProxyCollector/Services/SourceFetcher.cs | Concurrent source and nested provider fetching |
 | ProxyCollector/Services/SourceFetchBudget.cs | Weighted memory reservations for source retrieval |
@@ -194,7 +192,7 @@ The main branch contains the source implementation, tests, scripts, documentatio
 | DATA-TERMS.md | Terms for generated subscription outputs, subject to third-party rights |
 | LICENSE | MIT license for the original source code and covered documentation |
 
-## 3.1 Branch responsibilities
+## 3.1. Branch responsibilities
 
 ### main
 
@@ -224,7 +222,7 @@ All generated subscription data is rooted at:
 
 https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/
 
-## 4.1 Global and quality feeds
+## 4.1. Global and quality feeds
 
 | File | Meaning |
 |---|---|
@@ -247,7 +245,7 @@ https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/
 
 **verified_tls.txt is weaker evidence than verified.txt.** A TLS handshake does not prove that proxy authentication, transport negotiation, routing, or tunneled HTTP traffic succeeds.
 
-## 4.2 Address-family feeds
+## 4.2. Address-family feeds
 
 | File | Meaning |
 |---|---|
@@ -259,7 +257,7 @@ A hostname can be present in both ipv4_only.txt and ipv6_only.txt when it resolv
 
 top_ipv6.txt contains current-run full Xray passes from the IPv6-capable pool. top_ipv6_discovery.txt contains the wider IPv6 candidate pool.
 
-## 4.3 Protocol feeds
+## 4.3. Protocol feeds
 
 Protocol subscriptions are stored in sub/protocols/.
 
@@ -279,13 +277,11 @@ The supported protocol families include:
 - Juicity
 - Mieru
 - SOCKS4 and SOCKS5
-- WireGuard
 
 Protocol aliases may be normalized during parsing. The canonical protocol directory name is generated from the normalized profile protocol.
 
-WireGuard is handled specially: its protocol output is a Clash-compatible YAML file rather than an ordinary list of share URIs. The individual WireGuard .conf files are published in sub/wireguard/.
 
-## 4.4 Country and continent feeds
+## 4.4. Country and continent feeds
 
 - Country files use ISO-style two-letter country codes, for example countries/DE.txt.
 - Continent files are stored under continents/.
@@ -295,7 +291,7 @@ WireGuard is handled specially: its protocol output is a Clash-compatible YAML f
 
 GeoIP data is an estimate based on the resolved endpoint IP. It does not prove the physical location of an operator or machine.
 
-## 4.5 Transport, outer-security, and VLESS Encryption feeds
+## 4.5. Transport, outer-security, and VLESS Encryption feeds
 
 The output tree includes several independent configuration dimensions. They are projections of the same selected canonical catalogue and contain complete importable share links, not shortened node summaries.
 
@@ -311,13 +307,13 @@ The output tree includes several independent configuration dimensions. They are 
 
 TCP and WebSocket describe how the connection is carried. They are not encryption algorithms. WebSocket can be used with or without outer TLS, depending on the profile.
 
-QUIC is used for Hysteria, Hysteria2, TUIC, and Juicity in these categories. WireGuard is represented under UDP transport.
+QUIC is used for Hysteria, Hysteria2, TUIC, and Juicity in these categories.
 
 ### Outer security and VLESS Encryption are independent
 
 - `security/none` means the profile has no outer TLS or REALITY layer. It does **not** by itself mean that the VLESS stream is unencrypted.
 - `security/tls` and `security/reality` describe the outer security layer.
-- `security/native` covers protocols such as WireGuard whose tunnel security is built into the protocol.
+- `security/native` is reserved for a protocol-native security category when a supported protocol exposes one.
 - `vless_encryption/none` means the VLESS-specific encryption field is absent or disabled.
 - `vless_encryption/mlkem768x25519plus` identifies the VLESS hybrid ML-KEM-768 + X25519 encryption handshake.
 - `vless_encryption/authentication/x25519` contains hybrid-handshake profiles whose final authentication token decodes to 32 bytes.
@@ -334,9 +330,9 @@ Example combined feed:
 
 This describes VLESS over WebSocket, with no outer TLS/REALITY and with the ML-KEM hybrid VLESS Encryption method.
 
-**Profile coverage:** these feeds are generated from the complete connection-profile catalogue. A VLESS WS/no-outer-TLS/ML-KEM profile remains independent from a TCP/TLS or different-credential profile at the same endpoint. The same preservation applies to VMess, Trojan, Shadowsocks, Hysteria, TUIC, AnyTLS, SOCKS, WireGuard, and all other supported protocol families.
+**Profile coverage:** these feeds are generated from the final two-stage-deduplicated catalogue. A VLESS WS/no-outer-TLS/ML-KEM profile remains independent from a TCP/TLS, different-credential, SNI, transport or security-layer profile when NekoBox imports them as distinct beans. The same rule applies across the other supported protocol families.
 
-## 4.6 Part-file rules
+## 4.6. Part-file rules
 
 The writer keeps the stable base filename as the first part.
 
@@ -363,7 +359,7 @@ If your client supports only one URL per subscription, each part must be added s
 
 The production workflow is named **Collect Proxies** and is defined in .github/workflows/collect.yml.
 
-## 5.1 Automatic and manual triggers
+## 5.1. Automatic and manual triggers
 
 The workflow runs:
 
@@ -373,7 +369,7 @@ The workflow runs:
 
 A change only to README.md, docs, scripts, or collect.yml does not match the collector's code-push path filter. Such a change is checked by the pull-request CI workflow; the next scheduled collection or a manual full run refreshes output data.
 
-## 5.2 Production workflow sequence
+## 5.2. Production workflow sequence
 
 At a high level, a full run follows this sequence:
 
@@ -392,7 +388,7 @@ At a high level, a full run follows this sequence:
 
 The exact implementation is spread across the collector partial classes and workflow steps. This sequence is the operational model; individual internal helpers may run concurrently or share cached DNS results.
 
-## 5.3 Collection is fail-safe at publication time
+## 5.3. Collection is fail-safe at publication time
 
 A failed run does not intentionally publish a partial snapshot. The workflow retains the previous outputs branch if a collection, output validator, health gate, final endpoint audit, or publication precondition fails.
 
@@ -402,7 +398,7 @@ The output directory is built in a staging location and swapped into place only 
 
 # 6. Source management and ingestion
 
-## 6.1 Where sources are configured
+## 6.1. Where sources are configured
 
 The production source list is the multiline Sources environment variable in .github/workflows/collect.yml.
 
@@ -410,7 +406,7 @@ The list is ordered. The first entries are deliberate priority candidates, inclu
 
 Lines beginning with # are comments or section labels. Blank lines are ignored. Only HTTP and HTTPS URLs are accepted by the source configuration loader.
 
-## 6.2 Source normalization
+## 6.2. Source normalization
 
 At startup, the collector:
 
@@ -425,7 +421,7 @@ At startup, the collector:
 
 Path and query case are deliberately not globally case-folded: two feeds can be distinct even when their URL differs only by a case-sensitive path component or query value.
 
-## 6.3 Fetch concurrency, retries, and memory bounds
+## 6.3. Fetch concurrency, retries, and memory bounds
 
 Source retrieval is implemented in SourceFetcher and SourceFetchBudget.
 
@@ -448,19 +444,19 @@ The memory budget reserves an estimated working set before a response body is ma
 
 This design prevents the collector from keeping every large upstream response and its decoded copy in memory at once.
 
-## 6.4 Nested providers
+## 6.4. Nested providers
 
 Some Clash/Mihomo sources define proxy-providers instead of listing every node inline. FastNodes extracts supported provider URLs and fetches them separately.
 
 The per-source provider and line limits prevent a single large source from expanding without bound. A provider fetch failure is recorded separately from a top-level source failure.
 
-## 6.5 Source order and attribution
+## 6.5. Source order and attribution
 
 Extracted lines are replayed in exact source-list order and original line order. After syntax and safety checks, the first valid occurrence of each complete connection profile is retained. Other profiles on the same endpoint remain separate candidates.
 
 A later duplicate may increase the selected node's distinct-source corroboration count, but it never replaces the selected link or transfers source-tested or verification evidence. Multiple files from the same upstream repository are treated as one source-diversity group for corroboration; ten files from one repository should not count as ten independent operators.
 
-## 6.6 Reading source-health results
+## 6.6. Reading source-health results
 
 | Result | Interpretation |
 |---|---|
@@ -486,7 +482,7 @@ The report also shows repository/host concentration. A single group above 25% or
 
 The parser uses an explicit supported-scheme whitelist. It does not accept every arbitrary URI scheme as a proxy protocol.
 
-## 7.1 Protocol families recognized by the parser
+## 7.1. Protocol families recognized by the parser
 
 | Protocol family | Accepted forms / aliases |
 |---|---|
@@ -505,11 +501,10 @@ The parser uses an explicit supported-scheme whitelist. It does not accept every
 | Juicity | juicity:// |
 | Mieru | mieru:// and mierus:// |
 | SOCKS | socks://, socks4://, socks5:// |
-| WireGuard | wireguard:// and wg:// |
 
 The presence of a scheme in the parser whitelist does not imply that every configuration can be tested by Xray. Probe support is narrower than parsing support.
 
-## 7.2 Input containers and profile encodings
+## 7.2. Input containers and profile encodings
 
 The collection pipeline can extract candidate share links from:
 
@@ -522,12 +517,11 @@ The collection pipeline can extract candidate share links from:
 - VMess Base64-encoded JSON shares.
 - Shadowsocks Base64 user-info shares and URI-style shares. Their Base64 payloads must decode as strict UTF-8; malformed credential bytes are rejected before publication.
 - SSR Base64-encoded shares, also decoded as strict UTF-8.
-- WireGuard URI shares and Base64-encoded configuration text.
 - Mieru simple-share and supported binary protobuf share formats.
 
 Not every upstream YAML or JSON dialect is guaranteed to be recognized. A successfully fetched file can still be reported as unparsed or as a parser gap.
 
-## 7.3 Mieru details
+## 7.3. Mieru details
 
 FastNodes recognizes both the Mieru simple-share format and supported binary protobuf share payloads.
 
@@ -537,27 +531,27 @@ A profile that requires an optional proxy dialer is skipped rather than silently
 
 ---
 
-# 8. Parsing, normalization, and connection-profile identity
+# 8. Parsing, normalization, and two-stage profile identity
 
 FastNodes deliberately maintains two different identities because they answer different questions.
 
 - **Endpoint identity:** normalized advertised host/IP + port. It is used for DNS resolution, private/bogon/Cloudflare checks, TCP refusal filtering, and endpoint-level grouping. These checks apply to the network destination.
-- **Connection-profile identity:** endpoint identity + canonical protocol + normalized connection-affecting settings. It is used for source deduplication, history, the master catalogue, subscription categories, verification results, and published WireGuard exports. A small explicit allowlist of client-local preferences and presentation fields is excluded.
+- **Stage 1 — FastNodes profile identity:** endpoint identity + canonical protocol + the existing strict normalized connection settings. It is the first source-order dedup pass.
+- **Stage 2 — NekoBox+ bean identity:** applied only to stage-1 winners before any DNS, TCP, TLS or Xray probing. It uses the actual imported bean projection and becomes the final identity for history, evidence, selection, category outputs and duplicate checks. Unsupported NekoBox share-link formats fall back to the stage-1 key.
 
 This distinction matters because one endpoint can advertise several configurations, and those configurations can behave differently even when host and port are identical.
 
-## 8.1 Endpoint identity
+## 8.1. Endpoint identity
 
 - DNS hostnames are normalized to lowercase IDNA ASCII and have a trailing dot removed.
 - IP literals are normalized to their canonical address representation. IPv4-mapped IPv6 literals normalize to the corresponding IPv4 address.
 - A hostname and an IP literal remain different advertised identities even when DNS currently resolves the hostname to that IP.
 - Numeric ports are normalized and must be in the range 1–65535.
 - Mieru port bindings retain their full range.
-- Opaque formats such as VMess JSON, SSR, legacy Shadowsocks, and WireGuard are decoded to extract the actual endpoint.
 
 Endpoint identity remains deliberately coarse. If every profile at one endpoint fails TCP, the collector can reject the endpoint candidates safely. But one endpoint-level result must not erase different client configurations before they can be tested or exported.
 
-## 8.2 Connection-profile identity
+## 8.2. Connection-profile identity
 
 A profile key includes the endpoint, normalized protocol, and the effective configuration identity for that protocol family. For most URI protocols, FastNodes preserves connection-affecting values, including:
 
@@ -572,35 +566,34 @@ The VLESS identity still preserves UUID, ML-KEM encryption, flow, effective TLS 
 
 Display fragments and client labels do not split profiles. Query ordering, scheme/hostname spelling, numeric port formatting, Base64 padding/URL-safe spelling, omitted-versus-explicit default ports, and display-only link fragments are normalized where the importer treats them equivalently. VMess display remarks do not split otherwise identical profiles. Generic unknown options remain significant for protocol families where the parser does not define a NekoBox-compatible projection.
 
-WireGuard private/public/preshared keys, AllowedIPs, and reserved bytes remain identity-bearing. Client-local Interface Address, DNS, MTU, and PersistentKeepalive values are retained in the chosen export but do not create additional peer identities.
 
 Exact repeats of a profile collapse. Different profiles on the same host/port remain separately available. Different ports remain separate endpoints as before.
 
-## 8.3 Source priority and corroboration
+## 8.3. Source priority and corroboration
 
 The configured Sources list defines priority. Fetching is concurrent for performance, but the collector replays results in exact source-list order and preserves line order within each source.
 
-The first valid occurrence of each effective profile is retained. Later copies of that same profile can increase its distinct-source corroboration count, but cannot replace its original link or source attribution. A different credential, protocol, SNI, transport, or other connection-affecting configuration is not a duplicate and is not discarded merely because another profile appeared first at that endpoint. Differences limited to known client-local preferences or labels are collapsed.
+The first valid occurrence of each stage-1 profile is retained in source-list and original-line order. Stage 2 then retains the first stage-1 winner for each NekoBox bean identity. Later stage-2 equivalents can increase distinct-source corroboration, but cannot replace the winning link or transfer verification evidence. Profiles that NekoBox imports as genuinely different beans remain separate.
 
 This keeps first-source ordering deterministic without treating all configurations at one server as interchangeable.
 
-## 8.4 Where each identity is used
+## 8.4. Where each identity is used
 
 **Endpoint identity** is used for DNS, address safety, TCP refusal, endpoint reachability grouping, and grouping of probes that genuinely test the same endpoint-level condition.
 
-**Connection-profile identity** is used for the global catalogue, protocol/country/continent/transport/security/VLESS Encryption/combined-profile projections, presence and verification history, Xray candidate records, verified output, top feeds, last-good fallback, and WireGuard exports.
+**Final NekoBox profile identity** is used for the global catalogue, protocol/country/continent/transport/security/VLESS Encryption/combined-profile projections, presence and verification history, Xray candidate records, verified output, top feeds and last-good fallback.
 
 TLS handshake requests are coalesced by endpoint plus effective SNI, because a different SNI is a different handshake request. Cloudflare edge probes use the same endpoint-plus-effective-SNI identity. Xray full-round-trip probes are profile-specific; the bounded selector permits up to two distinct profiles per endpoint in one run.
 
 DNS remains active for address safety, GeoIP, and IPv4/IPv6 classification. It does not replace either advertised identity.
 
-## 8.5 History migration
+## 8.5. History migration
 
-Presence, TLS, and Xray streaks are keyed by effective connection profile. Prior history may have been produced under a coarser endpoint key or an earlier, broader profile key; neither maps one-to-one to the refined effective-profile key. The collector does not guess which profile should inherit a shared or broader history record. The connection-profile-v4 marker triggers the existing one-time identity migration allowance. Old records age out through the missed-run grace period, while new effective-profile histories rebuild. A profile still needs three consecutive appearances to enter stable.txt. The separate source-health trend history is also identity-version-scoped: a policy change resets its 14-run window so endpoint-level history is not mixed with connection-profile-level counts.
+Presence, TLS, and Xray streaks are keyed by effective connection profile. Prior history may have been produced under a coarser endpoint key or an earlier, broader profile key; neither maps one-to-one to the refined effective-profile key. The collector does not guess which profile should inherit a shared or broader history record. The connection-profile-v5 marker triggers the existing one-time identity migration allowance. Old records age out through the missed-run grace period, while new effective-profile histories rebuild. A profile still needs three consecutive appearances to enter stable.txt. The separate source-health trend history is also identity-version-scoped: a policy change resets its 14-run window so endpoint-level history is not mixed with connection-profile-level counts.
 
-## 8.6 Independent validation
+## 8.6. Independent validation
 
-The Python output validator independently reconstructs effective profile identity from generated share links. Its VLESS projection follows the same NekoBox+ bean fields as the C# collector, including ignoring Telegram/source metadata and unsupported VLESS query keys. It rejects exact or semantic duplicates of the same effective configuration, but accepts distinct profiles on the same endpoint. Opaque formats are decoded when necessary. WireGuard YAML and .conf validation excludes known client-local settings from duplicate identity while still validating and retaining those settings in the exported files.
+The Python output validator independently reconstructs final NekoBox+ profile identity from generated share links. Its VLESS projection follows the same imported bean fields as the C# collector, including ignoring Telegram/source metadata and unsupported VLESS query keys. It rejects exact or semantic duplicates of the same imported profile, but accepts distinct profiles on the same endpoint. Opaque formats are decoded when necessary; all generated subscription files must remain URI-per-line.
 
 Keep the validator aligned with the C# profile canonicalizer. Add regression fixtures whenever a new share-link format or connection-affecting option is introduced. Never weaken endpoint safety checks as part of profile deduplication.
 ---
@@ -609,7 +602,7 @@ Keep the validator aligned with the C# profile canonicalizer. Add regression fix
 
 FastNodes must not allow a malformed source, redirect, DNS answer, or proxy endpoint to turn the collection runner into a scanner for private infrastructure.
 
-## 9.1 Safe source retrieval
+## 9.1. Safe source retrieval
 
 The source-fetching HttpClient:
 
@@ -621,7 +614,7 @@ The source-fetching HttpClient:
 
 The source list accepts public HTTP or HTTPS URLs. HTTPS should be preferred wherever the upstream supports it.
 
-## 9.2 Invalid and placeholder profiles
+## 9.2. Invalid and placeholder profiles
 
 The parsing/acceptance path rejects profiles with conditions such as:
 
@@ -632,12 +625,11 @@ The parsing/acceptance path rejects profiles with conditions such as:
 - Missing credentials for protocols that require them.
 - Obvious placeholder UUIDs, passwords, keys, or template values.
 - Known example/documentation hostnames.
-- Invalid WireGuard structures.
 - Invalid or incomplete required protocol fields.
 
 Credential-less public SOCKS profiles are allowed because SOCKS can legitimately be configured without credentials.
 
-## 9.3 Private, reserved, and blacklisted addresses
+## 9.3. Private, reserved, and blacklisted addresses
 
 Private, reserved, documentation, benchmark, multicast, link-local, and other non-public address ranges are excluded. IPv4-mapped IPv6 addresses are checked as their IPv4 address. The policy includes special IPv6 ranges as well as common IPv4 private ranges.
 
@@ -645,7 +637,7 @@ The collector also checks resolved hostname addresses, not just IP literals. A p
 
 FireHOL blacklist data is loaded for address filtering. The final workflow also performs an independent Cloudflare/WARP audit against the current published candidates.
 
-## 9.4 Cloudflare and WARP exclusion
+## 9.4. Cloudflare and WARP exclusion
 
 FastNodes has an explicit Cloudflare/WARP exclusion policy. It checks metadata and transport references as well as resolved addresses and official Cloudflare IP ranges.
 
@@ -653,7 +645,7 @@ The policy is applied during collection and checked again at the final-output bo
 
 This rule is separate from the generic private/reserved IP check. A public IP is not automatically acceptable merely because it is globally routable.
 
-## 9.5 DNS verdicts: confirmed death versus uncertainty
+## 9.5. DNS verdicts: confirmed death versus uncertainty
 
 DNS results are classified as:
 
@@ -667,7 +659,7 @@ The resolver is checked with canary lookups before destructive DNS filtering. A 
 
 An emergency circuit breaker aborts the run if confirmed NXDOMAIN results exceed 80% of the tested hostname population. This prevents a broken resolver view from producing a deceptively successful mass-removal publication.
 
-## 9.6 TCP refusal filtering
+## 9.6. TCP refusal filtering
 
 The TCP filter is intentionally conservative:
 
@@ -680,7 +672,7 @@ The TCP filter is intentionally conservative:
 
 A successful TCP connection proves only that a socket accepted a connection. It does not prove that the configured proxy protocol or credentials work.
 
-## 9.7 GeoIP requirements
+## 9.7. GeoIP requirements
 
 The collector requires valid City and Country GeoIP databases in production. A missing or corrupt required database causes the run to fail instead of silently publishing an all-Unknown geographic catalogue.
 
@@ -692,7 +684,7 @@ ASN/organization data is optional. GeoIP labels are estimates and can be stale o
 
 FastNodes deliberately keeps the different types of verification separate. A probe that tests one layer must not be presented as evidence for a stronger layer.
 
-## 10.1 Evidence ladder
+## 10.1. Evidence ladder
 
 | Evidence | What it establishes | What it does not establish |
 |---|---|---|
@@ -705,7 +697,7 @@ FastNodes deliberately keeps the different types of verification separate. A pro
 
 A negative result from a remote runner is often inconclusive for the subscriber. Providers may block datacenter IP ranges, specific geographies, or the test runner's network. Verification stages are therefore designed as promotion evidence unless the filtering stage has an explicit affirmative reason to remove an endpoint.
 
-## 10.2 TLS handshake stage
+## 10.2. TLS handshake stage
 
 The TLS stage selects TCP/TLS-capable candidates and attempts a handshake using the effective SNI. UDP/QUIC profiles are not eligible for this stage.
 
@@ -715,7 +707,7 @@ The dedicated partial TLS probe intentionally does not validate certificate iden
 
 TLS failures do not remove a profile. They are evidence about the runner's vantage at the time of the test.
 
-## 10.3 Xray full proxy round-trip
+## 10.3. Xray full proxy round-trip
 
 Xray is the strongest active verification lane in the current pipeline.
 
@@ -734,7 +726,7 @@ An unsupported conversion is not proof that a node is dead. An Xray failure from
 
 Only a successful current-run Xray round-trip qualifies for verified.txt, top.txt, or top_ipv6.txt. Candidates without that pass remain in the separate discovery feeds.
 
-## 10.4 Cloudflare edge verification
+## 10.4. Cloudflare edge verification
 
 The optional edge stage uses a separately deployed Cloudflare Worker as a second network vantage. Its candidate pool is keyed by endpoint plus effective SNI, so distinct TLS server names receive independent verdicts.
 
@@ -766,7 +758,7 @@ See [the Worker contract](EDGE-WORKER-CONTRACT.md) for the full request/response
 
 The top feeds are shortlists, not random samples and not simple "highest ping" lists.
 
-## 11.1 Evidence lanes
+## 11.1. Evidence lanes
 
 top.txt and top_ipv6.txt are high-confidence feeds containing only current-run full Xray round-trip passes. The 55/30/15 evidence lanes remain the wider internal ranking model; their weaker evidence tiers are published separately in top_discovery.txt and top_ipv6_discovery.txt.
 
@@ -778,7 +770,7 @@ top.txt and top_ipv6.txt are high-confidence feeds containing only current-run f
 
 Those lane percentages do not change the top-feed membership rule. The top selector receives only Xray-passed profiles. Diversity caps are calculated from both the configured share ceilings and the number of distinct groups available in the candidate pool; the resulting caps are enforced in every selection and backfill pass. Discovery candidates are never silently promoted into top.txt.
 
-## 11.2 Base score
+## 11.2. Base score
 
 The base ranking score awards:
 
@@ -798,7 +790,7 @@ The top-selection score then adds a stability bonus, additional presence/source/
 
 These numeric weights are implementation settings, not a promise that a given score predicts real-world speed or uptime.
 
-## 11.3 Diversity caps
+## 11.3. Diversity caps
 
 Selection uses five diversity dimensions:
 
@@ -820,7 +812,7 @@ The new selection diagnostics report the number of candidate source groups, the 
 
 Hostname diversity uses a Public Suffix List parser where available, with a fallback heuristic if the list cannot be loaded.
 
-## 11.4 IPv6 reservation in top.txt
+## 11.4. IPv6 reservation in top.txt
 
 top.txt targets a 20% IPv6-capable share among current-run Xray-passed profiles. top_ipv6.txt is the dedicated Xray-passed IPv6 shortlist; discovery profiles remain in top_ipv6_discovery.txt. The IPv6 target is filled inside each lane before that lane's remaining candidates are considered; a lower-evidence IPv6 candidate cannot consume source or other diversity capacity before a higher-evidence lane gets its selection pass.
 
@@ -830,19 +822,19 @@ IPv6 preference is applied among current Xray-passed profiles for top.txt. Unver
 
 The high-confidence selector applies the effective source/provider/hostname/transport/protocol caps to the Xray-passed candidates in evidence order. Its backfill prefers remaining IPv6 candidates within the current lane, then considers other candidates from that same lane. It never bypasses a cap, replaces an already-selected profile, or backfills top.txt with TLS-only, source-only, or untested candidates. When too few diverse candidates remain, the feed can be smaller than its 1,000-entry maximum.
 
-## 11.5 Independent Top IPv6 selection
+## 11.5. Independent Top IPv6 selection
 
 top_ipv6.txt is chosen from the IPv6-capable profiles with a current-run full Xray pass. The broader IPv6-capable population is available through top_ipv6_discovery.txt.
 
 It applies the same source/provider/hostname/transport/protocol diversity dimensions, with a maximum of 1,000 entries, but its input is restricted to current-run full Xray passes. Probe-limited QUIC and native-tunnel protocols without an Xray round trip remain in the IPv6 discovery feed instead.
 
-## 11.6 Probe-limited protocols
+## 11.6. Probe-limited protocols
 
-Hysteria, Hysteria2, TUIC, Juicity, WireGuard, and Mieru are treated as protocols outside the current general TCP/TLS/Xray probe coverage for shortlist purposes.
+Hysteria, Hysteria2, TUIC, Juicity, and Mieru are treated as protocols outside the current general TCP/TLS/Xray probe coverage for shortlist purposes.
 
 They can qualify through source consensus or stability and remain eligible for top_discovery.txt or top_ipv6_discovery.txt. Their presence in a discovery feed is not a claim of current Xray verification.
 
-## 11.7 Why top feeds may contain fewer than 1,000 entries
+## 11.7. Why top feeds may contain fewer than 1,000 entries
 
 A high-confidence top feed can be smaller than its maximum because there may be fewer current-run full Xray passes or because the effective diversity caps block the remaining candidates. Backfill never bypasses those caps and never substitutes unverified candidates. A discovery feed can be smaller because:
 
@@ -860,7 +852,7 @@ The selector prefers an honestly smaller high-confidence feed over inserting low
 
 Persistent state is restored from the outputs branch and written under state/.
 
-## 12.1 Presence history
+## 12.1. Presence history
 
 The collector tracks complete connection-profile presence history in state/history.json.
 
@@ -872,7 +864,7 @@ The collector tracks complete connection-profile presence history in state/histo
 
 The grace period prevents a single temporary source outage from instantly erasing the stored record, but it does not make the profile stable through a missing run.
 
-## 12.2 Verification streaks
+## 12.2. Verification streaks
 
 TLS and Xray success streaks are tracked independently from presence.
 
@@ -883,13 +875,13 @@ TLS and Xray success streaks are tracked independently from presence.
 
 A stable profile is not necessarily reachable now. Stability means repeated presence in the collection ecosystem, not a promise of service uptime.
 
-## 12.3 History migration and identity changes
+## 12.3. History migration and identity changes
 
 History keys are hashes of the normalized complete connection profile, including protocol and connection settings.
 
-The prior published snapshot used the older endpoint-identity policy, and any intermediate profile-identity history may have been produced under a broader key that retained client-local variants. Neither history format maps one-to-one to the refined effective-profile key, so the collector deliberately does not guess which variant should inherit prior streaks. The connection-profile-v4 marker activates the existing one-time migration allowance. Old records age out through the missed-run grace period, while new effective-profile histories rebuild. The first successful production collection under this policy can therefore legitimately report fewer stable nodes: each effective profile needs three consecutive appearances before entering `stable.txt`. Until stability rebuilds, `curated.txt` may rely more heavily on its trusted-source path.
+The prior published snapshot used the older endpoint-identity policy, and any intermediate profile-identity history may have been produced under a broader key that retained client-local variants. Neither history format maps one-to-one to the refined effective-profile key, so the collector deliberately does not guess which variant should inherit prior streaks. The connection-profile-v5 marker activates the existing one-time migration allowance. Old records age out through the missed-run grace period, while new effective-profile histories rebuild. The first successful production collection under this policy can therefore legitimately report fewer stable nodes: each effective profile needs three consecutive appearances before entering `stable.txt`. Until stability rebuilds, `curated.txt` may rely more heavily on its trusted-source path.
 
-## 12.4 Verified snapshot rotation
+## 12.4. Verified snapshot rotation
 
 verified.txt is always the current-run Xray-success set.
 
@@ -906,36 +898,7 @@ Historical fallback entries are not relabeled as current-run successes.
 
 ---
 
-# 13. WireGuard exports
-
-WireGuard receives format-specific validation and output handling because a WireGuard profile is not simply another ordinary proxy URI.
-
-## 13.1 Generated formats
-
-The collector generates:
-
-- A Clash-compatible YAML representation under sub/protocols/wireguard.txt (with numbered parts when needed).
-- Individual WireGuard configuration files under sub/wireguard/.
-
-The .conf files are suitable for compatible WireGuard applications. The YAML output is intended for compatible Clash/Mihomo-style clients.
-
-## 13.2 WireGuard deduplication and validation
-
-WireGuard exports use effective peer identity. Different private keys, peer public keys, preshared keys, AllowedIPs, and reserved bytes remain distinct profiles on the same host/port. Differences limited to Interface Address, DNS, MTU, or PersistentKeepalive do not create another peer entry; the first selected profile's local settings are retained in its export. Clash/Mihomo YAML preserves reserved-byte variants. Standard .conf cannot represent reserved bytes or arbitrary unknown URI options, so it emits only one file for each distinct configuration expressible in that format; variants that cannot be represented remain available in the richer share-link/Clash feeds. Exact effective repeats collapse.
-
-Each export retains the complete settings from its own profile. The exporter still validates IP lists, DNS values, endpoint syntax, MTU range, keys, and the expected Interface/Peer structure. Deduplication does not relax structural or key validation.
-
-## 13.3 AmneziaWG reserved bytes
-
-The Clash-compatible YAML export preserves the supported AmneziaWG reserved bytes when present. Standard WireGuard .conf has no equivalent directive, so the reserved field cannot be represented there in the same way.
-
-## 13.4 File naming
-
-Individual .conf files receive a stable numbered prefix and a sanitized remark. Unsafe filename characters are removed, and the endpoint delimiter is made readable. The filename is descriptive metadata; it is not part of the WireGuard profile key.
-
----
-
-# 14. Diagnostics and reports
+# 13. Diagnostics and reports
 
 Diagnostics are published under sub/diagnostics/ on the outputs branch.
 
@@ -949,7 +912,7 @@ Diagnostics are published under sub/diagnostics/ on the outputs branch.
 
 The workflow also creates build and collection logs and a source-health Markdown summary as GitHub Actions artifacts. Those workflow artifacts have a limited retention period and are not permanent subscription feeds.
 
-## 14.1 Interpreting verification status
+## 13.1. Interpreting verification status
 
 Candidate-level diagnostics distinguish:
 
@@ -959,7 +922,7 @@ Candidate-level diagnostics distinguish:
 
 Do not convert not-tested into failed when analyzing results. A timeout, missing SNI confirmation, skipped protocol, unavailable Worker, or exhausted stage budget can explain why a node has no positive evidence without establishing that its service is dead.
 
-## 14.2 Collection-health safeguards
+## 13.2. Collection-health safeguards
 
 The collection-health script compares the newly generated output tree with the previous snapshot restored from the `outputs` branch. The baseline records the value of `state/endpoint-identity-version.txt`, so the health gate knows which identity policy produced the previous snapshot.
 
@@ -969,23 +932,23 @@ Current hard checks include:
 - `top.txt` must exist and meet its 100-line minimum.
 - Every individual file must remain below the configured 90 MiB ceiling.
 - Under the same identity policy, Everything must retain at least 65% of its prior line count.
-- When the persisted identity marker changes to `connection-profile-v4`, the first transition run uses a migration-only 35% retention floor instead of 65%. This covers the dedup refinement that coalesces known client-local variants previously counted as separate connection profiles. The absolute 10,000-line minimum, top-feed minimum, file-size ceiling, generated-subscription validation, and final Cloudflare/WARP audit remain active.
+- When the persisted identity marker changes to `connection-profile-v5`, the first transition run uses a migration-only 35% retention floor instead of 65%. This covers the dedup refinement that coalesces known client-local variants previously counted as separate connection profiles. The absolute 10,000-line minimum, top-feed minimum, file-size ceiling, generated-subscription validation, and final Cloudflare/WARP audit remain active.
 
-The workflow writes the current identity marker before the health check but publishes it only with a fully validated output snapshot. If the run fails before publication, the previous marker on `outputs` is unchanged and the migration allowance remains pending. After a successful publication under `connection-profile-v4`, the normal 65% floor applies to every subsequent same-policy run.
+The workflow writes the current identity marker before the health check but publishes it only with a fully validated output snapshot. If the run fails before publication, the previous marker on `outputs` is unchanged and the migration allowance remains pending. After a successful publication under `connection-profile-v5`, the normal 65% floor applies to every subsequent same-policy run.
 
 Large reductions in secondary categories such as stable, curated, IPv4, IPv6, and top IPv6 remain warnings rather than automatic failures. They still require review: the first profile-history run can legitimately have no stable nodes, and the curated feed can contract until history rebuilds. See [the production review for 29 November 2026](PRODUCTION-REVIEW-2026-11-29.md) for the first post-migration collection data.
 
-## 14.3 Structural output validation
+## 13.3. Structural output validation
 
-The validator checks supported subscription syntax, required feeds, size and part rules, endpoint extraction, full profile identity, and duplicate connection profiles across generated outputs. It independently decodes opaque share formats and validates complete WireGuard configurations.
+The validator checks supported subscription syntax, required feeds, size and part rules, endpoint extraction, final profile identity, and duplicate profiles across generated outputs. It independently decodes supported opaque share formats and rejects retired output paths.
 
 Validation should be treated as a final publication gate, not an optional cosmetic check.
 
 ---
 
-# 15. GitHub Actions, configuration, and secrets
+# 14. GitHub Actions, configuration, and secrets
 
-## 15.1 Collection workflow
+## 14.1. Collection workflow
 
 File: .github/workflows/collect.yml
 
@@ -1002,7 +965,7 @@ File: .github/workflows/collect.yml
 
 The collection workflow uses a concurrency group named collect. A new source-code push can cancel obsolete collection work. Scheduled and manual runs do not cancel an active collection run.
 
-## 15.2 Manual smoke tests versus production runs
+## 14.2. Manual smoke tests versus production runs
 
 The manual workflow_dispatch input source_limit accepts:
 
@@ -1012,7 +975,7 @@ The manual workflow_dispatch input source_limit accepts:
 
 A non-zero source limit is intended for a quick, non-publishing test. Production-only output validation/publication steps are skipped. Do not interpret a successful smoke test as a validated full production snapshot.
 
-## 15.3 Environment variables
+## 14.3. Environment variables
 
 | Name | Purpose | Required for |
 |---|---|---|
@@ -1024,7 +987,7 @@ A non-zero source limit is intended for a quick, non-publishing test. Production
 
 Sources is supplied by the workflow configuration, not by a user subscription request. SourcesLimit is used for bounded smoke tests.
 
-## 15.4 GitHub secrets and the Worker secret
+## 14.4. GitHub secrets and the Worker secret
 
 Configure the following Actions secrets when edge verification is enabled:
 
@@ -1035,7 +998,7 @@ The Cloudflare Worker environment must contain a secret named AUTH with the matc
 
 Never commit the token, place it in a public Worker source file, or put it in a generated subscription.
 
-## 15.5 Publication permissions
+## 14.5. Publication permissions
 
 The collection workflow needs contents: write to publish the generated snapshot to outputs. The CI workflow for pull requests uses contents: read.
 
@@ -1048,13 +1011,13 @@ Recommended repository settings are documented in [REPOSITORY-OPERATIONS.md](REP
 
 ---
 
-# 16. Cloudflare Worker deployment contract
+# 15. Cloudflare Worker deployment contract
 
 The Worker source in cloudflare/fastnodes-worker.js is versioned in this repository. The deployed Worker is an external Cloudflare resource and must be updated separately.
 
 Current checked-in source: v3.4.
 
-## 16.1 Request contract
+## 15.1. Request contract
 
 The collector sends a JSON body containing a targets array. Each target has:
 
@@ -1068,7 +1031,7 @@ The collector sends a JSON body containing a targets array. Each target has:
 
 The Worker must connect to host:port and apply sni as the TLS server name. It must not replace a custom SNI with the endpoint hostname.
 
-## 16.2 Response contract
+## 15.2. Response contract
 
 The Worker returns a results array. Each result includes:
 
@@ -1079,7 +1042,7 @@ The Worker returns a results array. Each result includes:
 
 The Worker must not claim an SNI was applied merely by echoing the request. The SNI echo is evidence only after the handshake has been configured with that value.
 
-## 16.3 Worker resource controls
+## 15.3. Worker resource controls
 
 The checked-in Worker source is split into the Cloudflare adapter (`cloudflare/fastnodes-worker.js`) and a runtime-independent testable core (`cloudflare/worker-core.mjs`). The Worker currently:
 
@@ -1096,7 +1059,7 @@ The checked-in Worker source is split into the Cloudflare adapter (`cloudflare/f
 - Returns a configured `workerVersion` deployment label.
 - Rejects batches larger than 25 targets instead of silently truncating them.
 
-## 16.4 Deployment verification
+## 15.4. Deployment verification
 
 Repository CI runs `node --test cloudflare/worker-core.test.mjs` against the real testable Worker handler/probe logic and validates the collector's response acceptance code. Neither proves that the separately deployed service is running the same source. The Wrangler configuration pins compatibility date `2026-08-04` for the Node.js APIs used by `node:tls.connect()` and `node:net.isIP()`. The Worker requires an authorized certificate for an edge TLS pass; this is stricter than the collector's ordinary `verified_tls.txt` handshake-only test, which deliberately accepts untrusted certificates.
 
@@ -1114,9 +1077,9 @@ The complete contract and test matrix are in [EDGE-WORKER-CONTRACT.md](EDGE-WORK
 
 ---
 
-# 17. Development, testing, and contribution
+# 16. Development, testing, and contribution
 
-## 17.1 Runtime requirements
+## 16.1. Runtime requirements
 
 - .NET 10 SDK.
 - Python 3 for repository validation and diagnostics scripts.
@@ -1125,19 +1088,19 @@ The complete contract and test matrix are in [EDGE-WORKER-CONTRACT.md](EDGE-WORK
 
 The automated workflows use Ubuntu 24.04.
 
-## 17.2 Build the collector
+## 16.2. Build the collector
 
 From the repository root:
 
     dotnet build ProxyCollector --configuration Release
 
-## 17.3 Run parser and regression assertions
+## 16.3. Run parser and regression assertions
 
     dotnet run --configuration Release --project ProxyCollector.Tests
 
 This executable test harness covers parser behavior and regression cases such as full connection-profile deduplication, same-endpoint configuration preservation, first-source-wins exact-profile selection, SNI-specific TLS checks, protocol handling, and output-selection rules.
 
-## 17.4 Run network/Xray integration tests
+## 16.4. Run network/Xray integration tests
 
 Set XRAY_BIN to a local Xray executable, then run:
 
@@ -1147,7 +1110,7 @@ The CI workflow downloads a pinned Xray Core archive, verifies its SHA-256 diges
 
 The shared `tests/share-link-fixtures.json` corpus is consumed by both the C# parser regression program and the Python output-validator self-test. A fixture is valid only when both validators accept it; invalid cases cover malformed credentials, unbracketed IPv6, invalid ports, incomplete SSR, and VMess JSON missing its required ID.
 
-## 17.5 Run Python self-tests
+## 16.5. Run Python self-tests
 
 From the repository root:
 
@@ -1165,7 +1128,7 @@ To validate an already-generated output directory:
 
 The collection-health script also has capture and check modes. The workflow captures a baseline before collection and checks the completed output against it.
 
-## 17.6 CI workflow
+## 16.6. CI workflow
 
 File: .github/workflows/ci.yml
 
@@ -1180,7 +1143,7 @@ CI runs on pull requests targeting main and can also be dispatched manually. The
 
 A documentation-only change still passes through this CI workflow. A green CI result validates the checked-in code and tests; it does not validate the live public sources or prove that the external Worker deployment has been updated.
 
-## 17.7 Recommended change workflow
+## 16.7. Recommended change workflow
 
 For source code, ranking, parser, deduplication, probe, validator, or workflow changes:
 
@@ -1195,7 +1158,7 @@ For source code, ranking, parser, deduplication, probe, validator, or workflow c
 
 A PR CI run and a production collection are different levels of validation. Do not claim production success based only on PR checks.
 
-## 17.8 Source contribution guidance
+## 16.8. Source contribution guidance
 
 A good source contribution includes:
 
@@ -1208,9 +1171,9 @@ Prefer independent upstream repositories over many redundant URLs from the same 
 
 ---
 
-# 18. Troubleshooting and failure recovery
+# 17. Troubleshooting and failure recovery
 
-## 18.1 A source returns 404, 403, or repeated failures
+## 17.1. A source returns 404, 403, or repeated failures
 
 Check the source-health report:
 
@@ -1221,7 +1184,7 @@ Check the source-health report:
 
 Remove or replace genuinely dead sources through a reviewed change to the Sources list. Do not infer that a source is useful just because its repository exists.
 
-## 18.2 A source fetches successfully but contributes zero nodes
+## 17.2. A source fetches successfully but contributes zero nodes
 
 Check whether the report says:
 
@@ -1232,7 +1195,7 @@ Check whether the report says:
 
 This distinguishes an empty feed, missing parser support, unsupported nested provider format, and malformed or filtered entries. Add a parser regression fixture before claiming that a new format is supported.
 
-## 18.3 Everything or top suddenly shrinks
+## 17.3. Everything or top suddenly shrinks
 
 Inspect:
 
@@ -1248,19 +1211,19 @@ The Everything regression floor is a hard safeguard. Secondary feed reductions a
 
 Do not lower a health threshold simply to make a run green. First establish why the population changed.
 
-## 18.4 DNS reports many failures
+## 17.4. DNS reports many failures
 
 Distinguish NXDOMAIN from timeout, refusal, throttling, and other inconclusive outcomes.
 
 Only an explicit confirmed NXDOMAIN can justify dropping a hostname in the DNS-dead stage. If resolver canaries fail or an emergency threshold is crossed, the workflow should abort and preserve the previous publication.
 
-## 18.5 TCP refusal removes candidates
+## 17.5. TCP refusal removes candidates
 
 Review the all-address result for each hostname. A hostname is considered refused only when every resolved address explicitly refuses the configured port. A timeout or unreachable address is not equivalent to a refusal.
 
 If the refusal drop fraction exceeds the circuit-breaker threshold, the filter keeps the candidates and logs the condition.
 
-## 18.6 verified.txt is empty or much smaller than Everything
+## 17.6. verified.txt is empty or much smaller than Everything
 
 This is not automatically a collector defect.
 
@@ -1268,13 +1231,13 @@ verified.txt requires a current-run full Xray round-trip. Many protocols are not
 
 Check the Xray candidate count, unsupported conversions, resolved-address safety, process startup, stage budget, and actual HTTP round-trip statuses. Use verified_last_good.txt as a clearly labeled historical fallback when available.
 
-## 18.7 TLS passes but Xray does not
+## 17.7. TLS passes but Xray does not
 
 This can be expected. TLS proves only that a TLS handshake completed. Xray also needs the protocol configuration, authentication, transport, routing, and tunneled HTTP request to work.
 
 Do not promote TLS-only success into verified.txt.
 
-## 18.8 Edge verification is skipped
+## 17.8. Edge verification is skipped
 
 Check:
 
@@ -1288,13 +1251,13 @@ Check:
 
 If a target fails TCP before TLS, it is not tested by the TLS portion. If SNI confirmation is missing or mismatched for a custom-SNI target, it remains not tested. Do not weaken the SNI acceptance rule to inflate verification counts.
 
-## 18.9 A duplicate profile validator failure appears
+## 17.9. A duplicate profile validator failure appears
 
-Compare the complete normalized connection profile. Exact repeats should collapse even when display fragments or query ordering differ. Different protocols, transports, SNI values, passwords, UUIDs, encryption options, WireGuard keys, or other connection-affecting settings must remain separate.
+Compare the final imported profile identity after the strict FastNodes pass. Exact repeats should collapse even when display fragments or query ordering differ. Different protocols, transports, SNI values, passwords, UUIDs, encryption options, or other importer-preserved settings must remain separate.
 
 Check that the earliest valid occurrence in the workflow source list is the one retained. Add a shared parser/validator fixture for any URI spelling or opaque format that extracts the host or port incorrectly. Keep validation strict; diagnostics must never print credential-bearing links.
 
-## 18.10 Output branch publication fails with a lease error
+## 17.10. Output branch publication fails with a lease error
 
 The workflow captures the outputs branch SHA before restoring its state. Before publication it verifies that the branch has not advanced unexpectedly.
 
@@ -1302,17 +1265,17 @@ If another run publishes first, the current run refuses to overwrite the newer s
 
 Do not force-push main to repair generated data.
 
-## 18.11 GeoIP database load failure
+## 17.11. GeoIP database load failure
 
 A missing or corrupt required City/Country database should fail the run rather than silently creating an all-Unknown publication. Inspect the database download and load steps and preserve the last good output until the required databases are valid.
 
-## 18.12 Collection succeeded but no new output commit was made
+## 17.12. Collection succeeded but no new output commit was made
 
 The workflow intentionally skips output publication when the generated tree, state, and copied documentation are unchanged relative to the outputs branch. A successful no-change run is not necessarily a publication failure.
 
 ---
 
-# 19. Security, privacy, and operational limitations
+# 18. Security, privacy, and operational limitations
 
 Public proxy configurations are third-party network endpoints. Their operators may be unknown and may change or discontinue service at any time.
 
@@ -1331,15 +1294,15 @@ FastNodes is a public aggregation and testing project, not an endorsement of the
 
 ---
 
-# 20. Licensing and generated-data terms
+# 19. Licensing and generated-data terms
 
 There are two distinct rights layers.
 
-## 20.1 Source code and documentation
+## 19.1. Source code and documentation
 
 The original FastNodes source code and associated documentation covered by the repository license are under the MIT License. See [LICENSE](../LICENSE).
 
-## 20.2 Generated subscription outputs
+## 19.2. Generated subscription outputs
 
 Generated lists and files under sub/ are subject to [DATA-TERMS.md](../DATA-TERMS.md), only to the extent FastNodes has the legal rights or authority to impose those terms.
 
@@ -1349,22 +1312,22 @@ FastNodes does not claim ownership of the underlying proxy servers or third-part
 
 ---
 
-# 21. Maintenance checklist and revision policy
+# 20. Maintenance checklist and revision policy
 
 The manual is part of the repository documentation and should evolve with the implementation.
 
-## 21.1 Before changing deduplication
+## 20.1. Before changing deduplication
 
 - Confirm every parser exposes both the coarse advertised endpoint and the complete connection profile.
 - Confirm the exact workflow source-list order and original line order determine the first valid winner.
 - Confirm protocol, credentials, SNI, transport, path, encryption, meaningful unknown options, and keys remain part of the effective profile key.
-- Confirm known client-local settings (DNS/MTU/display labels; WireGuard Interface Address and PersistentKeepalive) do not create extra profiles.
+- Confirm client-local and display-only fields are excluded only when the target NekoBox importer actually ignores them.
 - Confirm different ports remain distinct and DNS answers do not merge hostnames with IP literals.
-- Check URI-authority and opaque Base64 endpoint extraction, including WireGuard YAML and .conf exports.
+- Check URI-authority and opaque Base64 endpoint extraction for all supported share formats.
 - Add shared C#/Python regression fixtures for the affected format and cross-protocol duplicates.
 - Keep the independent output validator aligned and strict.
 
-## 21.2 Before changing ranking
+## 20.2. Before changing ranking
 
 - State which evidence class is being changed.
 - Preserve the distinction between full round-trip, partial connectivity, and not tested.
@@ -1374,7 +1337,7 @@ The manual is part of the repository documentation and should evolve with the im
 - Check that diversity caps guide selection but do not discard otherwise eligible, distinct Xray-passed profiles when shortlist capacity remains.
 - Review the ranking-calibration reports after production runs.
 
-## 21.3 Before changing network filters
+## 20.3. Before changing network filters
 
 - Separate affirmative failure from inconclusive failure.
 - Preserve DNS canary checks and circuit breakers.
@@ -1383,7 +1346,7 @@ The manual is part of the repository documentation and should evolve with the im
 - Keep Cloudflare/WARP filtering separate and run the final independent audit.
 - Confirm that a failed optional probe does not become an accidental destructive filter.
 
-## 21.4 Before changing the Worker
+## 20.4. Before changing the Worker
 
 - Update the versioned source.
 - Preserve authentication checks and bounded concurrency.
@@ -1392,7 +1355,7 @@ The manual is part of the repository documentation and should evolve with the im
 - Verify SNI at a controlled TLS endpoint.
 - Keep secrets out of source control.
 
-## 21.5 Before a production merge
+## 20.5. Before a production merge
 
 - Run or inspect all relevant PR CI checks.
 - Review the changed code and regression tests.
@@ -1400,7 +1363,7 @@ The manual is part of the repository documentation and should evolve with the im
 - After merge, inspect the next full collection run.
 - Confirm final subscription validation, Cloudflare/WARP audit, and outputs publication before calling the production change complete.
 
-## 21.6 Updating this manual
+## 20.6. Updating this manual
 
 When a code or workflow change affects a documented behavior:
 
@@ -1482,7 +1445,6 @@ Typical generated directory structure:
         trojan.txt
         ss.txt
         hysteria2.txt
-        wireguard.txt
       countries/
         DE.txt
         NL.txt
@@ -1509,7 +1471,6 @@ Typical generated directory structure:
           other.txt
       profiles/
         vless-ws-none-mlkem768x25519plus.txt
-      wireguard/
         001 Example Node.conf
         002 Another Node.conf
       diagnostics/

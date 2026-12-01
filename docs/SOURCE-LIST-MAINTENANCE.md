@@ -8,7 +8,7 @@ The Sources environment block in .github/workflows/collect.yml is a
 maintenance-managed priority snapshot. It is intentionally not rewritten
 automatically by production runs.
 
-> **Historical snapshot:** The figures and per-feed endpoint terminology below describe run #1216, before the later source-alias cleanup and the `connection-profile-v3` identity migration. Treat them as a record of that review, not as current source counts or directly comparable values for the current profile-based source-health reports.
+> **Historical snapshot:** The figures and per-feed endpoint terminology below describe run #1216, before the later source-alias cleanup and identity migrations. Retired protocol-specific entries are omitted because that protocol family is no longer collected or published. Treat the remaining figures as a record of that review, not as current source counts or directly comparable values for the current profile-based source-health reports.
 
 This review compared:
 
@@ -28,7 +28,8 @@ The cleanup rule was deliberately conservative. A URL was removed only when
 another configured URL addressed the exact same GitHub repository, branch and
 file, and the history showed the duplicate alias never added first-winner
 contribution or independent corroboration. We did not use first-winner counts
-alone to remove a distinct feed.
+alone to remove a distinct feed. Two retired protocol-only alias pairs are omitted
+from the table below; the historical 12-removal total still includes them.
 
 ## Removed alias-only entries
 
@@ -43,10 +44,8 @@ bounded history.
 | https://raw.githubusercontent.com/Mahdi0024/ProxyCollector/master/sub/proxies.txt | https://raw.githubusercontent.com/Mahdi0024/ProxyCollector/refs/heads/master/sub/proxies.txt |
 | https://raw.githubusercontent.com/mohamadfg-dev/telegram-v2ray-configs-collector/main/category/vless.txt | https://raw.githubusercontent.com/mohamadfg-dev/telegram-v2ray-configs-collector/refs/heads/main/category/vless.txt |
 | https://raw.githubusercontent.com/miladtahanian/V2RayCFGDumper/main/sub.txt | https://raw.githubusercontent.com/miladtahanian/V2RayCFGDumper/refs/heads/main/sub.txt |
-| https://raw.githubusercontent.com/NiREvil/vless/main/sub/exclave-wg.txt | https://raw.githubusercontent.com/NiREvil/vless/refs/heads/main/sub/exclave-wg.txt |
 | https://raw.githubusercontent.com/Pawdroid/Free-servers/main/sub | https://raw.githubusercontent.com/Pawdroid/Free-servers/refs/heads/main/sub |
 | https://raw.githubusercontent.com/Leon406/SubCrawler/main/sub/share/a11 | https://raw.githubusercontent.com/Leon406/SubCrawler/refs/heads/main/sub/share/a11 |
-| https://raw.githubusercontent.com/NiREvil/vless/main/sub/v2rayng-wg.txt | https://raw.githubusercontent.com/NiREvil/vless/refs/heads/main/sub/v2rayng-wg.txt |
 | https://raw.githubusercontent.com/FLAT447/v2ray-lists/main/BLACK_FULL.txt | https://raw.githubusercontent.com/FLAT447/v2ray-lists/refs/heads/main/BLACK_FULL.txt |
 | https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/refs/heads/main/subscriptions/v2ray/all_sub.txt | https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/all_sub.txt |
 | https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/refs/heads/main/subscriptions/v2ray/super-sub.txt | https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/super-sub.txt |
@@ -90,7 +89,6 @@ For future source maintenance:
    corroboration, not only first-winner contribution.
 3. Review endpoint/profile limitations before deleting protocol-specific
    feeds. Host/port health counts do not measure every distinct connection
-   profile, credential, SNI, transport or WireGuard key.
 4. Keep useful independent corroborators even when they add few first-winner
    nodes.
 5. Remove exact aliases without waiting for a production run to rediscover

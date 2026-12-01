@@ -317,7 +317,10 @@ namespace ProxyCollector.Collector
 
                 var clashProxies = new List<Dictionary<string, object?>>();
                 var seenWireguardProfiles = new HashSet<string>(StringComparer.Ordinal);
+                var seenWireguardExportProfiles = new HashSet<string>(StringComparer.Ordinal);
+                var seenWireguardConfProfiles = new HashSet<string>(StringComparer.Ordinal);
                 int parsed = 0, confCount = 0, duplicates = 0;
+                int unsupportedExportVariants = 0, confEquivalentProfiles = 0;
 
                 foreach (var node in wgNodes)
                 {
@@ -325,12 +328,34 @@ namespace ProxyCollector.Collector
                     if (wgInfo == null) continue;
                     parsed++;
 
-                    // Different keys, addresses, AllowedIPs and local settings remain
-                    // independent export profiles on the same advertised endpoint.
-                    string profileKey = GetWireguardProfileKey(wgInfo);
+                    // The master catalogue already preserves effective profile variants,
+                    // including distinct reserved-byte settings and conservative unknown
+                    // options. Keep every selected peer in Clash/Mihomo output.
+                    string profileKey = GetCanonicalProfileKey(node);
                     if (!seenWireguardProfiles.Add(profileKey))
                     {
                         duplicates++;
+                        continue;
+                    }
+
+                    // The specialized YAML schema can preserve modeled peer
+                    // settings, including reserved bytes, but not arbitrary unknown URI
+                    // options. Keep such variants in the master share-link feeds while
+                    // emitting only one equivalent modeled Clash/Mihomo peer.
+                    if (!seenWireguardExportProfiles.Add(GetWireguardProfileKey(wgInfo)))
+                    {
+                        unsupportedExportVariants++;
+                        continue;
+                    }
+                    clashProxies.Add(BuildWireguardClashProxy(node.Remark, wgInfo));
+
+                    // Standard WireGuard .conf cannot represent reserved bytes or
+                    // unknown client options. Emit only one file for each distinct
+                    // configuration that the standard format can faithfully express.
+                    string confKey = GetWireguardConfProfileKey(wgInfo);
+                    if (!seenWireguardConfProfiles.Add(confKey))
+                    {
+                        confEquivalentProfiles++;
                         continue;
                     }
 
@@ -338,7 +363,6 @@ namespace ProxyCollector.Collector
                     string fileName = BuildWireguardConfFileName(confCount, node.Remark);
                     await File.WriteAllTextAsync(
                         Path.Combine(wgDir, fileName), BuildWireguardConf(wgInfo));
-                    clashProxies.Add(BuildWireguardClashProxy(node.Remark, wgInfo));
                 }
 
                 string wireguardProtocolDirectory = Path.Combine(sub, "protocols");
@@ -363,7 +387,10 @@ namespace ProxyCollector.Collector
                 }
 
                 LogSuccess($"Saved wireguard: {parsed}/{wgNodes.Count} parsed; " +
-                           $"{confCount} distinct profile .conf files and Clash nodes; {duplicates} exact profile repeat(s) discarded.");
+                           $"{clashProxies.Count} distinct Clash/Mihomo peer profile(s), " +
+                           $"{confCount} standard .conf file(s); {duplicates} duplicate master profile(s), " +
+                           $"{unsupportedExportVariants} unknown-option variant(s) not representable in Clash/Mihomo, and " +
+                           $"{confEquivalentProfiles} .conf-equivalent variant(s) omitted from the standard format.");
             }
 
             // Diagnostics are part of the same staged tree, so published subscriptions
@@ -1672,18 +1699,49 @@ namespace ProxyCollector.Collector
         internal static string GetWireguardProfileKey(WgInfo info)
         {
             ArgumentNullException.ThrowIfNull(info);
+
+            // Address, DNS, MTU and PersistentKeepalive tune the local client
+            // interface; they do not identify a different remote peer. Keep the
+            // authentication material, endpoint, routing scope and reserved bytes.
+            string allowedIps = string.Join(",",
+                (info.AllowedIPs ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)
+                    .Select(value => value.Trim())
+                    .Where(value => value.Length > 0)
+                    .OrderBy(value => value, StringComparer.Ordinal));
+            string reserved = string.Join(",",
+                (info.Reserved ?? Array.Empty<string>()).Select(value => value.Trim()));
+
             string material = JsonSerializer.Serialize(new[]
             {
                 GetWireguardEndpointPortKey(info),
-                info.PrivateKey ?? "",
-                info.PublicKey ?? "",
-                info.PresharedKey ?? "",
-                (info.Address ?? "").Trim(),
-                (info.Dns ?? "").Trim(),
-                (info.AllowedIPs ?? "").Trim(),
-                info.Mtu?.ToString(CultureInfo.InvariantCulture) ?? "",
-                info.PersistentKeepalive?.ToString(CultureInfo.InvariantCulture) ?? "",
-                string.Join(",", info.Reserved ?? Array.Empty<string>())
+                (info.PrivateKey ?? "").Trim(),
+                (info.PublicKey ?? "").Trim(),
+                (info.PresharedKey ?? "").Trim(),
+                allowedIps,
+                reserved
+            });
+            return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(material)));
+        }
+
+        internal static string GetWireguardConfProfileKey(WgInfo info)
+        {
+            ArgumentNullException.ThrowIfNull(info);
+
+            // Standard WireGuard .conf cannot carry reserved bytes. Unknown URI
+            // options are not modeled by either specialized exporter, so their
+            // distinct original links remain in the master share-link feeds.
+            string allowedIps = string.Join(",",
+                (info.AllowedIPs ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)
+                    .Select(value => value.Trim())
+                    .Where(value => value.Length > 0)
+                    .OrderBy(value => value, StringComparer.Ordinal));
+            string material = JsonSerializer.Serialize(new[]
+            {
+                GetWireguardEndpointPortKey(info),
+                (info.PrivateKey ?? "").Trim(),
+                (info.PublicKey ?? "").Trim(),
+                (info.PresharedKey ?? "").Trim(),
+                allowedIps
             });
             return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(material)));
         }

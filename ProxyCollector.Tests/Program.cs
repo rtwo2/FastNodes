@@ -743,29 +743,36 @@ internal static class Program
             "WireGuard profiles with different local DNS/MTU preferences parse");
         Checks.Equal(wgParsedPreferencesA!.EndpointPortKey, wgParsedPreferencesB!.EndpointPortKey,
             "WireGuard DNS and MTU variants still share coarse endpoint identity");
-        Checks.That(wgParsedPreferencesA.ProfileKey != wgParsedPreferencesB.ProfileKey,
-            "WireGuard DNS and MTU differences remain distinct complete profiles");
+        Checks.Equal(wgParsedPreferencesA.ProfileKey, wgParsedPreferencesB.ProfileKey,
+            "WireGuard DNS and MTU are local preferences and do not create duplicate remote peers");
 
-        var wgUnknownOptionA = CollectorType.ParseProxyLine(validWgLink + "&dns=9.9.9.9&mtu=1360&unused-client-note=alpha");
-        var wgUnknownOptionB = CollectorType.ParseProxyLine(validWgLink + "&dns=8.8.8.8&mtu=1420&unused-client-note=beta");
+        string wgUnknownRawA = validWgLink + "&dns=9.9.9.9&mtu=1360&unused-client-note=alpha";
+        string wgUnknownRawB = validWgLink + "&dns=8.8.8.8&mtu=1420&unused-client-note=beta";
+        var wgUnknownOptionA = CollectorType.ParseProxyLine(wgUnknownRawA);
+        var wgUnknownOptionB = CollectorType.ParseProxyLine(wgUnknownRawB);
         Checks.That(wgUnknownOptionA is not null && wgUnknownOptionB is not null,
             "WireGuard profiles with exporter-ignored query options parse");
-        Checks.Equal(wgUnknownOptionA!.EndpointPortKey, wgUnknownOptionB!.EndpointPortKey,
-            "WireGuard variants that serialize to the same effective tunnel collapse even when ignored query metadata differs");
+        Checks.That(wgUnknownOptionA!.BaseLink.Contains("unused-client-note=alpha", StringComparison.Ordinal) &&
+                    wgUnknownOptionB!.BaseLink.Contains("unused-client-note=beta", StringComparison.Ordinal),
+            "WireGuard parser retains unknown URI query parameters in BaseLink");
+        Checks.That(CollectorType.CanonicalizeWireguardUnknownOptions(wgUnknownRawA) !=
+                    CollectorType.CanonicalizeWireguardUnknownOptions(wgUnknownRawB),
+            "unknown WireGuard query parameters survive raw identity normalization");
+        Checks.That(wgUnknownOptionA!.ProfileKey != wgUnknownOptionB!.ProfileKey,
+            "unknown future WireGuard query options remain distinct when their semantics are not understood");
 
         var wgTransportDecorations = CollectorType.ParseProxyLine(
             validWgLink + "&type=tcp&security=tls&sni=front.example.net&path=%2Fignored&flow=ignored&sid=ignored");
         Checks.That(wgTransportDecorations is not null &&
-                    wgTransportDecorations.EndpointPortKey == wgParsedPreferencesA.EndpointPortKey,
-            "WireGuard identity ignores unrelated TLS/stream fields not consumed by its exporters");
+                    wgTransportDecorations.ProfileKey == wgParsedPreferencesA.ProfileKey,
+            "WireGuard profile identity ignores unrelated TLS/stream fields not consumed by its exporters");
 
         var wgDifferentInterface = CollectorType.ParseProxyLine(
             validWgLink.Replace("10.0.0.2%2F32", "10.0.0.3%2F32", StringComparison.Ordinal));
         Checks.That(wgDifferentInterface is not null &&
-                    wgDifferentInterface.EndpointPortKey == wgParsedPreferencesA.EndpointPortKey,
-            "WireGuard assigned interface address remains part of exact configuration identity");
-        Checks.Equal(wgDifferentInterface!.EndpointPortKey, wgParsedPreferencesA.EndpointPortKey,
-            "WireGuard local interface address changes do not create a second authenticated public peer");
+                    wgDifferentInterface.EndpointPortKey == wgParsedPreferencesA.EndpointPortKey &&
+                    wgDifferentInterface.ProfileKey == wgParsedPreferencesA.ProfileKey,
+            "WireGuard interface-address changes do not create a second authenticated public peer");
 
         string wgExpandedIp = "10.0.0.2/32,fd00:0000:0000:0000:0000:0000:0000:0002/128";
         string wgCompressedIp = "fd00::2/128,10.0.0.2/32";
@@ -786,8 +793,18 @@ internal static class Program
         var wgOtherReserved = CollectorType.ParseProxyLine(validWgLink + "&reserved=1%2C2%2C4");
         Checks.That(wgDifferentReserved is not null && wgOtherReserved is not null &&
                     wgDifferentReserved.EndpointPortKey == wgOtherReserved.EndpointPortKey &&
-                    wgDifferentReserved.EndpointPortKey == wgOtherReserved.EndpointPortKey,
-            "WireGuard reserved-byte variants remain separately testable but share one endpoint/port public entry");
+                    wgDifferentReserved.ProfileKey != wgOtherReserved.ProfileKey,
+            "WireGuard reserved-byte changes remain distinct connection profiles on one endpoint");
+        var wgReservedExportA = CollectorType.TryParseWireguardInfo(
+            validWgLink + "&reserved=1%2C2%2C3");
+        var wgReservedExportB = CollectorType.TryParseWireguardInfo(
+            validWgLink + "&reserved=1%2C2%2C4");
+        Checks.That(wgReservedExportA is not null && wgReservedExportB is not null &&
+                    CollectorType.GetWireguardConfProfileKey(wgReservedExportA) ==
+                    CollectorType.GetWireguardConfProfileKey(wgReservedExportB) &&
+                    CollectorType.GetWireguardProfileKey(wgReservedExportA) !=
+                    CollectorType.GetWireguardProfileKey(wgReservedExportB),
+            "reserved-byte peers remain distinct in Clash but share one standard .conf identity");
 
         var wgOutputPreferencesA = CollectorType.TryParseWireguardInfo(wgLocalPreferencesA);
         var wgOutputPreferencesB = CollectorType.TryParseWireguardInfo(wgLocalPreferencesB);
@@ -797,9 +814,9 @@ internal static class Program
             CollectorType.GetWireguardEndpointPortKey(wgOutputPreferencesA!),
             CollectorType.GetWireguardEndpointPortKey(wgOutputPreferencesB!),
             "WireGuard endpoint reachability identity remains host+port");
-        Checks.That(CollectorType.GetWireguardProfileKey(wgOutputPreferencesA!) !=
-                    CollectorType.GetWireguardProfileKey(wgOutputPreferencesB!),
-            "WireGuard export identity preserves DNS/MTU profile variants");
+        Checks.Equal(CollectorType.GetWireguardProfileKey(wgOutputPreferencesA!),
+            CollectorType.GetWireguardProfileKey(wgOutputPreferencesB!),
+            "WireGuard export dedup ignores local DNS/MTU preferences");
         string alternateWgPrivateKey = Convert.ToBase64String(Enumerable.Repeat((byte)7, 32).ToArray());
         var wgDifferentKeys = CollectorType.TryParseWireguardInfo(
             validWgLink.Replace(
@@ -1935,6 +1952,25 @@ internal static class Program
             "different transport and SNI variants still share the coarse endpoint identity");
         Checks.That(localProfileA.ProfileKey != localProfileB.ProfileKey,
             "protocol, transport, path, fingerprint, SNI, DNS, MTU and authentication remain distinct profiles");
+        var localNoiseA = CollectorType.ParseProxyLine(
+            "vless://same-secret@profile-normalization.example.net:443?security=tls&type=ws&sni=front-one.example.net&path=%2Fedge&dns=1.1.1.1&mtu=1280&name=source-a");
+        var localNoiseB = CollectorType.ParseProxyLine(
+            "VLESS://same-secret@PROFILE-NORMALIZATION.example.net.:0443?security=TLS&path=%2Fedge&type=WS&sni=FRONT-ONE.EXAMPLE.NET&mtu=1280&dns=1.1.1.1&name=source-b");
+        Checks.That(localNoiseA is not null && localNoiseB is not null &&
+                    localNoiseA!.ProfileKey == localNoiseB.ProfileKey,
+            "display labels, query order and equivalent URI casing do not split one VLESS profile");
+        var changedClientSettings = CollectorType.ParseProxyLine(
+            "vless://same-secret@profile-normalization.example.net:443?security=tls&type=ws&sni=front-one.example.net&path=%2Fedge&dns=8.8.8.8&mtu=1420&name=source-a");
+        Checks.That(changedClientSettings is not null &&
+                    localNoiseA!.ProfileKey != changedClientSettings.ProfileKey,
+            "generic proxy DNS/MTU options remain distinct when their connection semantics may vary");
+        var omittedDefaultPort = CollectorType.ParseProxyLine(
+            "vless://same-secret@profile-normalization.example.net?security=tls&type=ws&sni=front-one.example.net&path=%2Fedge&fp=chrome");
+        var explicitDefaultPort = CollectorType.ParseProxyLine(
+            "vless://same-secret@profile-normalization.example.net:443?security=tls&type=ws&sni=front-one.example.net&path=%2Fedge&fp=chrome");
+        Checks.That(omittedDefaultPort is not null && explicitDefaultPort is not null &&
+                    omittedDefaultPort.ProfileKey == explicitDefaultPort.ProfileKey,
+            "omitted and explicit default VLESS ports normalize to one connection profile");
         var localDifferentPort = CollectorType.ParseProxyLine(
             "trojan://two@profile-normalization.example.net:8443?sni=front-two.example.net");
         Checks.That(localDifferentPort is not null &&
@@ -2774,6 +2810,28 @@ internal static class Program
         var parsedSsrTlsNoSni = CollectorType.ParseProxyLine(ssrTlsNoSniLink);
         Checks.That(parsedSsrTlsNoSni is not null && parsedSsrTlsNoSni.Sni == "",
             "SSR TLS obfuscation with no obfsparam does not invent an SNI");
+        string ssrRemarkA = Convert.ToBase64String(Encoding.UTF8.GetBytes("label-a"))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        string ssrRemarkB = Convert.ToBase64String(Encoding.UTF8.GetBytes("label-b"))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        string ssrDisplayLinkA = "ssr://" + Convert.ToBase64String(Encoding.UTF8.GetBytes(
+            ssrTlsNoSniPayload + "/?remarks_base64=" + ssrRemarkA + "&group=" + ssrRemarkA))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        string ssrDisplayLinkB = "ssr://" + Convert.ToBase64String(Encoding.UTF8.GetBytes(
+            ssrTlsNoSniPayload + "/?group=" + ssrRemarkB + "&remarks_base64=" + ssrRemarkB))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        var parsedSsrDisplayA = CollectorType.ParseProxyLine(ssrDisplayLinkA);
+        var parsedSsrDisplayB = CollectorType.ParseProxyLine(ssrDisplayLinkB);
+        Checks.That(parsedSsrDisplayA is not null && parsedSsrDisplayB is not null &&
+                    parsedSsrDisplayA.ProfileKey == parsedSsrDisplayB.ProfileKey,
+            "SSR group and remarks metadata do not create duplicate connection profiles");
+        var ssrDifferentSniLink = "ssr://" + Convert.ToBase64String(Encoding.UTF8.GetBytes(
+            ssrTlsNoSniPayload + "/?obfsparam=front.example.net"))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        var parsedSsrDifferentSni = CollectorType.ParseProxyLine(ssrDifferentSniLink);
+        Checks.That(parsedSsrDifferentSni is not null &&
+                    parsedSsrDifferentSni.ProfileKey != parsedSsrTlsNoSni!.ProfileKey,
+            "SSR obfsparam/SNI remains part of the connection-profile identity");
         var finalSsrTlsNoSni = new ProxyCollector.Collector.FinalProxy
         {
             Link = parsedSsrTlsNoSni!.BaseLink, Proto = parsedSsrTlsNoSni.Protocol,

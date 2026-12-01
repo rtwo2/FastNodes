@@ -12,13 +12,16 @@ The collector restores `sub/` and `state/` from `outputs` before a full run. It
 validates the newly generated tree before publishing. The output branch should be
 initialized before removing the checked-in snapshot from `main`.
 
-## Canonical host+port deduplication
+## Effective connection-profile deduplication and endpoint safety
 
-Every stage uses one identity: **canonical advertised host/IP + port**. DNS hostnames are lowercased, IDNA-normalized and stripped of a trailing dot; IP literals use canonical address formatting, including IPv4-mapped IPv6 normalization. Hostnames are not merged with resolved IP literals.
+FastNodes uses two related identities for different jobs:
 
-The first valid candidate in the workflow's configured source-list order wins. The original line order within each source is retained. Credentials, passwords, protocol, transport, path, SNI, keys and other metadata never create a second identity and never let a later candidate replace the first. Different ports remain separate. Mieru's full port binding is preserved as the port component.
+- **Endpoint identity:** normalized advertised host/IP + port. It drives DNS, reserved-address and TCP safety checks, endpoint reachability grouping, and source-health coverage metrics. DNS hostnames are lowercased/IDNA-normalized and trailing dots are removed; IP literals are canonicalized, including IPv4-mapped IPv6. A hostname is not merged with an IP literal merely because DNS currently resolves it there. Mieru retains its full port binding.
+- **Effective connection-profile identity:** endpoint identity + canonical protocol + connection-affecting settings. It drives master-catalogue deduplication, profile history, verification history, category outputs, fallback feeds, and subscription validation.
 
-Later duplicates may contribute to the selected node's distinct-source count, but cannot replace its link or transfer verification/source-tested evidence. Even if the first winner fails a later probe, a lower-priority duplicate is not promoted.
+Different ports, protocols, credentials, SNI, transports, paths, TLS/REALITY settings, VLESS Encryption, plugins, and other meaningful connection options remain separate profiles on one endpoint. Display-only labels do not create extra nodes. Generic DNS and MTU options remain significant because client behavior may vary. WireGuard specifically treats Interface Address, DNS, MTU and PersistentKeepalive as local-only, while private/public/preshared keys, AllowedIPs and reserved bytes remain identity-bearing. Unknown URI options stay significant unless explicitly classified as local/presentation-only.
+
+The first valid candidate for each effective profile in configured source-list order wins. Fetching remains concurrent, but results are replayed in source-list order and original line order. Later equivalent copies may increase distinct-source corroboration, but cannot replace the winning link or transfer verification/source-tested evidence. Different effective profiles at the same endpoint are independently eligible for verification/export.
 
 ## Source order and source-quality metrics
 
@@ -30,11 +33,12 @@ serial in configured URL order and source line order.
 The source-health report keeps three distinct signals:
 
 - `advertised_unique`: distinct valid canonical host+port identities within one
-  feed. It is independent of source-list order. Summing it across feeds counts
-  feed/endpoint associations, so the same endpoint may be present in several feeds.
-- `unique`: identities first accepted from that feed after replay ordering. This
-  is intentionally order-dependent attribution, not an intrinsic measure of feed
-  quality; changing the URL order changes which feed receives the first-winner credit.
+  feed. This remains an endpoint-coverage metric, independent of source-list order.
+  Summing it across feeds counts feed/endpoint associations, so the same endpoint
+  may be present in several feeds.
+- `unique`: first-winner endpoint contributions after replay ordering. This is
+  intentionally order-dependent attribution, not a count of effective profiles or
+  an intrinsic measure of feed quality.
 - `corroborated`: endpoint/source-group associations where a later, distinct
   upstream group confirms an endpoint. Multiple URLs from one upstream repository
   remain one group.
@@ -46,7 +50,7 @@ independent corroborator. The 14-run trend report leaves historical snapshots th
 predate `advertised_unique` out of that metric's average rather than treating missing
 legacy values as zero.
 
-DNS is used for safety, GeoIP and address-family classification only. The same key is used for parser deduplication, presence history, every subscription feed, WireGuard exports and the independent output validator. Historical profile-hash records are not migrated to the new endpoint key; they age out under the existing grace period and new streaks start at the next collection.
+DNS remains active for safety, GeoIP and address-family classification; it does not merge advertised hostnames with resolved IP literals. Source-health metrics continue to report endpoint coverage, while catalogue and output dedup use effective connection-profile identity. Presence/TLS/Xray history and the independent Python output validator must use the same effective-profile policy. When the identity version changes, do not guess a mapping from old endpoint/profile hashes to the new key; let old records age out and rebuild streaks.
 
 ## Recommended GitHub settings
 
@@ -79,17 +83,20 @@ publication.
 The output snapshot stores `state/endpoint-identity-version.txt` alongside the
 generated feeds and history. The workflow reads this marker before collection,
 records it in the temporary output baseline, then writes the current value
-(`canonical-host-port-v1`) before running the health gate.
+(`connection-profile-v3`) before running the health gate.
 
 A missing/legacy marker compared with the current marker activates a migration-only
 Everything retention floor of 35% for that collection. This is intentionally lower
-than the normal same-policy 65% floor because changing from profile-specific
-identities to one canonical host+port representative can shrink the catalogue.
+than the normal same-policy 65% floor because the effective-profile policy merges
+known local-preference/display-only variants while preserving genuinely different
+connection configurations.
 The absolute 10,000-line Everything minimum, top-feed minimum, per-file size ceiling,
 generated-subscription validation, and final Cloudflare/WARP audit are not bypassed.
-After a validated snapshot containing the new marker is published, the normal 65%
-retention floor applies again. If the run fails before publication, the old marker
-remains on `outputs` and the migration allowance remains pending.
+After a validated snapshot containing `connection-profile-v3` is published,
+the normal 65% retention floor applies again. If the run fails before publication,
+the old marker remains on `outputs` and the migration allowance remains pending.
+The currently published snapshot is still the old `canonical-host-port-v1`
+baseline until a full run passes every validation and publication gate.
 
 Do not delete the baseline, reset history, or lower the normal threshold merely to
 silence a failed collection. Review the saved output-health report and identity

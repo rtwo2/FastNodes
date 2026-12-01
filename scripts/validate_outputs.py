@@ -115,12 +115,21 @@ def _wireguard_conf_identity(decoded: str) -> tuple | None:
     port = int(port_text)
     if not 1 <= port <= 65535:
         return None
-    profile_fields = tuple(
-        (section_name, key, value)
-        for section_name in sorted(directives)
-        for key, value in sorted(directives[section_name].items())
-    )
-    return _normalize_identity_host(host), port, profile_fields
+    interface = directives.get("interface", {})
+    peer = directives.get("peer", {})
+    private_key = interface.get("privatekey", "").strip()
+    public_key = peer.get("publickey", "").strip()
+    preshared_key = peer.get("presharedkey", "").strip()
+    allowed_identity = tuple(sorted(
+        item.strip() for item in peer.get("allowedips", "").split(",") if item.strip()
+    ))
+
+    # Match the fields TryParseWireguardInfo actually retains from a Base64 .conf.
+    # Interface Address/DNS/MTU and Peer PersistentKeepalive are local preferences;
+    # the standard .conf parser does not understand/export reserved bytes or unknown
+    # directives, so those are not part of this source-link profile representation.
+    profile = (private_key, public_key, preshared_key, allowed_identity, (), ())
+    return _normalize_identity_host(host), port, profile
 
 
 def wireguard_uri_identity(line: str) -> tuple | None:
@@ -136,8 +145,7 @@ def wireguard_uri_identity(line: str) -> tuple | None:
                 if "[Interface]" in decoded and "[Peer]" in decoded:
                     conf_identity = _wireguard_conf_identity(decoded)
                     if conf_identity is not None:
-                        token = base64.urlsafe_b64encode(decoded.encode("utf-8")).decode("ascii").rstrip("=")
-                        return conf_identity[0], conf_identity[1], f"wireguard://{token}"
+                        return conf_identity
                     return None
             except (ValueError, UnicodeError):
                 pass
@@ -145,7 +153,41 @@ def wireguard_uri_identity(line: str) -> tuple | None:
         if not parsed.hostname or not _is_valid_share_host(parsed.hostname):
             return None
         port = parsed.port or 51820
-        return (_normalize_identity_host(parsed.hostname), port, _canonical_profile_token(value, "wireguard"))
+        params = {
+            key.lower(): item
+            for key, item in parse_qsl(parsed.query, keep_blank_values=True)
+        }
+
+        private_key = unquote(parsed.username or "")
+        if not private_key:
+            private_key = params.get("privatekey", params.get("private_key", ""))
+        public_key = params.get("pk", params.get("publickey", params.get("server_publickey", "")))
+        preshared_key = params.get("psk", params.get("presharedkey", ""))
+        allowed_ips = params.get("allowedips", params.get("allowed_ips", "0.0.0.0/0, ::/0"))
+        allowed_identity = tuple(sorted(item.strip() for item in allowed_ips.split(",") if item.strip()))
+        reserved = tuple(item.strip() for item in params.get("reserved", "").split(",") if item.strip())
+
+        # Match the collector's effective WireGuard identity. Local interface
+        # preferences and ignored stream/TLS decorations do not split a peer;
+        # unknown query options stay in the identity until their semantics are known.
+        modeled = {
+            "privatekey", "private_key", "pk", "publickey", "server_publickey",
+            "ip", "address", "allowed_ip", "dns", "allowedips", "allowed_ips",
+            "mtu", "psk", "presharedkey", "reserved", "keepalive",
+            "persistentkeepalive", "persistent-keepalive",
+            "type", "network", "security", "sni", "path", "sid", "flow",
+            "fp", "alpn", "host",
+        }
+        unknown = tuple(sorted(
+            (key.lower(), item)
+            for key, item in parse_qsl(parsed.query, keep_blank_values=True)
+            if key.lower() not in modeled and key.lower() not in _NON_IDENTITY_QUERY_KEYS
+        ))
+        profile = (
+            private_key.strip(), public_key.strip(), preshared_key.strip(),
+            allowed_identity, reserved, unknown,
+        )
+        return (_normalize_identity_host(parsed.hostname), port, profile)
     except (ValueError, UnicodeError):
         return None
 
@@ -409,8 +451,26 @@ def _ssr_identity(line: str) -> tuple | None:
         return None
 
 
+_NON_IDENTITY_QUERY_KEYS = {
+    "name", "remark", "remarks", "tag", "comment", "description", "label",
+}
+
+
+def _is_default_connection_parameter(scheme: str, key: str, value: str) -> bool:
+    normalized = value.strip().lower()
+    if key in {"type", "network"} and normalized == "tcp":
+        return True
+    if key == "security" and normalized in {"", "none", "false", "0"}:
+        return True
+    if scheme == "vless" and key == "encryption" and normalized == "none":
+        return True
+    if key in {"allowinsecure", "insecure"} and normalized in {"", "false", "0"}:
+        return True
+    return False
+
+
 def _canonical_profile_token(line: str, scheme: str) -> str:
-    """Canonical URI spelling; preserve all connection values, including unknown options."""
+    """Canonical URI spelling; ignore local preferences/labels but retain dial settings."""
     value = line.strip().split("#", 1)[0]
     rest = value.split("://", 1)[1] if "://" in value else value
     if scheme == "vmess" and "@" not in rest:
@@ -419,14 +479,36 @@ def _canonical_profile_token(line: str, scheme: str) -> str:
             if isinstance(root, dict):
                 root = {
                     key: item for key, item in root.items()
-                    if key.lower() not in {"ps", "remark"}
+                    if key.lower() not in {
+                        "ps", "remark", "remarks", "name", "add", "port"
+                    }
                 }
                 encoded = json.dumps(root, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
                 token = base64.urlsafe_b64encode(encoded).decode().rstrip("=")
                 return f"{scheme}://{token}"
         except (ValueError, UnicodeError, json.JSONDecodeError):
             return f"{scheme}://{rest}"
-    if scheme in {"ss", "ssr", "wireguard"} and "@" not in rest and "?" not in rest:
+    if scheme == "ssr" and "@" not in rest:
+        try:
+            decoded = _decode_strict_urlsafe_base64(rest)
+            prefix, marker, query = decoded.partition("?")
+            if marker:
+                pairs = []
+                for raw_key, item in parse_qsl(query, keep_blank_values=True):
+                    key = raw_key.lower()
+                    if key in {"remarks", "remarks_base64", "group", "name", "remark", "tag", "comment"}:
+                        continue
+                    pairs.append((key, item))
+                query_text = "&".join(
+                    quote(key, safe="") + "=" + quote(item, safe="")
+                    for key, item in sorted(pairs)
+                )
+                decoded = prefix + ("?" + query_text if query_text else "")
+            token = base64.urlsafe_b64encode(decoded.encode("utf-8")).decode().rstrip("=")
+            return f"{scheme}://{token}"
+        except (ValueError, UnicodeError):
+            return f"{scheme}://{rest}"
+    if scheme in {"ss", "wireguard"} and "@" not in rest and "?" not in rest:
         try:
             raw = base64.urlsafe_b64decode(rest + "=" * ((4 - len(rest) % 4) % 4))
             return f"{scheme}://{base64.urlsafe_b64encode(raw).decode().rstrip('=')}"
@@ -437,7 +519,11 @@ def _canonical_profile_token(line: str, scheme: str) -> str:
         parsed = urlsplit(value)
         if not parsed.hostname:
             return f"{scheme}://{rest}"
-        userinfo = parsed.netloc.rsplit("@", 1)[0] + "@" if "@" in parsed.netloc else ""
+        userinfo = ""
+        if "@" in parsed.netloc:
+            raw_userinfo = parsed.netloc.rsplit("@", 1)[0]
+            # SIP002 may carry cleartext or Base64 user-info; decode it below.
+            userinfo = (raw_userinfo if scheme == "ss" else quote(unquote(raw_userinfo), safe="")) + "@"
         if scheme == "ss" and userinfo:
             raw_credential = userinfo[:-1]
             if ":" not in raw_credential:
@@ -449,17 +535,32 @@ def _canonical_profile_token(line: str, scheme: str) -> str:
                     raw_credential = unquote(raw_credential)
             else:
                 raw_credential = unquote(raw_credential)
-            userinfo = raw_credential + "@"
+            userinfo = quote(raw_credential, safe="") + "@"
         host = _normalize_identity_host(parsed.hostname)
         host_text = f"[{host}]" if ":" in host else host
-        port_text = f":{parsed.port}" if parsed.port is not None else ""
+        default_ports = {
+            "socks": 1080, "socks4": 1080, "socks5": 1080,
+            "brook": 9999, "snell": 61825, "wireguard": 51820,
+        }
+        effective_port = parsed.port
+        if effective_port is None and scheme != "mieru":
+            effective_port = default_ports.get(scheme, 443)
+        port_text = f":{effective_port}" if effective_port is not None else ""
         path = unquote(parsed.path)
         pairs = []
         for raw_pair in parsed.query.split("&") if parsed.query else []:
             raw_key, separator, raw_value = raw_pair.partition("=")
             key = unquote(raw_key).lower()
             item = unquote(raw_value) if separator else ""
-            if key in {"type", "network", "security", "flow", "fp", "alpn"}:
+            wireguard_local = {
+                "ip", "address", "dns", "mtu", "keepalive",
+                "persistentkeepalive", "persistent-keepalive"
+            }
+            if (key in _NON_IDENTITY_QUERY_KEYS or
+                    (scheme == "wireguard" and key in wireguard_local) or
+                    _is_default_connection_parameter(scheme, key, item)):
+                continue
+            if key in {"type", "network", "security", "flow", "fp", "alpn", "protocol"}:
                 item = item.lower()
             elif key in {"sni", "host"}:
                 item = _normalize_identity_host(item)
@@ -625,7 +726,12 @@ def validate_lines(path: pathlib.Path) -> tuple[int, int]:
 
             def flush_field() -> None:
                 nonlocal current_key, current_value, current_children
-                if current_key is not None:
+                local_wireguard_settings = {
+                    "ip", "address", "dns", "mtu", "persistent-keepalive", "keepalive"
+                }
+                if current_key is not None and current_key != "name" and not (
+                    actual_type == "wireguard" and current_key in local_wireguard_settings
+                ):
                     normalized_fields.append(
                         (current_key, current_value, tuple(current_children))
                     )
@@ -865,12 +971,18 @@ def validate_wireguard_conf(path: pathlib.Path) -> tuple:
     if reserved and (len(reserved) != 3 or any(not item.isdigit() or int(item) > 255 for item in reserved)):
         raise ValidationError(f"{path}: invalid WireGuard Reserved bytes")
 
-    # Include all validated directives: key material, interface addresses,
-    # AllowedIPs, DNS, MTU, keepalive and reserved bytes all affect the profile.
+    # Address/DNS/MTU and keepalive are local client preferences, not another
+    # remote peer. Authentication keys, endpoint, AllowedIPs and reserved bytes
+    # remain part of the effective downloadable profile identity.
+    local_only = {
+        ("interface", "address"), ("interface", "dns"), ("interface", "mtu"),
+        ("peer", "persistentkeepalive"),
+    }
     profile_fields = tuple(
         (section_name.lower(), key.lower(), value)
         for section_name in ("Interface", "Peer")
         for key, value in sorted(values[section_name].items())
+        if (section_name.lower(), key.lower()) not in local_only
     )
     return _normalize_identity_host(host), int(port_text), profile_fields
 
@@ -1135,11 +1247,21 @@ def self_test() -> None:
 
     wg_uri_a = "wireguard://private@wg.example.net:51820?pk=server&ip=10.0.0.2%2F32&dns=1.1.1.1&mtu=1280"
     wg_uri_b = "wireguard://private@wg.example.net:51820?mtu=1420&ip=10.0.0.3%2F32&pk=server&dns=8.8.8.8"
-    if semantic_subscription_identity(wg_uri_a) == semantic_subscription_identity(wg_uri_b):
-        raise ValidationError("self-test collapsed different WireGuard DNS/MTU profiles")
+    if semantic_subscription_identity(wg_uri_a) != semantic_subscription_identity(wg_uri_b):
+        raise ValidationError("self-test failed to collapse WireGuard client-local DNS/MTU/address variants")
     wg_uri_different_key = "wireguard://another-private@wg.example.net:51820?pk=server&ip=10.0.0.2%2F32"
     if semantic_subscription_identity(wg_uri_a) == semantic_subscription_identity(wg_uri_different_key):
         raise ValidationError("self-test collapsed WireGuard nodes with different keys at the same endpoint/port")
+    wg_uri_ignored_stream_options = (
+        "wireguard://private@wg.example.net:51820?pk=server&ip=10.0.0.3%2F32&"
+        "dns=8.8.8.8&mtu=1420&type=tcp&security=tls&sni=front.example.net&path=%2Fignored"
+    )
+    if semantic_subscription_identity(wg_uri_a) != semantic_subscription_identity(wg_uri_ignored_stream_options):
+        raise ValidationError("self-test failed to collapse WireGuard-local settings and ignored stream decorations")
+    wg_uri_unknown_a = wg_uri_a + "&future-option=alpha"
+    wg_uri_unknown_b = wg_uri_a + "&future-option=beta"
+    if semantic_subscription_identity(wg_uri_unknown_a) == semantic_subscription_identity(wg_uri_unknown_b):
+        raise ValidationError("self-test collapsed unknown WireGuard query options conservatively")
     wg_uri_other_port = "wireguard://private@wg.example.net:51821?pk=server&ip=10.0.0.2%2F32"
     if semantic_subscription_identity(wg_uri_a) == semantic_subscription_identity(wg_uri_other_port):
         raise ValidationError("self-test incorrectly collapsed different WireGuard ports")
@@ -1147,7 +1269,20 @@ def self_test() -> None:
     vless_a = "vless://same-secret@same.example.net:443?security=tls&type=ws&sni=front.example.net&path=%2Fedge&fp=chrome&dns=1.1.1.1&mtu=1280&name=source-a"
     vless_b = "trojan://same-secret@same.example.net:443?sni=front.example.net&mtu=1420&name=source-b&dns=8.8.8.8"
     if semantic_subscription_identity(vless_a) == semantic_subscription_identity(vless_b):
-        raise ValidationError("self-test collapsed different protocol/metadata variants at the same host+port")
+        raise ValidationError("self-test collapsed different protocol variants at the same host+port")
+    vless_local_preferences = (
+        "vless://same-secret@SAME.example.net.:443?path=%2Fedge&sni=FRONT.EXAMPLE.NET&"
+        "type=WS&security=TLS&fp=CHROME&dns=8.8.8.8&mtu=1420&name=source-b"
+    )
+    if semantic_subscription_identity(vless_a) == semantic_subscription_identity(vless_local_preferences):
+        raise ValidationError("self-test collapsed VLESS DNS/MTU settings that may alter client behavior")
+    vless_display_only = vless_a.replace("name=source-a", "name=source-b")
+    if semantic_subscription_identity(vless_a) != semantic_subscription_identity(vless_display_only):
+        raise ValidationError("self-test failed to collapse a display-label-only VLESS variant")
+    vless_default_port = "vless://same-secret@same.example.net?security=tls&type=ws&sni=front.example.net&path=%2Fedge&fp=chrome"
+    vless_explicit_default_port = "vless://same-secret@same.example.net:443?security=tls&type=ws&sni=front.example.net&path=%2Fedge&fp=chrome"
+    if semantic_subscription_identity(vless_default_port) != semantic_subscription_identity(vless_explicit_default_port):
+        raise ValidationError("self-test failed to normalize an omitted default port")
     with tempfile.TemporaryDirectory() as duplicate_tmp:
         duplicate_path = pathlib.Path(duplicate_tmp) / "duplicate.txt"
         duplicate_path.write_text(
@@ -1160,10 +1295,10 @@ def self_test() -> None:
     vless_other_port = vless_b.replace(":443", ":8443")
     if semantic_subscription_identity(vless_a) == semantic_subscription_identity(vless_other_port):
         raise ValidationError("self-test incorrectly collapsed different endpoint ports")
-    vless_other_sni = vless_b.replace("front.example.net", "other-front.example.net")
+    vless_other_sni = vless_a.replace("front.example.net", "other-front.example.net")
     if semantic_subscription_identity(vless_a) == semantic_subscription_identity(vless_other_sni):
         raise ValidationError("self-test collapsed different SNI values at the same host and port")
-    vless_other_password = vless_b.replace("same-secret", "different-secret")
+    vless_other_password = vless_a.replace("same-secret", "different-secret")
     if semantic_subscription_identity(vless_a) == semantic_subscription_identity(vless_other_password):
         raise ValidationError("self-test collapsed different credentials at the same host and port")
 
@@ -1175,7 +1310,7 @@ def self_test() -> None:
     ss_a = "ss://YWVzLTEyOC1nY206cHc=@same.example.net:8388?dns=1.1.1.1&mtu=1280"
     ss_b = "ss://YWVzLTEyOC1nY206cHc=@same.example.net:8388?mtu=1420&dns=8.8.8.8"
     if semantic_subscription_identity(ss_a) == semantic_subscription_identity(ss_b):
-        raise ValidationError("self-test collapsed distinct Shadowsocks query variants")
+        raise ValidationError("self-test collapsed Shadowsocks DNS/MTU settings that may alter client behavior")
     ss_other_password = "ss://YWVzLTEyOC1nY206b3RoZXI=@same.example.net:8388"
     if semantic_subscription_identity(ss_a) == semantic_subscription_identity(ss_other_password):
         raise ValidationError("self-test collapsed different Shadowsocks passwords at the same host and port")
@@ -1310,6 +1445,15 @@ def self_test() -> None:
     ).decode("ascii").rstrip("=")
     if semantic_subscription_identity(ssr_tls_a) == semantic_subscription_identity(ssr_tls_b):
         raise ValidationError("self-test collapsed SSR links with different SNI/obfsparam values")
+    ssr_display_payload = _decode_strict_urlsafe_base64(ssr_tls_a.split("://", 1)[1])
+    ssr_display_payload += "&remarks_base64=" + base64.urlsafe_b64encode(b"label-a").decode().rstrip("=")
+    ssr_display_payload += "&group=" + base64.urlsafe_b64encode(b"group-a").decode().rstrip("=")
+    ssr_display_variant = "ssr://" + base64.urlsafe_b64encode(
+        ssr_display_payload.encode()
+    ).decode().rstrip("=")
+    ssr_display_identity = semantic_subscription_identity(ssr_display_variant)
+    if ssr_display_identity != semantic_subscription_identity(ssr_tls_a):
+        raise ValidationError("self-test failed to collapse SSR display/group metadata")
     for line in (
         "https://example.com/subscription",
         "not a proxy URI",
@@ -1362,22 +1506,36 @@ def self_test() -> None:
             "[Interface]\n"
             f"PrivateKey = {valid_key_1}\n"
             "Address = 10.0.0.2/32, fd00::2/128\n"
-            "DNS = 1.1.1.1, 2606:4700:4700::1111\n\n"
+            "DNS = 1.1.1.1, 2606:4700:4700::1111\n"
+            "MTU = 1380\n\n"
             "[Peer]\n"
             f"PublicKey = {valid_key_2}\n"
             f"PresharedKey = {valid_key_1}\n"
             "Endpoint = [2001:4860:4860::8888]:51820\n"
             "AllowedIPs = 0.0.0.0/0, ::/0\n"
             "PersistentKeepalive = 25\n"
-            "MTU = 1380\n"
         )
-        # Duplicate the first endpoint+port in Clash YAML: this must be
-        # rejected even though the block name is different.
+        wireguard_conf_link = "wireguard://" + base64.urlsafe_b64encode(
+            valid_conf.encode("utf-8")
+        ).decode().rstrip("=")
+        wireguard_uri_link = (
+            "wireguard://" + quote(valid_key_1, safe="") +
+            "@[2001:4860:4860::8888]:51820?pk=" + quote(valid_key_2, safe="") +
+            "&psk=" + quote(valid_key_1, safe="") +
+            "&allowedips=0.0.0.0%2F0%2C%20%3A%3A%2F0"
+        )
+        if wireguard_uri_identity(wireguard_conf_link) != wireguard_uri_identity(wireguard_uri_link):
+            raise ValidationError("self-test failed to unify equivalent WireGuard URI and Base64 .conf identities")
+        # Duplicate the first peer while changing only client-local settings.
+        # The validator must still recognize the same authenticated remote peer.
         duplicate_yaml = yaml + (
             '  - name: "WG exact duplicate profile"\n'
             '    type: wireguard\n'
             '    server: "2001:db8::1"\n'
             '    port: 51820\n'
+            '    ip: "10.0.0.3/32"\n'
+            '    dns: "8.8.8.8"\n'
+            '    mtu: 1420\n'
             '    persistent-keepalive: 0\n'
             '    reserved:\n'
             '      - 0\n'
@@ -1410,20 +1568,32 @@ def self_test() -> None:
         ).replace("MTU = 1380", "MTU = 1280")
         duplicate_path = wg_dir / "alternate-local-preferences.conf"
         duplicate_path.write_text(duplicate_conf, encoding="utf-8")
-        if validate_wireguard_confs(root) != 2:
-            raise ValidationError("self-test failed to preserve a WireGuard profile with different DNS/MTU")
-        duplicate_path.unlink(missing_ok=True)
+        try:
+            validate_wireguard_confs(root)
+        except ValidationError as exc:
+            if "duplicate WireGuard profile" not in str(exc):
+                raise
+        else:
+            raise ValidationError("self-test failed to collapse a WireGuard DNS/MTU-only duplicate")
+        finally:
+            duplicate_path.unlink(missing_ok=True)
 
-        # Interface addresses are part of each downloadable WireGuard profile.
+        # Interface address is also client-local and cannot create another peer.
         different_address = valid_conf.replace(
             "Address = 10.0.0.2/32, fd00::2/128",
             "Address = 10.0.0.3/32, fd00::2/128"
         )
         different_address_path = wg_dir / "different-interface-address.conf"
         different_address_path.write_text(different_address, encoding="utf-8")
-        if validate_wireguard_confs(root) != 2:
-            raise ValidationError("self-test failed to preserve a WireGuard interface-address variant")
-        different_address_path.unlink(missing_ok=True)
+        try:
+            validate_wireguard_confs(root)
+        except ValidationError as exc:
+            if "duplicate WireGuard profile" not in str(exc):
+                raise
+        else:
+            raise ValidationError("self-test failed to collapse a WireGuard interface-address-only duplicate")
+        finally:
+            different_address_path.unlink(missing_ok=True)
 
         # Private keys are part of the downloadable WireGuard profile identity.
         different_key = valid_conf.replace(
@@ -1435,6 +1605,17 @@ def self_test() -> None:
         if validate_wireguard_confs(root) != 2:
             raise ValidationError("self-test failed to preserve a different WireGuard key")
         different_key_path.unlink(missing_ok=True)
+
+        # Peer reserved bytes affect the handshake and remain identity material.
+        different_reserved = valid_conf.replace(
+            "AllowedIPs = 0.0.0.0/0, ::/0\n",
+            "AllowedIPs = 0.0.0.0/0, ::/0\nReserved = 1, 2, 4\n"
+        )
+        different_reserved_path = wg_dir / "different-reserved.conf"
+        different_reserved_path.write_text(different_reserved, encoding="utf-8")
+        if validate_wireguard_confs(root) != 2:
+            raise ValidationError("self-test failed to preserve different WireGuard reserved bytes")
+        different_reserved_path.unlink(missing_ok=True)
 
         exact_duplicate_path = wg_dir / "exact-duplicate.conf"
         # Copy the already validated file byte-for-byte so this fixture can only

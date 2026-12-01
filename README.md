@@ -97,7 +97,7 @@ We keep different kinds of evidence separate. A TLS handshake is useful, but it 
 | `top_ipv6_discovery.txt` | Wider IPv6-capable candidate pool without current Xray success. |
 | `stable.txt` | The selected complete connection profile has appeared in at least three consecutive collection runs. Any missing run resets its presence streak. Persistence is not a promise of reachability. |
 | `curated.txt` | Trusted-source candidates, or candidates that are both stable and TLS-verified. |
-| `everything.txt` | One first-source-priority representative per canonical advertised host/IP + port that survives parsing and safety filters. Many entries are not individually verified. |
+| `everything.txt` | One first-source-priority representative per effective connection profile that survives parsing and safety filters. Distinct protocols, credentials, SNI, transports, and meaningful settings can share an endpoint; cosmetic/local variants are collapsed according to the profile policy. Many entries are not individually verified. |
 
 ### How the ranking stays balanced
 
@@ -109,15 +109,15 @@ Both top feeds use the same evidence mix:
 
 ### Connection-profile identity and endpoint safety
 
-FastNodes keeps one published entry for each **complete normalized connection profile**, not one entry for each host/port. The first valid occurrence of an exact profile in the configured Sources list wins; exact repeats from other sources add corroboration but do not replace it.
+FastNodes keeps one published entry for each **effective connection profile**, not one entry for each host/port and not one entry for every cosmetic variation of a share link. The first valid occurrence of an effective profile in the configured Sources list wins; later equivalent copies add corroboration but do not replace it.
 
-Different protocols, credentials, SNI, transport, path, TLS/REALITY settings, VLESS Encryption, WireGuard keys, plugin options, and unknown connection-affecting URI parameters remain separate profiles even when they share the same advertised endpoint and port. Equivalent spelling differences—hostname case, numeric port formatting, query ordering, Base64 padding, and display-only remarks—are normalized when their semantics are known. Different ports remain separate.
+Distinct protocols, credentials, ports, SNI, transports, paths, TLS/REALITY settings, VLESS Encryption, plugins, and other connection-affecting options remain separate even when they share a host and port. Generic DNS and MTU URI options remain significant because client behavior may vary. The identity normalizer collapses display-only labels and equivalent spelling differences such as query ordering, hostname casing, Base64 padding, and omitted-versus-explicit default ports. WireGuard specifically treats Interface Address, DNS, MTU, and PersistentKeepalive as local client preferences; private/public/preshared keys, AllowedIPs, and reserved bytes remain identity-bearing. Unknown URI options remain significant unless the collector explicitly knows they are non-connection metadata.
 
-Endpoint-level safety checks deliberately use the coarser host/port identity. DNS and TCP refusal results can apply to the shared network destination, while the collector still preserves alternate profiles for independent Xray testing and client export. TLS and Cloudflare edge handshake results are coalesced by endpoint plus effective SNI, because a custom SNI changes the handshake request.
+Endpoint-level safety checks deliberately use the coarser host/port identity. DNS and TCP refusal results can apply to the shared network destination, while alternate effective profiles remain available for independent Xray testing and client export. TLS and Cloudflare edge handshake results are coalesced by endpoint plus effective SNI, because a custom SNI changes the handshake request.
 
 The everything catalogue and its protocol, country, continent, transport, security, VLESS Encryption, and combined-profile categories are projections of the profile-complete catalogue. This applies to all supported protocol families, not just VLESS.
 
-**Top-feed evidence is intentionally stricter than discovery.** top.txt and top_ipv6.txt contain only profiles with a full Xray proxy round-trip pass in the current run. Diversity caps guide the first selection pass, then relax in rank order if they would otherwise leave verified profiles out. top_discovery.txt and top_ipv6_discovery.txt hold candidates without current Xray success; TLS-only or source/stability evidence is never presented as a full round-trip pass.
+**Top-feed evidence is intentionally stricter than discovery.** top.txt and top_ipv6.txt contain only profiles with a full Xray proxy round-trip pass in the current run. The same source, provider, hostname, transport, and protocol diversity caps apply during selection and backfill; insufficient eligible candidates can leave a feed below its target rather than bypassing those caps. top_discovery.txt and top_ipv6_discovery.txt hold candidates without current Xray success; TLS-only or source/stability evidence is never presented as a full round-trip pass.
 
 **A test result is a snapshot, not a promise.** Reachability can change after collection, and results depend on the runner network location. A node that fails from the runner may still work from your ISP or country.
 

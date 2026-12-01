@@ -1011,6 +1011,27 @@ namespace ProxyCollector.Collector
             string scheme = NormalizeProto(string.IsNullOrWhiteSpace(protocol) ? value[..separator] : protocol!);
             string rest = value[(separator + 3)..];
 
+            // WireGuard exports are compared by their effective peer identity, not
+            // client-local Address/DNS/MTU/keepalive preferences or display metadata.
+            if (scheme == "wireguard")
+            {
+                try
+                {
+                    var wireguard = TryParseWireguardInfo(value);
+                    if (wireguard is not null)
+                    {
+                        string unknownOptions = CanonicalizeWireguardUnknownOptions(value);
+                        string identity = JsonSerializer.Serialize(new[]
+                        {
+                            GetWireguardProfileKey(wireguard),
+                            unknownOptions
+                        });
+                        return "wireguard-profile:" + identity;
+                    }
+                }
+                catch { /* Fall back to the conservative opaque representation. */ }
+            }
+
             // Base64 spelling differences are normalized without discarding payload data.
             if (scheme == "vmess" && !rest.Contains('@'))
             {
@@ -1026,7 +1047,39 @@ namespace ProxyCollector.Collector
                 catch { return scheme + "://" + rest; }
             }
 
-            if ((scheme is "ss" or "ssr" or "wireguard") &&
+            if (scheme == "ssr" && !rest.Contains('@'))
+            {
+                try
+                {
+                    string decoded = StrictShareEncoding.GetString(DecodeIdentityBase64(rest));
+                    int ssrQueryStart = decoded.IndexOf('?');
+                    if (ssrQueryStart >= 0)
+                    {
+                        string prefix = decoded[..ssrQueryStart];
+                        var ssrPairs = new List<(string Key, string Value)>();
+                        foreach (string part in decoded[(ssrQueryStart + 1)..].Split('&', StringSplitOptions.RemoveEmptyEntries))
+                        {
+                            int equals = part.IndexOf('=');
+                            string rawKey = equals < 0 ? part : part[..equals];
+                            string rawValue = equals < 0 ? "" : part[(equals + 1)..];
+                            string key = UnescapeQueryComponent(rawKey).ToLowerInvariant();
+                            if (key is "remarks" or "remarks_base64" or "group" or "name" or "remark" or "tag" or "comment")
+                                continue;
+                            ssrPairs.Add((key, UnescapeQueryComponent(rawValue)));
+                        }
+                        decoded = prefix + (ssrPairs.Count > 0
+                            ? "?" + string.Join("&", ssrPairs
+                                .OrderBy(x => x.Key, StringComparer.Ordinal)
+                                .ThenBy(x => x.Value, StringComparer.Ordinal)
+                                .Select(x => Uri.EscapeDataString(x.Key) + "=" + Uri.EscapeDataString(x.Value)))
+                            : "");
+                    }
+                    return scheme + "://" + EncodeIdentityBase64(Encoding.UTF8.GetBytes(decoded));
+                }
+                catch { return scheme + "://" + rest; }
+            }
+
+            if ((scheme is "ss" or "wireguard") &&
                 !rest.Contains('@') && !rest.Contains('?'))
             {
                 try { return scheme + "://" + EncodeIdentityBase64(DecodeIdentityBase64(rest)); }
@@ -1043,7 +1096,18 @@ namespace ProxyCollector.Collector
             string query = queryStart >= 0 ? suffix[(queryStart + 1)..] : "";
 
             int at = authority.LastIndexOf('@');
-            string userInfo = at >= 0 ? authority[..(at + 1)] : "";
+            string userInfo = "";
+            if (at >= 0)
+            {
+                string rawUserInfo = authority[..at];
+                if (scheme == "ss")
+                    userInfo = rawUserInfo + "@";
+                else
+                {
+                    try { userInfo = Uri.EscapeDataString(Uri.UnescapeDataString(rawUserInfo)) + "@"; }
+                    catch { userInfo = rawUserInfo + "@"; }
+                }
+            }
             if (scheme == "ss" && userInfo.EndsWith('@'))
             {
                 string credential = Uri.UnescapeDataString(userInfo[..^1]);
@@ -1052,7 +1116,7 @@ namespace ProxyCollector.Collector
                     try { credential = StrictShareEncoding.GetString(DecodeIdentityBase64(credential)); }
                     catch { /* Keep unrecognized user-info opaque rather than guessing. */ }
                 }
-                if (credential.Contains(':')) userInfo = credential + "@";
+                if (credential.Contains(':')) userInfo = Uri.EscapeDataString(credential) + "@";
             }
             string hostPort = at >= 0 ? authority[(at + 1)..] : authority;
             string rawHost, portText = "";
@@ -1080,6 +1144,18 @@ namespace ProxyCollector.Collector
             string normalizedHost = NormalizeIdentityHost(rawHost);
             if (normalizedHost.Length == 0) return scheme + "://" + rest;
             string host = normalizedHost.Contains(':') ? "[" + normalizedHost + "]" : normalizedHost;
+            if (portText.Length == 0 && scheme != "mieru")
+            {
+                int defaultPort = scheme switch
+                {
+                    "socks" or "socks4" or "socks5" => 1080,
+                    "brook" => 9999,
+                    "snell" => 61825,
+                    "wireguard" => 51820,
+                    _ => 443
+                };
+                portText = defaultPort.ToString(CultureInfo.InvariantCulture);
+            }
             try { path = Uri.UnescapeDataString(path); } catch { }
 
             var pairs = new List<(string Key, string Value)>();
@@ -1092,7 +1168,16 @@ namespace ProxyCollector.Collector
                     string rawValue = equal < 0 ? "" : part[(equal + 1)..];
                     string key = Uri.UnescapeDataString(rawKey).ToLowerInvariant();
                     string item = Uri.UnescapeDataString(rawValue);
-                    if (key is "type" or "network" or "security" or "flow" or "fp" or "alpn" or "sni" or "host")
+
+                    // Client-local preferences and display metadata do not identify a
+                    // different remote service. Keep actual handshake/routing settings
+                    // (credentials, protocol, transport, SNI, path, keys, plugins, etc.).
+                    if (IsNonIdentityQueryParameter(key) ||
+                        (scheme == "wireguard" && IsWireguardLocalQueryParameter(key)) ||
+                        IsDefaultConnectionParameter(scheme, key, item))
+                        continue;
+
+                    if (key is "type" or "network" or "security" or "flow" or "fp" or "alpn" or "sni" or "host" or "protocol")
                         item = key is "sni" or "host" ? NormalizeIdentityHost(item) : item.ToLowerInvariant();
                     pairs.Add((key, item));
                 }
@@ -1103,6 +1188,78 @@ namespace ProxyCollector.Collector
                 .Select(x => Uri.EscapeDataString(x.Key) + "=" + Uri.EscapeDataString(x.Value)));
             return scheme + "://" + userInfo + host + (portText.Length > 0 ? ":" + portText : "") +
                 path + (pairs.Count > 0 ? "?" + canonicalQuery : "");
+        }
+
+        internal static string CanonicalizeWireguardUnknownOptions(string link)
+        {
+            // Read the raw query directly instead of Uri.Query. System.Uri may
+            // normalize or reject custom-scheme authorities differently across
+            // runtimes; dedup must not silently lose unknown future options.
+            int fragment = link.IndexOf('#');
+            string value = fragment >= 0 ? link[..fragment] : link;
+            int separator = value.IndexOf("://", StringComparison.Ordinal);
+            if (separator < 0) return "";
+            int queryStart = value.IndexOf('?', separator + 3);
+            if (queryStart < 0 || queryStart == value.Length - 1) return "";
+            string rawQuery = value[(queryStart + 1)..];
+
+            var modeled = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                "privatekey", "private_key", "pk", "publickey", "server_publickey",
+                "ip", "address", "allowed_ip", "dns", "allowedips", "allowed_ips",
+                "mtu", "psk", "presharedkey", "reserved", "keepalive",
+                "persistentkeepalive", "persistent-keepalive",
+                // These stream/TLS decorations are ignored by the WireGuard parser.
+                "type", "network", "security", "sni", "path", "sid", "flow",
+                "fp", "alpn", "host"
+            };
+            var pairs = new List<(string Key, string Value)>();
+            foreach (string part in rawQuery.Split('&', StringSplitOptions.RemoveEmptyEntries))
+            {
+                int equals = part.IndexOf('=');
+                string rawKey = equals < 0 ? part : part[..equals];
+                string rawValue = equals < 0 ? "" : part[(equals + 1)..];
+                string key = UnescapeQueryComponent(rawKey).ToLowerInvariant();
+                if (modeled.Contains(key) || IsNonIdentityQueryParameter(key)) continue;
+                string item = UnescapeQueryComponent(rawValue);
+                pairs.Add((key, item));
+            }
+
+            return string.Join("&", pairs
+                .OrderBy(x => x.Key, StringComparer.Ordinal)
+                .ThenBy(x => x.Value, StringComparer.Ordinal)
+                .Select(x => Uri.EscapeDataString(x.Key) + "=" + Uri.EscapeDataString(x.Value)));
+        }
+
+        private static bool IsNonIdentityQueryParameter(string key)
+            => key is "name" or "remark" or "remarks" or
+                "tag" or "comment" or "description" or "label";
+
+        private static bool IsWireguardLocalQueryParameter(string key)
+            => key is "ip" or "address" or "allowed_ip" or "dns" or "mtu" or
+                "keepalive" or "persistentkeepalive" or "persistent-keepalive";
+
+        private static bool IsDefaultConnectionParameter(string scheme, string key, string value)
+        {
+            string normalized = value.Trim();
+            if ((key is "type" or "network") &&
+                normalized.Equals("tcp", StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (key == "security" &&
+                (normalized.Length == 0 ||
+                 normalized.Equals("none", StringComparison.OrdinalIgnoreCase) ||
+                 normalized.Equals("false", StringComparison.OrdinalIgnoreCase) ||
+                 normalized == "0"))
+                return true;
+            if (scheme == "vless" && key == "encryption" &&
+                normalized.Equals("none", StringComparison.OrdinalIgnoreCase))
+                return true;
+            if ((key is "allowinsecure" or "insecure") &&
+                (normalized.Length == 0 ||
+                 normalized.Equals("false", StringComparison.OrdinalIgnoreCase) ||
+                 normalized == "0"))
+                return true;
+            return false;
         }
 
         private static byte[] DecodeIdentityBase64(string value)
@@ -1122,9 +1279,7 @@ namespace ProxyCollector.Collector
                 case JsonValueKind.Object:
                     writer.WriteStartObject();
                     foreach (var property in element.EnumerateObject()
-                        .Where(x => !(omitVmessRemark &&
-                            (x.Name.Equals("ps", StringComparison.OrdinalIgnoreCase) ||
-                             x.Name.Equals("remark", StringComparison.OrdinalIgnoreCase))))
+                        .Where(x => !(omitVmessRemark && IsNonIdentityVmessJsonProperty(x.Name)))
                         .OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
                         .ThenBy(x => x.Name, StringComparer.Ordinal))
                     {
@@ -1142,6 +1297,13 @@ namespace ProxyCollector.Collector
                     element.WriteTo(writer);
                     break;
             }
+        }
+
+        private static bool IsNonIdentityVmessJsonProperty(string name)
+        {
+            string key = name.ToLowerInvariant();
+            return key is "ps" or "remark" or "remarks" or "name" or
+                "add" or "port";
         }
 
         internal static string NormalizeIdentityHost(string? host)

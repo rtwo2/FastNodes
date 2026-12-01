@@ -2802,6 +2802,28 @@ internal static class Program
         var parsedSsrTlsNoSni = CollectorType.ParseProxyLine(ssrTlsNoSniLink);
         Checks.That(parsedSsrTlsNoSni is not null && parsedSsrTlsNoSni.Sni == "",
             "SSR TLS obfuscation with no obfsparam does not invent an SNI");
+        string ssrRemarkA = Convert.ToBase64String(Encoding.UTF8.GetBytes("label-a"))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        string ssrRemarkB = Convert.ToBase64String(Encoding.UTF8.GetBytes("label-b"))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        string ssrDisplayLinkA = "ssr://" + Convert.ToBase64String(Encoding.UTF8.GetBytes(
+            ssrTlsNoSniPayload + "/?remarks_base64=" + ssrRemarkA + "&group=" + ssrRemarkA))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        string ssrDisplayLinkB = "ssr://" + Convert.ToBase64String(Encoding.UTF8.GetBytes(
+            ssrTlsNoSniPayload + "/?group=" + ssrRemarkB + "&remarks_base64=" + ssrRemarkB))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        var parsedSsrDisplayA = CollectorType.ParseProxyLine(ssrDisplayLinkA);
+        var parsedSsrDisplayB = CollectorType.ParseProxyLine(ssrDisplayLinkB);
+        Checks.That(parsedSsrDisplayA is not null && parsedSsrDisplayB is not null &&
+                    parsedSsrDisplayA.ProfileKey == parsedSsrDisplayB.ProfileKey,
+            "SSR group and remarks metadata do not create duplicate connection profiles");
+        var ssrDifferentSniLink = "ssr://" + Convert.ToBase64String(Encoding.UTF8.GetBytes(
+            ssrTlsNoSniPayload + "/?obfsparam=front.example.net"))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        var parsedSsrDifferentSni = CollectorType.ParseProxyLine(ssrDifferentSniLink);
+        Checks.That(parsedSsrDifferentSni is not null &&
+                    parsedSsrDifferentSni.ProfileKey != parsedSsrTlsNoSni!.ProfileKey,
+            "SSR obfsparam/SNI remains part of the connection-profile identity");
         var finalSsrTlsNoSni = new ProxyCollector.Collector.FinalProxy
         {
             Link = parsedSsrTlsNoSni!.BaseLink, Proto = parsedSsrTlsNoSni.Protocol,

@@ -1311,7 +1311,7 @@ jobs:
             # New/untracked feeds are retained after history-backed sources until sufficient observations exist.
             https://robin.victoriacross.ir
             https://v2.alicivil.workers.dev
-      - name: Record current endpoint identity policy
+      - name: Record current connection-profile identity policy
         if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}
         shell: bash
         run: |

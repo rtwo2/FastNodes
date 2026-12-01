@@ -1488,15 +1488,13 @@ namespace ProxyCollector.Collector
                             if (streamSecurity is not ("none" or "tls"))
                                 throw new FormatException("Unsupported Shadowsocks security.");
                             // The transient VMessBean parser is shared with VLESS/Trojan.
+                            fp = NormalizeNekoBoxFingerprint(Get("fp"));
                             if (streamSecurity == "tls")
                             {
                                 sni = Get("sni") ?? "";
                                 if (string.IsNullOrWhiteSpace(sni)) sni = GetOr("host", "");
                                 alpn = Get("alpn") is string alpnValue && alpnValue != "none" ? alpnValue : "";
                                 cert = GetOr("cert", "");
-                                fp = Get("fp") is string fpValue
-                                    ? fpValue.Trim().ToLowerInvariant().Replace("hello", "", StringComparison.Ordinal)
-                                    : "";
                                 allowInsecure = BoolTrue(Get("allowInsecure"));
                             }
                             switch (streamType)
@@ -1793,6 +1791,7 @@ namespace ProxyCollector.Collector
                 pbk = Get("pbk") ?? "";
                 sid = Get("sid") ?? "";
                 pqv = Get("pqv") ?? "";
+                fp = NormalizeNekoBoxFingerprint(Get("fp"));
                 if (!string.IsNullOrWhiteSpace(pbk)) security = "reality";
             }
             if (scheme == "trojan" && Get("peer") is string peer && peer.Length > 0)
@@ -1879,7 +1878,16 @@ namespace ProxyCollector.Collector
                 type is "ws" or "http" or "httpupgrade" or "xhttp" or "grpc" ? streamPath : "",
                 type == "ws" ? wsEarlyData : 0,
                 type == "ws" ? wsEarlyDataHeader : "",
-                security, sni, alpn, cert, allow, fp, pbk, sid, "", pqv,
+                security,
+                security is "tls" or "reality" ? sni : "",
+                security is "tls" or "reality" ? alpn : "",
+                security is "tls" or "reality" ? cert : "",
+                security is "tls" or "reality" && allow,
+                security is "tls" or "reality" ? fp : "",
+                security is "tls" or "reality" ? pbk : "",
+                security is "tls" or "reality" ? sid : "",
+                "",
+                security is "tls" or "reality" ? pqv : "",
                 packetEncoding,
                 type == "kcp" ? kcpSeed : "",
                 type == "kcp" ? kcpHeader : "",
@@ -1970,24 +1978,30 @@ namespace ProxyCollector.Collector
             int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed)
                 ? parsed : fallback;
 
+        private static string NormalizeNekoBoxFingerprint(string? value)
+        {
+            string normalized = (value ?? "").Trim().ToLowerInvariant();
+            return normalized.StartsWith("hello", StringComparison.Ordinal)
+                ? normalized["hello".Length..]
+                : normalized;
+        }
+
         private static string CanonicalizeNekoBoxPinnedCertHash(string value)
         {
-            string normalized = value.Trim();
-            // The NekoBox normalizer accepts base64 and colon-separated SHA-256 forms.
-            // Keep the decoded bytes in a stable lowercase hex spelling.
-            try
+            string compact = value.Replace(":", "", StringComparison.Ordinal);
+            if (compact.Length == 0) return "";
+            if (compact.Length == 64)
             {
-                string compact = normalized.Replace(":", "", StringComparison.Ordinal)
-                    .Replace("-", "", StringComparison.Ordinal)
-                    .Replace(" ", "", StringComparison.Ordinal);
-                byte[] bytes = Convert.FromBase64String(normalized);
-                if (bytes.Length == 32)
-                    return Convert.ToHexString(bytes).ToLowerInvariant();
-                if (compact.Length == 64 && compact.All(Uri.IsHexDigit))
-                    return compact.ToLowerInvariant();
+                byte[] bytes = new byte[32];
+                for (int i = 0; i < bytes.Length; i++)
+                {
+                    if (!byte.TryParse(compact.AsSpan(i * 2, 2), NumberStyles.HexNumber,
+                            CultureInfo.InvariantCulture, out bytes[i]))
+                        throw new FormatException("Invalid Juicity certificate-chain SHA-256 pin.");
+                }
+                return Convert.ToBase64String(bytes).Replace('+', '-').Replace('/', '_');
             }
-            catch { }
-            return normalized;
+            return compact.Replace('/', '_').Replace('+', '-');
         }
 
         private static string DecodeQueryPreservingPlus(string value)

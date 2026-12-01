@@ -11,7 +11,7 @@ import re
 import sys
 import unicodedata
 from collections import Counter
-from urllib.parse import parse_qsl, quote, unquote, urlsplit
+from urllib.parse import parse_qsl, quote, unquote, unquote_to_bytes, urlsplit
 
 SCHEMES = (
     "vmess", "vless", "trojan", "ss", "shadowsocks", "ssr", "hysteria",
@@ -34,6 +34,21 @@ MAX_PART_BYTES = 50 * 1024 * 1024
 
 class ValidationError(Exception):
     pass
+
+
+def _strict_unquote(value: str) -> str:
+    """Decode valid UTF-8 percent escapes without replacing malformed byte sequences.
+
+    urllib.parse.unquote() uses errors="replace" by default. That can turn
+    different malformed proxy parameters (including Host headers) into the same
+    U+FFFD replacement text and create false semantic duplicates. Preserve the
+    original component whenever its escaped bytes are not valid UTF-8. This
+    matches the collector's conservative URI handling.
+    """
+    try:
+        return unquote_to_bytes(value).decode("utf-8", errors="strict")
+    except UnicodeDecodeError:
+        return value
 
 
 def _normalize_identity_host(host: str) -> str:
@@ -550,7 +565,7 @@ def _canonical_profile_token(line: str, scheme: str) -> str:
         if "@" in parsed.netloc:
             raw_userinfo = parsed.netloc.rsplit("@", 1)[0]
             # SIP002 may carry cleartext or Base64 user-info; decode it below.
-            userinfo = (raw_userinfo if scheme == "ss" else quote(unquote(raw_userinfo), safe="")) + "@"
+            userinfo = (raw_userinfo if scheme == "ss" else quote(_strict_unquote(raw_userinfo), safe="")) + "@"
         if scheme == "ss" and userinfo:
             raw_credential = userinfo[:-1]
             if ":" not in raw_credential:
@@ -559,9 +574,9 @@ def _canonical_profile_token(line: str, scheme: str) -> str:
                     if ":" in decoded_credential:
                         raw_credential = decoded_credential
                 except (ValueError, UnicodeError):
-                    raw_credential = unquote(raw_credential)
+                    raw_credential = _strict_unquote(raw_credential)
             else:
-                raw_credential = unquote(raw_credential)
+                raw_credential = _strict_unquote(raw_credential)
             userinfo = quote(raw_credential, safe="") + "@"
         host = _normalize_identity_host(parsed.hostname)
         host_text = f"[{host}]" if ":" in host else host
@@ -573,12 +588,12 @@ def _canonical_profile_token(line: str, scheme: str) -> str:
         if effective_port is None and scheme != "mieru":
             effective_port = default_ports.get(scheme, 443)
         port_text = f":{effective_port}" if effective_port is not None else ""
-        path = unquote(parsed.path)
+        path = _strict_unquote(parsed.path)
         pairs = []
         for raw_pair in parsed.query.split("&") if parsed.query else []:
             raw_key, separator, raw_value = raw_pair.partition("=")
-            key = unquote(raw_key).lower()
-            item = unquote(raw_value) if separator else ""
+            key = _strict_unquote(raw_key).lower()
+            item = _strict_unquote(raw_value) if separator else ""
             wireguard_local = {
                 "ip", "address", "dns", "mtu", "keepalive",
                 "persistentkeepalive", "persistent-keepalive"
@@ -1343,6 +1358,24 @@ def self_test() -> None:
     )
     if semantic_subscription_identity(noisy_host_link) == semantic_subscription_identity(ascii_lookalike_host_link):
         raise ValidationError("self-test collapsed symbol-bearing and ASCII WebSocket Host profiles")
+    noisy_host_value = "ov-germany1.09vpn.com👉🆔freenettir📡🇩🇪®️Germany©️Limburg"
+    encoded_noisy_host_link = noisy_host_link.replace(
+        noisy_host_value, quote(noisy_host_value, safe="")
+    )
+    if semantic_subscription_identity(noisy_host_link) != semantic_subscription_identity(encoded_noisy_host_link):
+        raise ValidationError("self-test failed to normalize valid UTF-8 percent-encoded Host values")
+    malformed_utf8_host_link = (
+        "vless://18535741-e8b3-4b43-9348-785b55936751@57.129.41.216:80"
+        "?path=%2Fvless%2F&security=none&encryption=none"
+        "&host=ov-germany1.09vpn.com%F0%9&type=ws"
+    )
+    replacement_host_link = (
+        "vless://18535741-e8b3-4b43-9348-785b55936751@57.129.41.216:80"
+        "?path=/vless/&security=none&encryption=none"
+        "&host=ov-germany1.09vpn.com%EF%BF%BD%9&type=ws"
+    )
+    if semantic_subscription_identity(malformed_utf8_host_link) == semantic_subscription_identity(replacement_host_link):
+        raise ValidationError("self-test collapsed distinct malformed UTF-8 and replacement-character Host values")
     vless_display_only = vless_a.replace("name=source-a", "name=source-b")
     if semantic_subscription_identity(vless_a) != semantic_subscription_identity(vless_display_only):
         raise ValidationError("self-test failed to collapse a display-label-only VLESS variant")

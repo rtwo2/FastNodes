@@ -1306,6 +1306,38 @@ namespace ProxyCollector.Collector
                 "add" or "port";
         }
 
+        private static bool IsIdnaHostnameCandidate(string value)
+        {
+            foreach (Rune rune in value.EnumerateRunes())
+            {
+                // IDNA also recognizes these Unicode full-stop separators.
+                if (rune.Value is 0x2E or 0x2D or 0x3002 or 0xFF0E or 0xFF61)
+                    continue;
+
+                UnicodeCategory category = Rune.GetUnicodeCategory(rune);
+                if (category is
+                    UnicodeCategory.UppercaseLetter or
+                    UnicodeCategory.LowercaseLetter or
+                    UnicodeCategory.TitlecaseLetter or
+                    UnicodeCategory.ModifierLetter or
+                    UnicodeCategory.OtherLetter or
+                    UnicodeCategory.NonSpacingMark or
+                    UnicodeCategory.SpacingCombiningMark or
+                    UnicodeCategory.EnclosingMark or
+                    UnicodeCategory.DecimalDigitNumber or
+                    UnicodeCategory.LetterNumber or
+                    UnicodeCategory.OtherNumber)
+                    continue;
+
+                // Symbols, controls, replacement characters, whitespace and
+                // arbitrary punctuation are not DNS hostname input. Keep these
+                // values opaque; they may be intentional proxy Host headers.
+                return false;
+            }
+
+            return true;
+        }
+
         internal static string NormalizeIdentityHost(string? host)
         {
             if (string.IsNullOrWhiteSpace(host)) return "";
@@ -1318,6 +1350,7 @@ namespace ProxyCollector.Collector
 
             value = value.TrimEnd('.');
             if (value.Length == 0) return "";
+            if (!IsIdnaHostnameCandidate(value)) return value.ToLowerInvariant();
             try { return new IdnMapping().GetAscii(value).ToLowerInvariant(); }
             catch { return value.ToLowerInvariant(); }
         }

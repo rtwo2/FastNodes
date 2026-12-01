@@ -101,11 +101,9 @@ We keep different kinds of evidence separate. A TLS handshake is useful, but it 
 
 ### How the ranking stays balanced
 
-Both top feeds use the same evidence mix:
+The selector uses evidence tiers when it is given a mixed candidate pool, but those tier targets are not a promise about the final feed percentages. **Top is deliberately stricter:** `top.txt` and `top_ipv6.txt` include only profiles that completed a full Xray proxy round-trip in the current run. Candidates with TLS-only, source, or stability evidence stay in the discovery feeds.
 
-- **55% — Full round-trip:** the strongest available live evidence.
-- **30% — Partial connectivity:** useful TLS/connectivity signals, without pretending they prove a working tunnel.
-- **15% — Source and stability:** source quality and persistence, including candidates a remote runner cannot currently reach.
+Diversity limits are applied to source, provider, hostname, transport, and protocol groups. They are not bypassed to pad a shortlist, so Top can contain fewer than 1,000 entries when the verified candidates cannot satisfy those limits. The run diagnostics report which limits constrained the selection.
 
 ### Connection-profile identity and endpoint safety
 

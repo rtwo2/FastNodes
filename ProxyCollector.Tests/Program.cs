@@ -1971,6 +1971,21 @@ internal static class Program
         Checks.That(opaqueHostHeaderPlain is not null && opaqueHostHeaderStylized is not null &&
                     opaqueHostHeaderPlain.ProfileKey != opaqueHostHeaderStylized.ProfileKey,
             "non-DNS WebSocket Host values remain distinct when IDNA rejects them");
+        const string noisyHostHeader = "ov-germany1.09vpn.com👉🆔freenettir📡🇩🇪®️Germany©️Limburg";
+        const string asciiLookalikeHostHeader = "ov-germany1.09vpn.comfreenettirGermanyLimburg";
+        Checks.Equal(noisyHostHeader.ToLowerInvariant(),
+            CollectorType.NormalizeIdentityHost(noisyHostHeader),
+            "symbol-bearing WebSocket Host text remains opaque instead of IDNA compatibility mapping");
+        Checks.That(CollectorType.NormalizeIdentityHost(noisyHostHeader) !=
+                    CollectorType.NormalizeIdentityHost(asciiLookalikeHostHeader),
+            "symbol-bearing and ASCII-lookalike WebSocket Host values retain distinct identities");
+        var noisyHostProfile = CollectorType.ParseProxyLine(
+            "vless://18535741-e8b3-4b43-9348-785b55936751@57.129.41.216:80?path=%2Fvless%2F&security=none&encryption=none&host=ov-germany1.09vpn.com👉🆔freenettir📡🇩🇪®️Germany©️Limburg&type=ws");
+        var asciiLookalikeHostProfile = CollectorType.ParseProxyLine(
+            "vless://18535741-e8b3-4b43-9348-785b55936751@57.129.41.216:80?path=%2Fvless%2F&security=none&encryption=none&host=ov-germany1.09vpn.comfreenettirGermanyLimburg&type=ws");
+        Checks.That(noisyHostProfile is not null && asciiLookalikeHostProfile is not null &&
+                    noisyHostProfile.ProfileKey != asciiLookalikeHostProfile.ProfileKey,
+            "symbol-bearing and ASCII-lookalike VLESS WebSocket Host configurations remain distinct");
         var omittedDefaultPort = CollectorType.ParseProxyLine(
             "vless://same-secret@profile-normalization.example.net?security=tls&type=ws&sni=front-one.example.net&path=%2Fedge&fp=chrome");
         var explicitDefaultPort = CollectorType.ParseProxyLine(

@@ -1309,8 +1309,8 @@ def self_test() -> None:
 
     ss_a = "ss://YWVzLTEyOC1nY206cHc=@same.example.net:8388?dns=1.1.1.1&mtu=1280"
     ss_b = "ss://YWVzLTEyOC1nY206cHc=@same.example.net:8388?mtu=1420&dns=8.8.8.8"
-    if semantic_subscription_identity(ss_a) != semantic_subscription_identity(ss_b):
-        raise ValidationError("self-test failed to collapse Shadowsocks DNS/MTU-only variants")
+    if semantic_subscription_identity(ss_a) == semantic_subscription_identity(ss_b):
+        raise ValidationError("self-test collapsed Shadowsocks DNS/MTU settings that may alter client behavior")
     ss_other_password = "ss://YWVzLTEyOC1nY206b3RoZXI=@same.example.net:8388"
     if semantic_subscription_identity(ss_a) == semantic_subscription_identity(ss_other_password):
         raise ValidationError("self-test collapsed different Shadowsocks passwords at the same host and port")

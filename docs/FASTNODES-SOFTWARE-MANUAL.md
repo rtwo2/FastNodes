@@ -559,15 +559,20 @@ Endpoint identity remains deliberately coarse. If every profile at one endpoint 
 
 ## 8.2 Connection-profile identity
 
-A profile key includes the endpoint, normalized protocol, and canonicalized original link. It preserves connection-affecting values, including:
+A profile key includes the endpoint, normalized protocol, and the effective configuration identity for that protocol family. For most URI protocols, FastNodes preserves connection-affecting values, including:
 
 - Protocol family and aliases after safe protocol normalization.
-- User IDs, passwords, credentials, ciphers, plugins, and WireGuard keys.
-- Explicit SNI, WebSocket Host, transport, service name, path, flow, fingerprint, ALPN, TLS/REALITY settings, and VLESS Encryption/ML-KEM parameters.
-- WireGuard private/public/preshared keys, AllowedIPs, and reserved bytes. Client-local Interface Address, DNS, MTU, and PersistentKeepalive values are retained in the chosen export but do not create additional peer identities.
+- User IDs, passwords, credentials, ciphers, plugins, and protocol-specific keys.
+- Explicit SNI, transport, service name, path, flow, fingerprint, ALPN, TLS/REALITY settings, and encryption parameters.
 - URI options not yet modeled by the collector, so an unknown option cannot silently be discarded as a duplicate.
 
-Display metadata (`name`, `remark`, `tag`, `comment`, and equivalent label fields) does not split a profile. Generic DNS and MTU options remain significant because client behavior may vary. WireGuard specifically ignores local `ip`/`address`, DNS, MTU, and keepalive preferences for identity. Query ordering, scheme and hostname spelling, numeric port formatting, Base64 padding/URL-safe spelling, omitted-versus-explicit default ports, and display-only link fragments are normalized where their semantics are known. VMess display remarks do not split otherwise identical profiles. Credential values and unknown options remain significant unless explicitly classified as local/presentation-only.
+**VLESS is the deliberate client-compatibility exception.** Its duplicate identity follows the NekoBox+ VLESS import pipeline and parsed `StandardV2RayBean` hash, rather than retaining every original query parameter. See the [NekoBox+ VLESS parser](https://github.com/eleutherifer/NekoBoxPlus/blob/main/workspace/NekoBoxForAndroid/app/src/main/java/io/nekohasekai/sagernet/fmt/v2ray/V2RayFmt.kt), [VLESS bean serializer](https://github.com/eleutherifer/NekoBoxPlus/blob/main/workspace/NekoBoxForAndroid/app/src/main/java/io/nekohasekai/sagernet/fmt/v2ray/StandardV2RayBean.java), and [bean hash](https://github.com/eleutherifer/NekoBoxPlus/blob/main/workspace/NekoBoxForAndroid/app/src/main/java/io/nekohasekai/sagernet/fmt/AbstractBean.java). Only fields that this importer stores split VLESS profiles. This intentionally ignores Telegram public-page annotations and other unrecognized top-level query keys. It also ignores fields that the importer does not use for the selected transport, such as `mode=gun` on gRPC, `headerType=none` on TCP, or a TCP `host` parameter when an explicit TLS SNI is already present.
+
+The VLESS identity still preserves UUID, ML-KEM encryption, flow, effective TLS SNI, ALPN, certificate and REALITY fields, uTLS fingerprint, transport, transport-specific Host/path, gRPC service name, WebSocket early-data settings, KCP settings, and XHTTP mode/extra. For TLS imports, NekoBox+ falls back from an absent/blank SNI to the `host` parameter. XHTTP `extra` is part of the parsed bean and remains identity-bearing after JSON normalization.
+
+Display fragments and client labels do not split profiles. Query ordering, scheme/hostname spelling, numeric port formatting, Base64 padding/URL-safe spelling, omitted-versus-explicit default ports, and display-only link fragments are normalized where the importer treats them equivalently. VMess display remarks do not split otherwise identical profiles. Generic unknown options remain significant for protocol families where the parser does not define a NekoBox-compatible projection.
+
+WireGuard private/public/preshared keys, AllowedIPs, and reserved bytes remain identity-bearing. Client-local Interface Address, DNS, MTU, and PersistentKeepalive values are retained in the chosen export but do not create additional peer identities.
 
 Exact repeats of a profile collapse. Different profiles on the same host/port remain separately available. Different ports remain separate endpoints as before.
 
@@ -591,11 +596,11 @@ DNS remains active for address safety, GeoIP, and IPv4/IPv6 classification. It d
 
 ## 8.5 History migration
 
-Presence, TLS, and Xray streaks are keyed by effective connection profile. Prior history may have been produced under a coarser endpoint key or an earlier, broader profile key; neither maps one-to-one to the refined effective-profile key. The collector does not guess which profile should inherit a shared or broader history record. The connection-profile-v3 marker triggers the existing one-time identity migration allowance. Old records age out through the missed-run grace period, while new effective-profile histories rebuild. A profile still needs three consecutive appearances to enter stable.txt. The separate source-health trend history is also identity-version-scoped: a policy change resets its 14-run window so endpoint-level history is not mixed with connection-profile-level counts.
+Presence, TLS, and Xray streaks are keyed by effective connection profile. Prior history may have been produced under a coarser endpoint key or an earlier, broader profile key; neither maps one-to-one to the refined effective-profile key. The collector does not guess which profile should inherit a shared or broader history record. The connection-profile-v4 marker triggers the existing one-time identity migration allowance. Old records age out through the missed-run grace period, while new effective-profile histories rebuild. A profile still needs three consecutive appearances to enter stable.txt. The separate source-health trend history is also identity-version-scoped: a policy change resets its 14-run window so endpoint-level history is not mixed with connection-profile-level counts.
 
 ## 8.6 Independent validation
 
-The Python output validator independently reconstructs effective profile identity from generated share links. It rejects exact or semantic duplicates of the same effective configuration, but accepts distinct profiles on the same endpoint. Opaque formats are decoded when necessary. WireGuard YAML and .conf validation excludes known client-local settings from duplicate identity while still validating and retaining those settings in the exported files.
+The Python output validator independently reconstructs effective profile identity from generated share links. Its VLESS projection follows the same NekoBox+ bean fields as the C# collector, including ignoring Telegram/source metadata and unsupported VLESS query keys. It rejects exact or semantic duplicates of the same effective configuration, but accepts distinct profiles on the same endpoint. Opaque formats are decoded when necessary. WireGuard YAML and .conf validation excludes known client-local settings from duplicate identity while still validating and retaining those settings in the exported files.
 
 Keep the validator aligned with the C# profile canonicalizer. Add regression fixtures whenever a new share-link format or connection-affecting option is introduced. Never weaken endpoint safety checks as part of profile deduplication.
 ---
@@ -882,7 +887,7 @@ A stable profile is not necessarily reachable now. Stability means repeated pres
 
 History keys are hashes of the normalized complete connection profile, including protocol and connection settings.
 
-The prior published snapshot used the older endpoint-identity policy, and any intermediate profile-identity history may have been produced under a broader key that retained client-local variants. Neither history format maps one-to-one to the refined effective-profile key, so the collector deliberately does not guess which variant should inherit prior streaks. The connection-profile-v3 marker activates the existing one-time migration allowance. Old records age out through the missed-run grace period, while new effective-profile histories rebuild. The first successful production collection under this policy can therefore legitimately report fewer stable nodes: each effective profile needs three consecutive appearances before entering `stable.txt`. Until stability rebuilds, `curated.txt` may rely more heavily on its trusted-source path.
+The prior published snapshot used the older endpoint-identity policy, and any intermediate profile-identity history may have been produced under a broader key that retained client-local variants. Neither history format maps one-to-one to the refined effective-profile key, so the collector deliberately does not guess which variant should inherit prior streaks. The connection-profile-v4 marker activates the existing one-time migration allowance. Old records age out through the missed-run grace period, while new effective-profile histories rebuild. The first successful production collection under this policy can therefore legitimately report fewer stable nodes: each effective profile needs three consecutive appearances before entering `stable.txt`. Until stability rebuilds, `curated.txt` may rely more heavily on its trusted-source path.
 
 ## 12.4 Verified snapshot rotation
 
@@ -964,9 +969,9 @@ Current hard checks include:
 - `top.txt` must exist and meet its 100-line minimum.
 - Every individual file must remain below the configured 90 MiB ceiling.
 - Under the same identity policy, Everything must retain at least 65% of its prior line count.
-- When the persisted identity marker changes to `connection-profile-v3`, the first transition run uses a migration-only 35% retention floor instead of 65%. This covers the dedup refinement that coalesces known client-local variants previously counted as separate connection profiles. The absolute 10,000-line minimum, top-feed minimum, file-size ceiling, generated-subscription validation, and final Cloudflare/WARP audit remain active.
+- When the persisted identity marker changes to `connection-profile-v4`, the first transition run uses a migration-only 35% retention floor instead of 65%. This covers the dedup refinement that coalesces known client-local variants previously counted as separate connection profiles. The absolute 10,000-line minimum, top-feed minimum, file-size ceiling, generated-subscription validation, and final Cloudflare/WARP audit remain active.
 
-The workflow writes the current identity marker before the health check but publishes it only with a fully validated output snapshot. If the run fails before publication, the previous marker on `outputs` is unchanged and the migration allowance remains pending. After a successful publication under `connection-profile-v3`, the normal 65% floor applies to every subsequent same-policy run.
+The workflow writes the current identity marker before the health check but publishes it only with a fully validated output snapshot. If the run fails before publication, the previous marker on `outputs` is unchanged and the migration allowance remains pending. After a successful publication under `connection-profile-v4`, the normal 65% floor applies to every subsequent same-policy run.
 
 Large reductions in secondary categories such as stable, curated, IPv4, IPv6, and top IPv6 remain warnings rather than automatic failures. They still require review: the first profile-history run can legitimately have no stable nodes, and the curated feed can contract until history rebuilds. See [the production review for 29 November 2026](PRODUCTION-REVIEW-2026-11-29.md) for the first post-migration collection data.
 

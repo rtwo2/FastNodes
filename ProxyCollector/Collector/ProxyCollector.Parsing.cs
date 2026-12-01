@@ -1221,7 +1221,6 @@ namespace ProxyCollector.Collector
                 var query = ParseNekoBoxQuery(uri.Query);
                 string? Get(string key) => query.TryGetValue(key, out string? item) ? item : null;
                 string GetOr(string key, string fallback) => Get(key) ?? fallback;
-                bool Has(string key) => query.ContainsKey(key);
                 int Port(int fallback) => uri.Port > 0 ? uri.Port : fallback;
                 string User() => Uri.UnescapeDataString(uri.UserInfo ?? "");
                 string UserName()
@@ -1661,7 +1660,6 @@ namespace ProxyCollector.Collector
             int port = uri.Port > 0 ? uri.Port : 443;
             var query = ParseNekoBoxQuery(uri.Query);
             string? Get(string key) => query.TryGetValue(key, out string? item) ? item : null;
-            bool Has(string key) => query.ContainsKey(key);
             string User() => Uri.UnescapeDataString(uri.UserInfo ?? "");
             string user = User();
             int colon = user.IndexOf(':');

@@ -1680,8 +1680,10 @@ internal static class Program
         var changedClientSettings = CollectorType.ParseProxyLine(
             "vless://same-secret@profile-normalization.example.net:443?security=tls&type=ws&sni=front-one.example.net&path=%2Fedge&dns=8.8.8.8&mtu=1420&name=source-a");
         Checks.That(changedClientSettings is not null &&
-                    localNoiseA!.ProfileKey == changedClientSettings.ProfileKey,
-            "unrecognized top-level VLESS DNS/MTU options do not split the NekoBox+ parsed bean");
+                    localNoiseA!.ProfileKey != changedClientSettings.ProfileKey,
+            "stage 1 preserves changed unrecognized DNS/MTU values");
+        Checks.Equal(localNoiseA.NekoBoxProfileKey, changedClientSettings.NekoBoxProfileKey,
+            "stage 2 ignores top-level DNS/MTU options that NekoBox does not store in the bean");
         var opaqueHostHeaderPlain = CollectorType.ParseProxyLine(
             "vless://same-secret@profile-normalization.example.net:80?path=/vless/&security=&encryption=none&host=---@FREEV2RNG&type=ws");
         var opaqueHostHeaderStylized = CollectorType.ParseProxyLine(

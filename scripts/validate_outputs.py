@@ -449,7 +449,7 @@ def _ssr_identity(line: str) -> tuple | None:
 
 
 _NON_IDENTITY_QUERY_KEYS = {
-    "dns", "mtu", "name", "remark", "remarks", "tag", "comment", "description", "label",
+    "name", "remark", "remarks", "tag", "comment", "description", "label",
 }
 
 
@@ -477,7 +477,7 @@ def _canonical_profile_token(line: str, scheme: str) -> str:
                 root = {
                     key: item for key, item in root.items()
                     if key.lower() not in {
-                        "ps", "remark", "remarks", "name", "add", "port", "dns", "mtu"
+                        "ps", "remark", "remarks", "name", "add", "port"
                     }
                 }
                 encoded = json.dumps(root, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
@@ -530,7 +530,8 @@ def _canonical_profile_token(line: str, scheme: str) -> str:
             key = unquote(raw_key).lower()
             item = unquote(raw_value) if separator else ""
             wireguard_local = {
-                "ip", "address", "keepalive", "persistentkeepalive", "persistent-keepalive"
+                "ip", "address", "dns", "mtu", "keepalive",
+                "persistentkeepalive", "persistent-keepalive"
             }
             if (key in _NON_IDENTITY_QUERY_KEYS or
                     (scheme == "wireguard" and key in wireguard_local) or
@@ -1250,8 +1251,11 @@ def self_test() -> None:
         "vless://same-secret@SAME.example.net.:443?path=%2Fedge&sni=FRONT.EXAMPLE.NET&"
         "type=WS&security=TLS&fp=CHROME&dns=8.8.8.8&mtu=1420&name=source-b"
     )
-    if semantic_subscription_identity(vless_a) != semantic_subscription_identity(vless_local_preferences):
-        raise ValidationError("self-test failed to collapse non-connection VLESS metadata variants")
+    if semantic_subscription_identity(vless_a) == semantic_subscription_identity(vless_local_preferences):
+        raise ValidationError("self-test collapsed VLESS DNS/MTU settings that may alter client behavior")
+    vless_display_only = vless_a.replace("name=source-a", "name=source-b")
+    if semantic_subscription_identity(vless_a) != semantic_subscription_identity(vless_display_only):
+        raise ValidationError("self-test failed to collapse a display-label-only VLESS variant")
     vless_default_port = "vless://same-secret@same.example.net?security=tls&type=ws&sni=front.example.net&path=%2Fedge&fp=chrome"
     vless_explicit_default_port = "vless://same-secret@same.example.net:443?security=tls&type=ws&sni=front.example.net&path=%2Fedge&fp=chrome"
     if semantic_subscription_identity(vless_default_port) != semantic_subscription_identity(vless_explicit_default_port):

@@ -157,8 +157,8 @@ def self_test() -> None:
         report = render(path)
         assert "Sources listed: **4**" in report
         assert "github.com/alpha/repo" in report
-        assert "Highest order-independent per-feed endpoint coverage" in report
-        assert "Highest first-winner host+port contribution (order-dependent attribution)" in report
+        assert "Highest order-independent per-feed connection-profile coverage" in report
+        assert "Highest first-winner connection-profile contribution (order-dependent attribution)" in report
         assert "Per-feed advertised unique connection-profile associations (order-independent)" in report
         assert "First-winner unique connection-profile contributions (source-order dependent)" in report
         assert "DNS/IP alias collapse" not in report

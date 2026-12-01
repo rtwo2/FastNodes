@@ -1141,6 +1141,7 @@ namespace ProxyCollector.Collector
                     // different remote service. Keep actual handshake/routing settings
                     // (credentials, protocol, transport, SNI, path, keys, plugins, etc.).
                     if (IsNonIdentityQueryParameter(key) ||
+                        (scheme == "wireguard" && IsWireguardLocalQueryParameter(key)) ||
                         IsDefaultConnectionParameter(scheme, key, item))
                         continue;
 
@@ -1189,8 +1190,12 @@ namespace ProxyCollector.Collector
         }
 
         private static bool IsNonIdentityQueryParameter(string key)
-            => key is "dns" or "mtu" or "name" or "remark" or "remarks" or
+            => key is "name" or "remark" or "remarks" or
                 "tag" or "comment" or "description" or "label";
+
+        private static bool IsWireguardLocalQueryParameter(string key)
+            => key is "ip" or "address" or "allowed_ip" or "dns" or "mtu" or
+                "keepalive" or "persistentkeepalive" or "persistent-keepalive";
 
         private static bool IsDefaultConnectionParameter(string scheme, string key, string value)
         {
@@ -1256,7 +1261,7 @@ namespace ProxyCollector.Collector
         {
             string key = name.ToLowerInvariant();
             return key is "ps" or "remark" or "remarks" or "name" or
-                "add" or "port" or "dns" or "mtu";
+                "add" or "port";
         }
 
         internal static string NormalizeIdentityHost(string? host)

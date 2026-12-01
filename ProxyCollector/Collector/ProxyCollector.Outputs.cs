@@ -1727,9 +1727,9 @@ namespace ProxyCollector.Collector
         {
             ArgumentNullException.ThrowIfNull(info);
 
-            // Standard WireGuard .conf cannot carry reserved bytes or the source
-            // link's unknown URI parameters. Deduplicate only settings expressible
-            // in the generated .conf; Clash/Mihomo retains the richer peer variants.
+            // Standard WireGuard .conf cannot carry reserved bytes. Unknown URI
+            // options are not modeled by either specialized exporter, so their
+            // distinct original links remain in the master share-link feeds.
             string allowedIps = string.Join(",",
                 (info.AllowedIPs ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)
                     .Select(value => value.Trim())

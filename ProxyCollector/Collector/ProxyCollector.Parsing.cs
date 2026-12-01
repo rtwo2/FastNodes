@@ -1699,10 +1699,21 @@ namespace ProxyCollector.Collector
                             }
                             return "";
                         }
-                        string localAddress = string.Join("\n", WgGet("local_address").Split('-', StringSplitOptions.None));
-                        int mtu = IntOr(WgGet("mtu"), 1280);
+                        string rawAuthority = link[(link.IndexOf("://", StringComparison.Ordinal) + 3)..]
+                            .Split('/', '?', '#')[0];
+                        string explicitPortText = rawAuthority.StartsWith("[", StringComparison.Ordinal)
+                            ? rawAuthority[(rawAuthority.IndexOf(']') + 1)..].TrimStart(':')
+                            : rawAuthority[(rawAuthority.LastIndexOf(':') + 1)..];
+                        int explicitPort = NekoInt(explicitPortText, -1);
+                        string privateKey = WgGet("private_key");
                         string peerKey = WgGet("peer_public_key");
                         if (peerKey.Length == 0) peerKey = WgGet("public_key");
+                        if (explicitPort is < 1 or > 65535 ||
+                            string.IsNullOrWhiteSpace(privateKey) ||
+                            string.IsNullOrWhiteSpace(peerKey))
+                            throw new FormatException("NekoBox WireGuard import requires an explicit port and key fields.");
+                        string localAddress = string.Join("\n", WgGet("local_address").Split('-', StringSplitOptions.None));
+                        int mtu = IntOr(WgGet("mtu"), 1280);
                         string psk = WgGet("pre_shared_key");
                         int keepalive = IntOr(WgGet("persistent_keepalive_interval"));
                         string reserved = WgGet("reserved");
@@ -1713,7 +1724,7 @@ namespace ProxyCollector.Collector
                             : "";
                         identity = NekoKey("wireguard", new object?[]
                         {
-                            host, Port(-1), localAddress, WgGet("private_key"), peerKey, psk,
+                            host, explicitPort, localAddress, privateKey, peerKey, psk,
                             keepalive, mtu, reserved
                         });
                         return true;

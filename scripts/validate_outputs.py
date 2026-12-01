@@ -494,12 +494,10 @@ def _canonical_profile_token(line: str, scheme: str) -> str:
             prefix, marker, query = decoded.partition("?")
             if marker:
                 pairs = []
-                for raw_pair in query.split("&"):
-                    raw_key, separator, raw_value = raw_pair.partition("=")
-                    key = unquote(raw_key).lower()
+                for raw_key, item in parse_qsl(query, keep_blank_values=True):
+                    key = raw_key.lower()
                     if key in {"remarks", "remarks_base64", "group", "name", "remark", "tag", "comment"}:
                         continue
-                    item = unquote(raw_value) if separator else ""
                     pairs.append((key, item))
                 query_text = "&".join(
                     quote(key, safe="") + "=" + quote(item, safe="")

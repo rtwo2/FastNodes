@@ -28,6 +28,10 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.x"
+      - name: Validate prioritized source list
+        run: |
+          python3 scripts/check_source_list.py --self-test
+          python3 scripts/check_source_list.py --workflow .github/workflows/collect.yml
       - name: Validate validator self-tests
         run: python3 scripts/validate_outputs.py --self-test
       - name: Test Cloudflare Worker core

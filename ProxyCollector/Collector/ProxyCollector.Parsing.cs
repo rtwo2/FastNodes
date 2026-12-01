@@ -1225,10 +1225,10 @@ namespace ProxyCollector.Collector
                 pairs.Add((key, item));
             }
 
-            return JsonSerializer.Serialize(pairs
+            return string.Join("&", pairs
                 .OrderBy(x => x.Key, StringComparer.Ordinal)
                 .ThenBy(x => x.Value, StringComparer.Ordinal)
-                .ToArray());
+                .Select(x => Uri.EscapeDataString(x.Key) + "=" + Uri.EscapeDataString(x.Value)));
         }
 
         private static bool IsNonIdentityQueryParameter(string key)

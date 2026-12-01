@@ -1221,6 +1221,16 @@ def self_test() -> None:
     wg_uri_different_key = "wireguard://another-private@wg.example.net:51820?pk=server&ip=10.0.0.2%2F32"
     if semantic_subscription_identity(wg_uri_a) == semantic_subscription_identity(wg_uri_different_key):
         raise ValidationError("self-test collapsed WireGuard nodes with different keys at the same endpoint/port")
+    wg_uri_ignored_stream_options = (
+        "wireguard://private@wg.example.net:51820?pk=server&ip=10.0.0.3%2F32&"
+        "dns=8.8.8.8&mtu=1420&type=tcp&security=tls&sni=front.example.net&path=%2Fignored"
+    )
+    if semantic_subscription_identity(wg_uri_a) != semantic_subscription_identity(wg_uri_ignored_stream_options):
+        raise ValidationError("self-test failed to collapse WireGuard-local settings and ignored stream decorations")
+    wg_uri_unknown_a = wg_uri_a + "&future-option=alpha"
+    wg_uri_unknown_b = wg_uri_a + "&future-option=beta"
+    if semantic_subscription_identity(wg_uri_unknown_a) == semantic_subscription_identity(wg_uri_unknown_b):
+        raise ValidationError("self-test collapsed unknown WireGuard query options conservatively")
     wg_uri_other_port = "wireguard://private@wg.example.net:51821?pk=server&ip=10.0.0.2%2F32"
     if semantic_subscription_identity(wg_uri_a) == semantic_subscription_identity(wg_uri_other_port):
         raise ValidationError("self-test incorrectly collapsed different WireGuard ports")

@@ -1227,12 +1227,16 @@ namespace ProxyCollector.Collector
 
                 string? Get(string key) => query.TryGetValue(key, out string? item) ? item : null;
 
-                string type = Get("type") ?? "tcp";
-                if (type == "h2" || Get("headerType") == "http")
-                    type = "http";
-                if (string.IsNullOrWhiteSpace(type))
-                    type = "tcp";
-                type = type.ToLowerInvariant();
+                string parserType = Get("type") ?? "tcp";
+                if (parserType == "h2" || Get("headerType") == "http")
+                    parserType = "http";
+                // NekoBox+ selects transport-specific query parsing before its bean
+                // initializer lowercases the stored type. Preserve both stages:
+                // type=WS is later stored as "ws", but its host/path/ed fields were not
+                // imported by the case-sensitive "ws" branch.
+                string type = string.IsNullOrWhiteSpace(parserType)
+                    ? "tcp"
+                    : parserType.ToLowerInvariant();
 
                 // This mirrors StandardV2RayBean.parseDuckSoft() and
                 // initializeDefaultValues() in NekoBox+: "reality" becomes TLS unless a
@@ -1277,7 +1281,7 @@ namespace ProxyCollector.Collector
                     : "";
                 string transportHost = "";
 
-                switch (type)
+                switch (parserType)
                 {
                     case "http":
                     case "ws":
@@ -1293,7 +1297,7 @@ namespace ProxyCollector.Collector
 
                 int wsMaxEarlyData = 0;
                 string earlyDataHeaderName = "";
-                if (type == "ws" && Get("ed") is string earlyData)
+                if (parserType == "ws" && Get("ed") is string earlyData)
                 {
                     if (!int.TryParse(earlyData, NumberStyles.Integer,
                             CultureInfo.InvariantCulture, out wsMaxEarlyData))
@@ -1307,7 +1311,7 @@ namespace ProxyCollector.Collector
                 int kcpTti = 0;
                 int kcpCwndMultiplier = 0;
                 int kcpMaxSendingWindow = 0;
-                if (type == "kcp")
+                if (parserType == "kcp")
                 {
                     kcpSeed = Get("seed") ?? "";
                     if (Get("headerType") is string headerType && !string.IsNullOrWhiteSpace(headerType))
@@ -1322,7 +1326,7 @@ namespace ProxyCollector.Collector
 
                 string xhttpMode = "auto";
                 string xhttpExtra = "";
-                if (type == "xhttp")
+                if (parserType == "xhttp")
                 {
                     if (Get("mode") is string mode && !string.IsNullOrWhiteSpace(mode))
                         xhttpMode = mode;

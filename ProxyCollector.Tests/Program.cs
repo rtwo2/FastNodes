@@ -1964,6 +1964,13 @@ internal static class Program
         Checks.That(changedClientSettings is not null &&
                     localNoiseA!.ProfileKey != changedClientSettings.ProfileKey,
             "generic proxy DNS/MTU options remain distinct when their connection semantics may vary");
+        var opaqueHostHeaderPlain = CollectorType.ParseProxyLine(
+            "vless://same-secret@profile-normalization.example.net:80?path=/vless/&security=&encryption=none&host=---@FREEV2RNG&type=ws");
+        var opaqueHostHeaderStylized = CollectorType.ParseProxyLine(
+            "vless://same-secret@profile-normalization.example.net:80?path=/vless/&security=&encryption=none&host=---@𝐅𝐑𝐄𝐄V𝟐RNG&type=ws");
+        Checks.That(opaqueHostHeaderPlain is not null && opaqueHostHeaderStylized is not null &&
+                    opaqueHostHeaderPlain.ProfileKey != opaqueHostHeaderStylized.ProfileKey,
+            "non-DNS WebSocket Host values remain distinct when IDNA rejects them");
         var omittedDefaultPort = CollectorType.ParseProxyLine(
             "vless://same-secret@profile-normalization.example.net?security=tls&type=ws&sni=front-one.example.net&path=%2Fedge&fp=chrome");
         var explicitDefaultPort = CollectorType.ParseProxyLine(

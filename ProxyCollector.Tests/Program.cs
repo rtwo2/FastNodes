@@ -666,6 +666,99 @@ internal static class Program
         Checks.Equal(nekoXhttpA!.ProfileKey, nekoXhttpB!.ProfileKey,
             "NekoBox XHTTP extra JSON key ordering and whitespace do not split the same bean");
 
+        var nekoSocksA = CollectorType.ParseProxyLine(
+            "socks5://alice:secret@socks.example.net:1080#first-label");
+        var nekoSocksAlias = CollectorType.ParseProxyLine(
+            "socks://alice:secret@socks.example.net:1080#second-label");
+        var nekoSocksOtherCredential = CollectorType.ParseProxyLine(
+            "socks5://alice:other@socks.example.net:1080#same-label");
+        Checks.That(nekoSocksA is not null && nekoSocksAlias is not null &&
+                    nekoSocksOtherCredential is not null,
+            "NekoBox SOCKS v5 and URI aliases parse");
+        Checks.Equal(nekoSocksA!.ProfileKey, nekoSocksAlias!.ProfileKey,
+            "socks:// and socks5:// collapse to the same NekoBox SOCKS5 bean");
+        Checks.That(nekoSocksA.ProfileKey != nekoSocksOtherCredential!.ProfileKey,
+            "NekoBox SOCKS identity preserves credential differences");
+
+        var nekoHysteria2 = CollectorType.ParseProxyLine(
+            "hysteria2://auth-secret@hy2.example.net:443?sni=front.example.net&obfs=salamander#first");
+        var nekoHy2Alias = CollectorType.ParseProxyLine(
+            "hy2://auth-secret@HY2.EXAMPLE.NET:443?obfs=salamander&sni=front.example.net#second");
+        var nekoHysteria2DifferentAuth = CollectorType.ParseProxyLine(
+            "hy2://other-secret@hy2.example.net:443?sni=front.example.net&obfs=salamander");
+        Checks.That(nekoHysteria2 is not null && nekoHy2Alias is not null &&
+                    nekoHysteria2DifferentAuth is not null,
+            "NekoBox Hysteria2 aliases and credentials parse");
+        Checks.Equal(nekoHysteria2!.ProfileKey, nekoHy2Alias!.ProfileKey,
+            "hy2:// and hysteria2:// resolve to the same NekoBox Hysteria bean");
+        Checks.That(nekoHysteria2.ProfileKey != nekoHysteria2DifferentAuth!.ProfileKey,
+            "NekoBox Hysteria identity preserves authentication changes");
+
+        var nekoTuicA = CollectorType.ParseProxyLine(
+            "tuic://00112233-4455-6677-8899-aabbccddeeff:secret@tuic.example.net:443?sni=front.example.net&congestion_control=cubic#one");
+        var nekoTuicB = CollectorType.ParseProxyLine(
+            "tuic://00112233-4455-6677-8899-aabbccddeeff:secret@TUIC.EXAMPLE.NET:443?congestion_control=cubic&sni=front.example.net#two");
+        var nekoTuicOtherUuid = CollectorType.ParseProxyLine(
+            "tuic://11112233-4455-6677-8899-aabbccddeeff:secret@tuic.example.net:443?sni=front.example.net&congestion_control=cubic");
+        Checks.That(nekoTuicA is not null && nekoTuicB is not null && nekoTuicOtherUuid is not null,
+            "NekoBox TUIC profiles parse");
+        Checks.Equal(nekoTuicA!.ProfileKey, nekoTuicB!.ProfileKey,
+            "TUIC fragment and query ordering do not split the imported bean");
+        Checks.That(nekoTuicA.ProfileKey != nekoTuicOtherUuid!.ProfileKey,
+            "NekoBox TUIC identity preserves UUID changes");
+
+        var nekoJuicityA = CollectorType.ParseProxyLine(
+            "juicity://00112233-4455-6677-8899-aabbccddeeff:secret@juicity.example.net:443?sni=front.example.net#one");
+        var nekoJuicityB = CollectorType.ParseProxyLine(
+            "juicity://00112233-4455-6677-8899-aabbccddeeff:secret@juicity.example.net:443?sni=front.example.net#two");
+        Checks.That(nekoJuicityA is not null && nekoJuicityB is not null &&
+                    nekoJuicityA.ProfileKey == nekoJuicityB.ProfileKey,
+            "NekoBox Juicity ignores display fragments but keeps full credentials");
+
+        var nekoAnyTlsA = CollectorType.ParseProxyLine(
+            "anytls://secret@anytls.example.net:443?sni=front.example.net&fp=chrome#one");
+        var nekoAnyTlsB = CollectorType.ParseProxyLine(
+            "anytls://secret@ANYTLS.EXAMPLE.NET:443?fp=chrome&sni=front.example.net#two");
+        var nekoAnyTlsDifferentKey = CollectorType.ParseProxyLine(
+            "anytls://other@anytls.example.net:443?sni=front.example.net&fp=chrome");
+        Checks.That(nekoAnyTlsA is not null && nekoAnyTlsB is not null &&
+                    nekoAnyTlsDifferentKey is not null,
+            "NekoBox AnyTLS profiles parse");
+        Checks.Equal(nekoAnyTlsA!.ProfileKey, nekoAnyTlsB!.ProfileKey,
+            "AnyTLS fragment and query order do not split the same NekoBox bean");
+        Checks.That(nekoAnyTlsA.ProfileKey != nekoAnyTlsDifferentKey!.ProfileKey,
+            "NekoBox AnyTLS identity preserves password changes");
+
+        var nekoMieruA = CollectorType.ParseProxyLine(
+            "mierus://alice:secret@mieru.example.net?profile=alpha&port=2090&protocol=TCP#first");
+        var nekoMieruB = CollectorType.ParseProxyLine(
+            "mierus://alice:secret@MIERU.EXAMPLE.NET?profile=beta&port=2090&protocol=TCP#second");
+        var nekoMieruDifferentPort = CollectorType.ParseProxyLine(
+            "mierus://alice:secret@mieru.example.net?profile=alpha&port=2091&protocol=TCP#first");
+        Checks.That(nekoMieruA is not null && nekoMieruB is not null &&
+                    nekoMieruDifferentPort is not null,
+            "NekoBox Mieru simple-share profiles parse");
+        Checks.Equal(nekoMieruA!.ProfileKey, nekoMieruB!.ProfileKey,
+            "Mieru profile names and fragments are not part of NekoBox bean identity");
+        Checks.That(nekoMieruA.ProfileKey != nekoMieruDifferentPort!.ProfileKey,
+            "NekoBox Mieru identity preserves port and transport bindings");
+
+        string nekoWgLink = $"wg://wg.example.net:51820?private_key={Uri.EscapeDataString(validWgPrivateKey)}&public_key={Uri.EscapeDataString(validWgPublicKey)}&local_address=10.0.0.2%2F32&mtu=1280";
+        string nekoWgOtherMtu = nekoWgLink.Replace("mtu=1280", "mtu=1420", StringComparison.Ordinal);
+        string nekoWgOtherAddress = nekoWgLink.Replace("10.0.0.2%2F32", "10.0.0.3%2F32", StringComparison.Ordinal);
+        var nekoWgA = CollectorType.ParseProxyLine(nekoWgLink + "#one");
+        var nekoWgSameBean = CollectorType.ParseProxyLine(nekoWgLink + "#two");
+        var nekoWgMtuVariant = CollectorType.ParseProxyLine(nekoWgOtherMtu);
+        var nekoWgAddressVariant = CollectorType.ParseProxyLine(nekoWgOtherAddress);
+        Checks.That(nekoWgA is not null && nekoWgSameBean is not null &&
+                    nekoWgMtuVariant is not null && nekoWgAddressVariant is not null,
+            "NekoBox WireGuard private_key/public_key links parse");
+        Checks.Equal(nekoWgA!.ProfileKey, nekoWgSameBean!.ProfileKey,
+            "NekoBox WireGuard ignores the display fragment");
+        Checks.That(nekoWgA.ProfileKey != nekoWgMtuVariant!.ProfileKey &&
+                    nekoWgA.ProfileKey != nekoWgAddressVariant!.ProfileKey,
+            "NekoBox WireGuard bean hash includes local MTU and interface address settings");
+
         string verificationReportPath = Path.Combine(
             Path.GetTempPath(), "fastnodes-verification-report-" + Guid.NewGuid().ToString("N") + ".csv.gz");
         try

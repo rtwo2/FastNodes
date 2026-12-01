@@ -1019,7 +1019,15 @@ namespace ProxyCollector.Collector
                 {
                     var wireguard = TryParseWireguardInfo(value);
                     if (wireguard is not null)
-                        return "wireguard-profile:" + GetWireguardProfileKey(wireguard);
+                    {
+                        string unknownOptions = CanonicalizeWireguardUnknownOptions(value);
+                        string identity = JsonSerializer.Serialize(new[]
+                        {
+                            GetWireguardProfileKey(wireguard),
+                            unknownOptions
+                        });
+                        return "wireguard-profile:" + identity;
+                    }
                 }
                 catch { /* Fall back to the conservative opaque representation. */ }
             }
@@ -1135,6 +1143,37 @@ namespace ProxyCollector.Collector
                 .Select(x => Uri.EscapeDataString(x.Key) + "=" + Uri.EscapeDataString(x.Value)));
             return scheme + "://" + userInfo + host + (portText.Length > 0 ? ":" + portText : "") +
                 path + (pairs.Count > 0 ? "?" + canonicalQuery : "");
+        }
+
+        private static string CanonicalizeWireguardUnknownOptions(string link)
+        {
+            if (!Uri.TryCreate(link, UriKind.Absolute, out var uri)) return "";
+            var modeled = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                "privatekey", "private_key", "pk", "publickey", "server_publickey",
+                "ip", "address", "allowed_ip", "dns", "allowedips", "allowed_ips",
+                "mtu", "psk", "presharedkey", "reserved", "keepalive",
+                "persistentkeepalive", "persistent-keepalive",
+                // These stream/TLS decorations are ignored by the WireGuard parser.
+                "type", "network", "security", "sni", "path", "sid", "flow",
+                "fp", "alpn", "host"
+            };
+            var pairs = new List<(string Key, string Value)>();
+            foreach (string part in uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+            {
+                int equals = part.IndexOf('=');
+                string rawKey = equals < 0 ? part : part[..equals];
+                string rawValue = equals < 0 ? "" : part[(equals + 1)..];
+                string key = UnescapeQueryComponent(rawKey).ToLowerInvariant();
+                if (modeled.Contains(key) || IsNonIdentityQueryParameter(key)) continue;
+                string item = UnescapeQueryComponent(rawValue);
+                pairs.Add((key, item));
+            }
+
+            return JsonSerializer.Serialize(pairs
+                .OrderBy(x => x.Key, StringComparer.Ordinal)
+                .ThenBy(x => x.Value, StringComparer.Ordinal)
+                .ToArray());
         }
 
         private static bool IsNonIdentityQueryParameter(string key)

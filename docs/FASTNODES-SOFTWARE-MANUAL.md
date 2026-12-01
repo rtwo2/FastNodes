@@ -476,9 +476,9 @@ A source that returns zero usable nodes is not necessarily a network failure. It
 
 The known recurring nested-provider HTTP 404 is handled narrowly: the exact Delta-Kronecker child URL is skipped, while the Kobabi parent configuration and its other nested providers remain enabled. The skip is logged as a known unavailable child, not counted as a failed whole source.
 
-The report also separates **first-winner unique endpoints** from **distinct-source corroboration associations**. A feed can add no first-winner endpoints yet still independently corroborate existing endpoints when it belongs to a different upstream repository/provider group. Multiple mirrors from the same repository are one group, not multiple independent sources. The trend report includes a `corroborating` classification for sources with zero latest unique winners but positive current corroboration. Do not remove a feed based only on zero unique contribution.
+The report also separates **first-winner unique connection profiles** from **distinct-source profile corroboration associations**. A feed can add no first-winner profiles yet still independently corroborate existing profiles when it belongs to a different upstream repository/provider group. Multiple mirrors from the same repository are one group, not multiple independent sources. The trend report includes a `corroborating` classification for sources with zero latest unique winners but positive current corroboration. Do not remove a feed based only on zero unique contribution.
 
-The report also shows repository/host concentration. A single group above 25% or the top three above 55% is flagged for review, not automatic removal. First-contributor attribution is affected by source ordering and upstream overlap; use the 14-run source-health history and compare multiple collections before removing a feed. Intermittent HTTP 429 responses are throttling evidence, not proof that a feed is permanently gone; preserve historically useful feeds until sustained failure and replacement evidence justify removal. The output-health JSON records prior/current counts and retention fractions for `stable.txt`, `curated.txt`, and other key feeds. Large stable/curated contractions require checking streak-history migration, identity changes, TLS qualification, and trusted-source evidence before changing selection policy.
+The report also shows repository/host concentration. A single group above 25% or the top three above 55% is flagged for review, not automatic removal. First-contributor attribution is affected by source ordering and upstream overlap; use same-identity-version source-health history and compare multiple collections before removing a feed. The trend tracker resets its window when the connection-profile identity marker changes, so pre-migration endpoint counts are never averaged with profile counts. Intermittent HTTP 429 responses are throttling evidence, not proof that a feed is permanently gone; preserve historically useful feeds until sustained failure and replacement evidence justify removal. The output-health JSON records prior/current counts and retention fractions for `stable.txt`, `curated.txt`, and other key feeds. Large stable/curated contractions require checking streak-history migration, identity changes, TLS qualification, and trusted-source evidence before changing selection policy.
 
 ---
 
@@ -591,7 +591,7 @@ DNS remains active for address safety, GeoIP, and IPv4/IPv6 classification. It d
 
 ## 8.5 History migration
 
-Presence, TLS, and Xray streaks are keyed by effective connection profile. Prior history may have been produced under a coarser endpoint key or an earlier, broader profile key; neither maps one-to-one to the refined effective-profile key. The collector does not guess which profile should inherit a shared or broader history record. The connection-profile-v3 marker triggers the existing one-time identity migration allowance. Old records age out through the missed-run grace period, while new effective-profile histories rebuild. A profile still needs three consecutive appearances to enter stable.txt.
+Presence, TLS, and Xray streaks are keyed by effective connection profile. Prior history may have been produced under a coarser endpoint key or an earlier, broader profile key; neither maps one-to-one to the refined effective-profile key. The collector does not guess which profile should inherit a shared or broader history record. The connection-profile-v3 marker triggers the existing one-time identity migration allowance. Old records age out through the missed-run grace period, while new effective-profile histories rebuild. A profile still needs three consecutive appearances to enter stable.txt. The separate source-health trend history is also identity-version-scoped: a policy change resets its 14-run window so endpoint-level history is not mixed with connection-profile-level counts.
 
 ## 8.6 Independent validation
 
@@ -932,7 +932,7 @@ Diagnostics are published under sub/diagnostics/ on the outputs branch.
 
 | Report | Purpose |
 |---|---|
-| source-health.csv | Per-source fetching, bytes, raw/extracted lines, parsed nodes, first-winner unique endpoints, distinct-source corroboration, provider outcomes, and timing |
+| source-health.csv | Per-source fetching, bytes, raw/extracted lines, parsed nodes, first-winner unique connection profiles, distinct-source profile corroboration, provider outcomes, and timing |
 | source-health-trends.csv | Source behavior across runs, including last-seen and current source-list membership |
 | ranking-calibration-summary.csv | How historical score bands performed on later Xray round-trip checks |
 | ranking-calibration-samples.csv | Matched prior/current profile-level calibration observations |

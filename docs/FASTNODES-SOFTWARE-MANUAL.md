@@ -799,7 +799,7 @@ Selection uses five diversity dimensions:
 
 | Dimension | Configured cap ceiling |
 |---|---:|
-| Source repository/group | 5 |
+| Source repository/group | 8 |
 | Provider group | 8 |
 | Hostname group | 2 |
 | Transport group | 30 |
@@ -808,6 +808,10 @@ Selection uses five diversity dimensions:
 The effective cap is calculated from the size of the candidate pool and the configured maximum. An empty diversity label does not consume a named group quota.
 
 GitHub source URLs are grouped by repository rather than by individual file path. This prevents one upstream project from dominating the feed merely because it publishes many files.
+
+The source share ceiling was raised from 5% to 8% after Run [#1222](https://github.com/rtwo2/FastNodes/actions/runs/46629103818) produced 590 current-run full-Xray candidates but selected only 250: the source dimension alone blocked the remaining 340, while provider, hostname, transport, and protocol dimensions blocked none. The previous effective source cap was 40; the pool's balanced-group floor, rather than the old 5% share ceiling, was binding. The 8% ceiling raises that pool's effective cap to 48 (a 20% increase), while retaining a hard per-source limit. The source group is the first-contributor repository identity, so 1,193 healthy source URLs must not be interpreted as 1,193 independent sources represented in the verified candidate pool.
+
+The new selection diagnostics report the number of candidate source groups, the number represented in the selected shortlist, and the largest selected contribution from one source group. Use these alongside the per-dimension blocked counts before considering any further relaxation. The provider, hostname, transport, and protocol caps are unchanged.
 
 Hostname diversity uses a Public Suffix List parser where available, with a fallback heuristic if the list cannot be loaded.
 

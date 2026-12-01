@@ -914,7 +914,7 @@ The .conf files are suitable for compatible WireGuard applications. The YAML out
 
 ## 13.2 WireGuard deduplication and validation
 
-WireGuard exports use effective peer identity. Different private keys, peer public keys, preshared keys, AllowedIPs, and reserved bytes remain distinct configurations and can produce separate .conf and Clash/Mihomo YAML entries on the same host/port. Differences limited to Interface Address, DNS, MTU, or PersistentKeepalive do not create another peer entry; the first selected profile's local settings are retained in its export. Exact effective repeats collapse.
+WireGuard exports use effective peer identity. Different private keys, peer public keys, preshared keys, AllowedIPs, and reserved bytes remain distinct profiles on the same host/port. Differences limited to Interface Address, DNS, MTU, or PersistentKeepalive do not create another peer entry; the first selected profile's local settings are retained in its export. Clash/Mihomo YAML preserves reserved-byte variants. Standard .conf cannot represent reserved bytes or arbitrary unknown URI options, so it emits only one file for each distinct configuration expressible in that format; variants that cannot be represented remain available in the richer share-link/Clash feeds. Exact effective repeats collapse.
 
 Each export retains the complete settings from its own profile. The exporter still validates IP lists, DNS values, endpoint syntax, MTU range, keys, and the expected Interface/Peer structure. Deduplication does not relax structural or key validation.
 

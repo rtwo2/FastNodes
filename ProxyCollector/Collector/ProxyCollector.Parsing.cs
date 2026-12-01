@@ -1216,6 +1216,33 @@ namespace ProxyCollector.Collector
 
             try
             {
+                if (scheme == "ssr")
+                {
+                    string encoded = link[(link.IndexOf("://", StringComparison.Ordinal) + 3)..].Split('#')[0];
+                    string decoded = StrictShareEncoding.GetString(DecodeIdentityBase64(encoded));
+                    string[] parts = decoded.Split(':');
+                    if (parts.Length < 6) throw new FormatException("Invalid SSR payload.");
+                    string server = NormalizeIdentityHost(parts[0]);
+                    int serverPort = NekoInt(parts[1]);
+                    string protocol = parts[2], method = parts[3], obfs = parts[4];
+                    string passwordSection = parts[5];
+                    string encodedPassword = passwordSection.Split('/')[0];
+                    string password = StrictShareEncoding.GetString(DecodeIdentityBase64(encodedPassword));
+                    string suffix = passwordSection.Contains('/')
+                        ? passwordSection[(passwordSection.IndexOf('/') + 1)..] : "";
+                    var ssrQuery = ParseNekoBoxQuery(suffix.StartsWith('?') ? suffix : "?" + suffix);
+                    string obfsParam = "", protocolParam = "";
+                    if (ssrQuery.TryGetValue("obfsparam", out string? obfsEncoded))
+                        obfsParam = StrictShareEncoding.GetString(DecodeIdentityBase64(obfsEncoded));
+                    if (ssrQuery.TryGetValue("protoparam", out string? protocolEncoded))
+                        protocolParam = StrictShareEncoding.GetString(DecodeIdentityBase64(protocolEncoded));
+                    identity = "nekobox-profile:shadowsocksr:" + JsonSerializer.Serialize(new object?[]
+                    {
+                        server, serverPort, method, password, protocol, protocolParam, obfs, obfsParam
+                    });
+                    return true;
+                }
+
                 if (scheme == "vmess" && !link.Split('#')[0].Contains('@') &&
                     !link.Split('#')[0].Contains('?'))
                 {
@@ -1430,34 +1457,6 @@ namespace ProxyCollector.Collector
                         }
                         fields.Add(customOutbound);
                         identity = NekoKey("shadowsocks", fields.ToArray());
-                        return true;
-                    }
-
-                    case "ssr":
-                    {
-                        string encoded = link[(link.IndexOf("://", StringComparison.Ordinal) + 3)..]
-                            .Split('#')[0];
-                        string decoded = StrictShareEncoding.GetString(DecodeIdentityBase64(encoded));
-                        string[] parts = decoded.Split(':');
-                        if (parts.Length < 6) throw new FormatException("Invalid SSR payload.");
-                        string server = NormalizeIdentityHost(parts[0]);
-                        int port = IntOr(parts[1], 0);
-                        string protocol = parts[2], method = parts[3], obfs = parts[4];
-                        string passwordSection = parts[5];
-                        string encodedPassword = passwordSection.Split('/')[0];
-                        string ssrPassword = StrictShareEncoding.GetString(DecodeIdentityBase64(encodedPassword));
-                        string suffix = passwordSection.Contains('/')
-                            ? passwordSection[(passwordSection.IndexOf('/') + 1)..] : "";
-                        var ssrQuery = ParseNekoBoxQuery(suffix.StartsWith('?') ? suffix : "?" + suffix);
-                        string obfsParam = "", protocolParam = "";
-                        if (ssrQuery.TryGetValue("obfsparam", out string? obfsEncoded))
-                            obfsParam = StrictShareEncoding.GetString(DecodeIdentityBase64(obfsEncoded));
-                        if (ssrQuery.TryGetValue("protoparam", out string? protocolEncoded))
-                            protocolParam = StrictShareEncoding.GetString(DecodeIdentityBase64(protocolEncoded));
-                        identity = NekoKey("shadowsocksr", new object?[]
-                        {
-                            server, port, method, ssrPassword, protocol, protocolParam, obfs, obfsParam
-                        });
                         return true;
                     }
 
@@ -1718,7 +1717,7 @@ namespace ProxyCollector.Collector
                 wsEarlyDataHeader = Get("eh") ?? "";
             }
 
-            string kcpSeed = parserType == "kcp" ? path : "";
+            string kcpSeed = parserType == "kcp" ? (Get("seed") ?? "") : "";
             string kcpHeader = parserType == "kcp" && Get("headerType") is string kh && kh.Length > 0
                 ? kh : "none";
             int kcpMtu = parserType == "kcp" ? IntOr(Get("mtu")) : 0;
@@ -1757,7 +1756,7 @@ namespace ProxyCollector.Collector
 
             if (scheme == "vmess")
             {
-                aid = IntOr(Get("aid"));
+                aid = NekoInt(Get("aid"));
             }
 
             string credential = scheme == "trojan" ? username : username;
@@ -1798,9 +1797,9 @@ namespace ProxyCollector.Collector
                 };
             }
             string host = NormalizeIdentityHost(GetString("add"));
-            int port = IntOr(GetString("port"), 443);
+            int port = NekoInt(GetString("port"), 443);
             string uuid = GetString("id");
-            int aid = IntOr(GetString("aid"));
+            int aid = NekoInt(GetString("aid"));
             string encryption = GetString("scy", "auto");
             string parserType = GetString("net", "tcp");
             string headerType = GetString("type");
@@ -1854,6 +1853,10 @@ namespace ProxyCollector.Collector
             };
             return supported.Contains(method, StringComparer.Ordinal) ? method : "none";
         }
+
+        private static int NekoInt(string? value, int fallback = 0) =>
+            int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed)
+                ? parsed : fallback;
 
         private static string CanonicalizeNekoBoxPinnedCertHash(string value)
         {

@@ -317,8 +317,10 @@ namespace ProxyCollector.Collector
 
                 var clashProxies = new List<Dictionary<string, object?>>();
                 var seenWireguardProfiles = new HashSet<string>(StringComparer.Ordinal);
+                var seenWireguardExportProfiles = new HashSet<string>(StringComparer.Ordinal);
                 var seenWireguardConfProfiles = new HashSet<string>(StringComparer.Ordinal);
-                int parsed = 0, confCount = 0, duplicates = 0, confEquivalentProfiles = 0;
+                int parsed = 0, confCount = 0, duplicates = 0;
+                int unsupportedExportVariants = 0, confEquivalentProfiles = 0;
 
                 foreach (var node in wgNodes)
                 {
@@ -336,6 +338,15 @@ namespace ProxyCollector.Collector
                         continue;
                     }
 
+                    // The specialized YAML schema can preserve modeled peer
+                    // settings, including reserved bytes, but not arbitrary unknown URI
+                    // options. Keep such variants in the master share-link feeds while
+                    // emitting only one equivalent modeled Clash/Mihomo peer.
+                    if (!seenWireguardExportProfiles.Add(GetWireguardProfileKey(wgInfo)))
+                    {
+                        unsupportedExportVariants++;
+                        continue;
+                    }
                     clashProxies.Add(BuildWireguardClashProxy(node.Remark, wgInfo));
 
                     // Standard WireGuard .conf cannot represent reserved bytes or
@@ -377,7 +388,8 @@ namespace ProxyCollector.Collector
 
                 LogSuccess($"Saved wireguard: {parsed}/{wgNodes.Count} parsed; " +
                            $"{clashProxies.Count} distinct Clash/Mihomo peer profile(s), " +
-                           $"{confCount} standard .conf file(s); {duplicates} profile repeat(s) and " +
+                           $"{confCount} standard .conf file(s); {duplicates} duplicate master profile(s), " +
+                           $"{unsupportedExportVariants} unknown-option variant(s) not representable in Clash/Mihomo, and " +
                            $"{confEquivalentProfiles} .conf-equivalent variant(s) omitted from the standard format.");
             }
 

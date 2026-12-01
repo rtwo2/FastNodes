@@ -116,12 +116,13 @@ older snapshots classified it as unreliable. Also account for protocol and
 profile variants: source-health endpoint counters are host/port diagnostics,
 not a complete measurement of distinct connection profiles.
 
-Exact GitHub raw-URL aliases (for example, /main/ versus /refs/heads/main/)
-point to the same repository path and repeat the same download.
+Exact GitHub raw-URL aliases (for example, /main/ versus /refs/heads/main/,
+or two URLs differing only by #fragment) point to the same resource and repeat
+the same download.
 scripts/check_source_list.py canonicalizes these forms and fails CI/collection
 preflight when duplicate aliases are introduced.
 
-The 1 December 2026 cleanup removed ten alias-only entries while retaining
+The 1 December 2026 cleanup removed twelve alias-only entries while retaining
 their matching canonical URLs. No source was removed solely for low
 first-winner contribution, intermittent failures, or protocol-specific
 coverage. See docs/SOURCE-LIST-MAINTENANCE.md for the URLs, history evidence

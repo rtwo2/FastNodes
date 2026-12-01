@@ -1052,12 +1052,12 @@ namespace ProxyCollector.Collector
                 try
                 {
                     string decoded = StrictShareEncoding.GetString(DecodeIdentityBase64(rest));
-                    int queryStart = decoded.IndexOf('?');
-                    if (queryStart >= 0)
+                    int ssrQueryStart = decoded.IndexOf('?');
+                    if (ssrQueryStart >= 0)
                     {
-                        string prefix = decoded[..queryStart];
-                        var pairs = new List<(string Key, string Value)>();
-                        foreach (string part in decoded[(queryStart + 1)..].Split('&', StringSplitOptions.RemoveEmptyEntries))
+                        string prefix = decoded[..ssrQueryStart];
+                        var ssrPairs = new List<(string Key, string Value)>();
+                        foreach (string part in decoded[(ssrQueryStart + 1)..].Split('&', StringSplitOptions.RemoveEmptyEntries))
                         {
                             int equals = part.IndexOf('=');
                             string rawKey = equals < 0 ? part : part[..equals];
@@ -1065,10 +1065,10 @@ namespace ProxyCollector.Collector
                             string key = UnescapeQueryComponent(rawKey).ToLowerInvariant();
                             if (key is "remarks" or "remarks_base64" or "group" or "name" or "remark" or "tag" or "comment")
                                 continue;
-                            pairs.Add((key, UnescapeQueryComponent(rawValue)));
+                            ssrPairs.Add((key, UnescapeQueryComponent(rawValue)));
                         }
-                        decoded = prefix + (pairs.Count > 0
-                            ? "?" + string.Join("&", pairs
+                        decoded = prefix + (ssrPairs.Count > 0
+                            ? "?" + string.Join("&", ssrPairs
                                 .OrderBy(x => x.Key, StringComparer.Ordinal)
                                 .ThenBy(x => x.Value, StringComparer.Ordinal)
                                 .Select(x => Uri.EscapeDataString(x.Key) + "=" + Uri.EscapeDataString(x.Value)))

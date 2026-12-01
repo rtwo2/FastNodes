@@ -485,7 +485,29 @@ def _canonical_profile_token(line: str, scheme: str) -> str:
                 return f"{scheme}://{token}"
         except (ValueError, UnicodeError, json.JSONDecodeError):
             return f"{scheme}://{rest}"
-    if scheme in {"ss", "ssr", "wireguard"} and "@" not in rest and "?" not in rest:
+    if scheme == "ssr" and "@" not in rest:
+        try:
+            decoded = _decode_strict_urlsafe_base64(rest)
+            prefix, marker, query = decoded.partition("?")
+            if marker:
+                pairs = []
+                for raw_pair in query.split("&"):
+                    raw_key, separator, raw_value = raw_pair.partition("=")
+                    key = unquote(raw_key).lower()
+                    if key in {"remarks", "remarks_base64", "group", "name", "remark", "tag", "comment"}:
+                        continue
+                    item = unquote(raw_value) if separator else ""
+                    pairs.append((key, item))
+                query_text = "&".join(
+                    quote(key, safe="") + "=" + quote(item, safe="")
+                    for key, item in sorted(pairs)
+                )
+                decoded = prefix + ("?" + query_text if query_text else "")
+            token = base64.urlsafe_b64encode(decoded.encode("utf-8")).decode().rstrip("=")
+            return f"{scheme}://{token}"
+        except (ValueError, UnicodeError):
+            return f"{scheme}://{rest}"
+    if scheme in {"ss", "wireguard"} and "@" not in rest and "?" not in rest:
         try:
             raw = base64.urlsafe_b64decode(rest + "=" * ((4 - len(rest) % 4) % 4))
             return f"{scheme}://{base64.urlsafe_b64encode(raw).decode().rstrip('=')}"

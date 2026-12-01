@@ -996,7 +996,12 @@ namespace ProxyCollector.Collector
             string endpoint = BuildEndpointPortKey(host, port, link, protocol);
             string normalizedProtocol = NormalizeProto(protocol ?? "");
             string canonicalLink = CanonicalizeProfileLink(link, normalizedProtocol);
-            string material = JsonSerializer.Serialize(new[] { endpoint, normalizedProtocol, canonicalLink });
+            // NekoBox's bean type and parsed fields define identity, not the original
+            // scheme spelling. Its aliases (hy2/hysteria2, wg/wireguard, socks/socks5)
+            // can therefore resolve to one identical bean hash.
+            string material = canonicalLink.StartsWith("nekobox-profile:", StringComparison.Ordinal)
+                ? JsonSerializer.Serialize(new[] { canonicalLink })
+                : JsonSerializer.Serialize(new[] { endpoint, normalizedProtocol, canonicalLink });
             return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(material)));
         }
 
@@ -1015,8 +1020,8 @@ namespace ProxyCollector.Collector
             // fields its VLESS importer actually stores participate. Public-feed labels
             // such as Telegram=..., unsupported query keys, and ignored per-transport
             // options must not prevent the same effective NekoBox profile from collapsing.
-            if (scheme == "vless")
-                return CanonicalizeNekoBoxVlessProfileLink(value);
+            if (TryCanonicalizeNekoBoxShareProfile(value, scheme, out string nekoBoxIdentity))
+                return nekoBoxIdentity;
 
             // WireGuard exports are compared by their effective peer identity, not
             // client-local Address/DNS/MTU/keepalive preferences or display metadata.
@@ -1195,6 +1200,702 @@ namespace ProxyCollector.Collector
                 .Select(x => Uri.EscapeDataString(x.Key) + "=" + Uri.EscapeDataString(x.Value)));
             return scheme + "://" + userInfo + host + (portText.Length > 0 ? ":" + portText : "") +
                 path + (pairs.Count > 0 ? "?" + canonicalQuery : "");
+        }
+
+        private static bool TryCanonicalizeNekoBoxShareProfile(
+            string link, string scheme, out string identity)
+        {
+            identity = "";
+            // This list is the intersection of FastNodes URI protocols and NekoBox+'s
+            // current parseProxies() dispatch. Schemes which NekoBox does not import are
+            // intentionally left on FastNodes' conservative canonicalizer.
+            if (scheme is not ("vless" or "vmess" or "trojan" or "ss" or "ssr" or
+                "snell" or "hysteria" or "hysteria2" or "hy2" or "tuic" or "juicity" or
+                "anytls" or "wg" or "wireguard" or "socks" or "socks4" or "socks5"))
+                return false;
+
+            try
+            {
+                if (scheme == "vmess" && !link.Split('#')[0].Contains('@') &&
+                    !link.Split('#')[0].Contains('?'))
+                {
+                    identity = CanonicalizeNekoBoxVmessJsonProfile(link);
+                    return true;
+                }
+
+                var uri = new Uri(link, UriKind.Absolute);
+                string host = NormalizeIdentityHost(uri.Host);
+                if (host.Length == 0) throw new FormatException("NekoBox profile has no host.");
+
+                var query = ParseNekoBoxQuery(uri.Query);
+                string? Get(string key) => query.TryGetValue(key, out string? item) ? item : null;
+                string GetOr(string key, string fallback) => Get(key) ?? fallback;
+                bool Has(string key) => query.ContainsKey(key);
+                int Port(int fallback) => uri.Port > 0 ? uri.Port : fallback;
+                string User() => Uri.UnescapeDataString(uri.UserInfo ?? "");
+                string UserName()
+                {
+                    string value = User();
+                    int separator = value.IndexOf(':');
+                    return separator >= 0 ? value[..separator] : value;
+                }
+                string UserPassword()
+                {
+                    string value = User();
+                    int separator = value.IndexOf(':');
+                    return separator >= 0 ? value[(separator + 1)..] : "";
+                }
+                static bool BoolTrue(string? value) =>
+                    value == "1" || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase);
+                static bool SubscriptionBool(string? value) =>
+                    string.Equals(value, "true", StringComparison.OrdinalIgnoreCase) ||
+                    value == "1" ||
+                    string.Equals(value, "yes", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(value, "on", StringComparison.OrdinalIgnoreCase);
+                static int IntOr(string? value, int fallback = 0) =>
+                    int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed)
+                        ? parsed : fallback;
+                static long LongOr(string? value, long fallback = 0) =>
+                    long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out long parsed)
+                        ? parsed : fallback;
+                static string NekoJson(string? value)
+                {
+                    if (string.IsNullOrWhiteSpace(value)) return "";
+                    try
+                    {
+                        using var document = JsonDocument.Parse(value);
+                        using var stream = new MemoryStream();
+                        using (var writer = new Utf8JsonWriter(stream))
+                            WriteCanonicalIdentityJson(document.RootElement, writer);
+                        return Encoding.UTF8.GetString(stream.ToArray());
+                    }
+                    catch { return value; }
+                }
+                static string NekoKey(string beanType, object?[] fields) =>
+                    "nekobox-profile:" + beanType + ":" + JsonSerializer.Serialize(fields);
+
+                switch (scheme)
+                {
+                    case "vless":
+                    case "vmess":
+                    case "trojan":
+                        identity = CanonicalizeNekoBoxStandardV2Ray(link, scheme);
+                        return true;
+
+                    case "socks":
+                    case "socks4":
+                    case "socks5":
+                    {
+                        int protocol = scheme switch { "socks4" => 0, _ => 2 };
+                        string username = UserName(), password = UserPassword();
+                        if (password.Length == 0 && username.Length > 0)
+                        {
+                            try
+                            {
+                                string decoded = StrictShareEncoding.GetString(
+                                    DecodeIdentityBase64(username));
+                                int colon = decoded.IndexOf(':');
+                                if (colon >= 0)
+                                {
+                                    username = decoded[..colon];
+                                    password = decoded[(colon + 1)..];
+                                }
+                            }
+                            catch { /* NekoBox leaves undecodable v2rayN credentials opaque. */ }
+                        }
+                        identity = NekoKey("socks", new object?[]
+                        {
+                            host, Port(80), protocol, username, password, false
+                        });
+                        return true;
+                    }
+
+                    case "ss":
+                    {
+                        string method = "", password = "", plugin = "";
+                        string payload = link.Substring(link.IndexOf("://", StringComparison.Ordinal) + 3)
+                            .Split('#')[0];
+                        string authorityUser = User();
+                        if (authorityUser.Length > 0)
+                        {
+                            if (UserPassword().Length > 0)
+                            {
+                                method = UserName();
+                                password = UserPassword();
+                            }
+                            else
+                            {
+                                string decoded = StrictShareEncoding.GetString(DecodeIdentityBase64(authorityUser));
+                                int colon = decoded.IndexOf(':');
+                                if (colon < 0) throw new FormatException("Invalid Shadowsocks userinfo.");
+                                method = decoded[..colon];
+                                password = decoded[(colon + 1)..];
+                            }
+                        }
+                        else
+                        {
+                            string encoded = payload.Split('?')[0];
+                            string decoded = StrictShareEncoding.GetString(DecodeIdentityBase64(encoded));
+                            var inner = new Uri("https://" + decoded);
+                            host = NormalizeIdentityHost(inner.Host);
+                            // The legacy v2rayN parser's port/method/password are imported
+                            // from its decoded authority, not from the outer URI.
+                            string innerUser = Uri.UnescapeDataString(inner.UserInfo);
+                            int colon = innerUser.IndexOf(':');
+                            if (colon < 0) throw new FormatException("Invalid Shadowsocks payload.");
+                            method = innerUser[..colon];
+                            password = innerUser[(colon + 1)..];
+                            uri = inner;
+                        }
+                        method = NormalizeNekoBoxShadowsocksMethod(method);
+                        plugin = GetOr("plugin", "");
+                        if (plugin.StartsWith("simple-obfs", StringComparison.Ordinal))
+                            plugin = plugin.Replace("simple-obfs", "obfs-local", StringComparison.Ordinal);
+
+                        bool streamConfigured = !(string.IsNullOrWhiteSpace(Get("type")) &&
+                                                  string.IsNullOrWhiteSpace(Get("security")));
+                        string streamType = GetOr("type", "tcp");
+                        if (streamType == "h2" || Get("headerType") == "http") streamType = "http";
+                        string normalizedType = string.IsNullOrWhiteSpace(streamType)
+                            ? "tcp" : streamType.ToLowerInvariant();
+                        string streamSecurity = GetOr("security", "none");
+                        string streamHost = "", streamPath = "", sni = "", alpn = "", cert = "", fp = "";
+                        bool allowInsecure = false;
+                        string xhttpMode = "auto", xhttpExtra = "";
+                        string customOutbound = "";
+                        if (streamConfigured)
+                        {
+                            if (normalizedType is not ("tcp" or "ws" or "grpc" or "httpupgrade" or "xhttp"))
+                                throw new FormatException("Unsupported Shadowsocks transport.");
+                            if (streamSecurity is not ("none" or "tls"))
+                                throw new FormatException("Unsupported Shadowsocks security.");
+                            // The transient VMessBean parser is shared with VLESS/Trojan.
+                            if (streamSecurity == "tls")
+                            {
+                                sni = Get("sni") ?? "";
+                                if (string.IsNullOrWhiteSpace(sni)) sni = GetOr("host", "");
+                                alpn = Get("alpn") is string alpnValue && alpnValue != "none" ? alpnValue : "";
+                                cert = GetOr("cert", "");
+                                fp = Get("fp") is string fpValue
+                                    ? fpValue.Trim().ToLowerInvariant().Replace("hello", "", StringComparison.Ordinal)
+                                    : "";
+                                allowInsecure = BoolTrue(Get("allowInsecure"));
+                            }
+                            switch (streamType)
+                            {
+                                case "http":
+                                case "ws":
+                                case "httpupgrade":
+                                    streamHost = GetOr("host", "");
+                                    streamPath = GetOr("path", "");
+                                    break;
+                                case "grpc":
+                                    streamPath = GetOr("serviceName", "");
+                                    if (Get("authority") is string authority && authority.Length > 0)
+                                        customOutbound = JsonSerializer.Serialize(new object?[]
+                                        {
+                                            "transport", authority
+                                        });
+                                    break;
+                                case "xhttp":
+                                    streamHost = GetOr("host", "");
+                                    streamPath = GetOr("path", "");
+                                    xhttpMode = Get("mode") is string mode && mode.Length > 0 ? mode : "auto";
+                                    xhttpExtra = NekoJson(Get("extra"));
+                                    break;
+                            }
+                        }
+                        if (!string.IsNullOrWhiteSpace(plugin) && plugin != "none" && streamConfigured &&
+                            (normalizedType != "tcp" || streamSecurity != "none"))
+                            throw new FormatException("NekoBox rejects Shadowsocks plugin combined with stream settings.");
+
+                        var fields = new List<object?>
+                        {
+                            host, uri.Port > 0 ? uri.Port : Port(8388), method, password, plugin, false,
+                            false, false, 0, 8, 0, 4, 4, false, 100, 100
+                        };
+                        if (streamConfigured && (normalizedType != "tcp" || streamSecurity != "none"))
+                        {
+                            fields.Add(normalizedType);
+                            fields.Add(streamHost);
+                            fields.Add(streamPath);
+                            fields.Add(streamSecurity);
+                            fields.Add(sni);
+                            fields.Add(alpn);
+                            fields.Add(cert);
+                            fields.Add(fp);
+                            fields.Add(allowInsecure);
+                            fields.Add(xhttpMode);
+                            fields.Add(xhttpExtra);
+                        }
+                        fields.Add(customOutbound);
+                        identity = NekoKey("shadowsocks", fields.ToArray());
+                        return true;
+                    }
+
+                    case "ssr":
+                    {
+                        string encoded = link[(link.IndexOf("://", StringComparison.Ordinal) + 3)..]
+                            .Split('#')[0];
+                        string decoded = StrictShareEncoding.GetString(DecodeIdentityBase64(encoded));
+                        string[] parts = decoded.Split(':');
+                        if (parts.Length < 6) throw new FormatException("Invalid SSR payload.");
+                        string server = NormalizeIdentityHost(parts[0]);
+                        int port = IntOr(parts[1], 0);
+                        string protocol = parts[2], method = parts[3], obfs = parts[4];
+                        string passwordSection = parts[5];
+                        string encodedPassword = passwordSection.Split('/')[0];
+                        string ssrPassword = StrictShareEncoding.GetString(DecodeIdentityBase64(encodedPassword));
+                        string suffix = passwordSection.Contains('/')
+                            ? passwordSection[(passwordSection.IndexOf('/') + 1)..] : "";
+                        var ssrQuery = ParseNekoBoxQuery(suffix.StartsWith('?') ? suffix : "?" + suffix);
+                        string obfsParam = "", protocolParam = "";
+                        if (ssrQuery.TryGetValue("obfsparam", out string? obfsEncoded))
+                            obfsParam = StrictShareEncoding.GetString(DecodeIdentityBase64(obfsEncoded));
+                        if (ssrQuery.TryGetValue("protoparam", out string? protocolEncoded))
+                            protocolParam = StrictShareEncoding.GetString(DecodeIdentityBase64(protocolEncoded));
+                        identity = NekoKey("shadowsocksr", new object?[]
+                        {
+                            server, port, method, ssrPassword, protocol, protocolParam, obfs, obfsParam
+                        });
+                        return true;
+                    }
+
+                    case "snell":
+                    {
+                        string psk = UserName();
+                        int version = Math.Clamp(IntOr(Get("version"), 4), 1, 6);
+                        string obfsMode = GetOr("obfs-mode", "");
+                        string obfsHost = GetOr("obfs-host", "");
+                        bool reuse = string.Equals(Get("reuse"), "true", StringComparison.OrdinalIgnoreCase);
+                        string network = GetOr("network", "");
+                        string userKey = GetOr("userkey", "");
+                        string mode = Get("mode") is string modeValue && modeValue.Length > 0 ? modeValue : "default";
+                        bool quicProxyMode = string.Equals(Get("quic-proxy-mode"), "true", StringComparison.OrdinalIgnoreCase);
+                        identity = NekoKey("snell", new object?[]
+                        {
+                            host, Port(443), psk, userKey, version, obfsMode, obfsHost,
+                            mode, quicProxyMode, reuse, network
+                        });
+                        return true;
+                    }
+
+                    case "hysteria":
+                    case "hysteria2":
+                    case "hy2":
+                    {
+                        bool v1 = scheme == "hysteria";
+                        int protocolVersion = v1 ? 1 : 2;
+                        string serverPorts = Get("mport") ?? Port(443).ToString(CultureInfo.InvariantCulture);
+                        string authPayload = v1 ? GetOr("auth", "") :
+                            UserPassword().Length > 0 ? UserName() + ":" + UserPassword() : UserName();
+                        int authPayloadType = v1 && !string.IsNullOrWhiteSpace(authPayload) ? 1 : 0;
+                        int protocol = v1 ? Get("protocol") switch
+                        {
+                            "faketcp" => 1,
+                            "wechat-video" => 2,
+                            _ => 0
+                        } : 0;
+                        string obfuscation = v1 ? GetOr("obfsParam", "") :
+                            GetOr("obfs-password", GetOr("obfs_password", ""));
+                        string sni = v1 ? GetOr("peer", "") : GetOr("sni", "");
+                        if (!v1) sni = GetOr("sni", "");
+                        bool allowInsecure = BoolTrue(Get("insecure"));
+                        int upload = IntOr(Get("upmbps"), v1 ? 10 : 0);
+                        int download = IntOr(Get("downmbps"), v1 ? 50 : 0);
+                        string alpn = v1 && Get("alpn") is string a && a != "none" ? a : "";
+                        int hopInterval = IntOr((Get("hop_interval") ?? Get("hop-interval"))?.TrimEnd('s'), 10);
+                        string hopIntervalMax = v1 ? "" : (Get("hop_interval_max") ?? Get("hop-interval-max") ?? "");
+                        string bbrProfile = v1 ? "" : (Get("bbr_profile") ?? Get("bbr-profile") ?? "");
+                        bool brutalDebug = !v1 && SubscriptionBool(Get("brutal_debug") ?? Get("brutal-debug"));
+                        string obfsType = v1 ? "salamander" :
+                            (Get("obfs") is string obfs && obfs.Length > 0 ? obfs : "salamander");
+                        int geckoMin = v1 ? 0 : IntOr(Get("gecko_min_packet_size") ?? Get("gecko-min-packet-size"));
+                        int geckoMax = v1 ? 0 : IntOr(Get("gecko_max_packet_size") ?? Get("gecko-max-packet-size"));
+                        string realmServerUrl = v1 ? "" : GetOr("realm_server_url", GetOr("realm-server-url", ""));
+                        string realmToken = v1 ? "" : GetOr("realm_token", GetOr("realm-token", ""));
+                        string realmId = v1 ? "" : GetOr("realm_id", GetOr("realm-id", ""));
+                        string realmStun = v1 ? "" : (Get("realm_stun_servers") ?? Get("realm-stun-servers") ?? "").Replace(",", "\n", StringComparison.Ordinal);
+                        int realmIp = v1 ? 0 : IntOr(Get("realm_ip_version") ?? Get("realm-ip-version"));
+                        bool realmMapping = !v1 && SubscriptionBool(Get("realm_port_mapping") ?? Get("realm-port-mapping"));
+                        string realmTimeout = v1 ? "" : GetOr("realm_port_mapping_timeout", GetOr("realm-port-mapping-timeout", ""));
+                        string realmLifetime = v1 ? "" : GetOr("realm_port_mapping_lifetime", GetOr("realm-port-mapping-lifetime", ""));
+                        // Shared URI TLS/QUIC fields are serialized by AbstractBean.
+                        string tlsHandshake = Get("handshake_timeout") ?? Get("handshake-timeout") ??
+                            Get("tls_handshake_timeout") ?? Get("tls-handshake-timeout") ?? "";
+                        string quicIdle = Get("idle_timeout") ?? Get("idle-timeout") ?? "";
+                        string quicKeepalive = Get("keep_alive_period") ?? Get("keep-alive-period") ?? "";
+                        long streamWindow = LongOr(Get("stream_receive_window") ?? Get("stream-receive-window"));
+                        long connWindow = LongOr(Get("connection_receive_window") ?? Get("connection-receive-window"));
+                        int maxStreams = IntOr(Get("max_concurrent_streams") ?? Get("max-concurrent-streams"));
+                        int initialPacket = IntOr(Get("initial_packet_size") ?? Get("initial-packet-size"));
+                        bool disablePathMtu = SubscriptionBool(Get("disable_path_mtu_discovery") ?? Get("disable-path-mtu-discovery"));
+                        identity = NekoKey("hysteria", new object?[]
+                        {
+                            host, serverPorts, protocolVersion, authPayloadType, authPayload, protocol,
+                            obfuscation, sni, alpn, "", upload, download, allowInsecure,
+                            0, 0, false, hopInterval, hopIntervalMax, bbrProfile, brutalDebug,
+                            obfsType, geckoMin, geckoMax, realmServerUrl, realmToken, realmId,
+                            realmStun, realmIp, realmMapping, realmTimeout, realmLifetime,
+                            tlsHandshake, quicIdle, quicKeepalive, streamWindow, connWindow,
+                            maxStreams, initialPacket, disablePathMtu
+                        });
+                        return true;
+                    }
+
+                    case "tuic":
+                    {
+                        string rawUser = UserName();
+                        string uuid, token;
+                        int colon = rawUser.IndexOf(':');
+                        if (colon >= 0) { uuid = rawUser[..colon]; token = rawUser[(colon + 1)..]; }
+                        else { uuid = rawUser; token = UserPassword(); }
+                        string alpn = Get("alpn") is string alpnValue && alpnValue != "none" ? alpnValue : "";
+                        string tlsHandshake = Get("handshake_timeout") ?? Get("handshake-timeout") ??
+                            Get("tls_handshake_timeout") ?? Get("tls-handshake-timeout") ?? "";
+                        string quicIdle = Get("idle_timeout") ?? Get("idle-timeout") ?? "";
+                        string quicKeepalive = Get("keep_alive_period") ?? Get("keep-alive-period") ?? "";
+                        long streamWindow = LongOr(Get("stream_receive_window") ?? Get("stream-receive-window"));
+                        long connWindow = LongOr(Get("connection_receive_window") ?? Get("connection-receive-window"));
+                        int maxStreams = IntOr(Get("max_concurrent_streams") ?? Get("max-concurrent-streams"));
+                        int initialPacket = IntOr(Get("initial_packet_size") ?? Get("initial-packet-size"));
+                        bool disablePathMtu = SubscriptionBool(Get("disable_path_mtu_discovery") ?? Get("disable-path-mtu-discovery"));
+                        identity = NekoKey("tuic", new object?[]
+                        {
+                            host, Port(443), token, "", GetOr("udp_relay_mode", "native"),
+                            GetOr("congestion_control", "cubic"), alpn,
+                            Get("disable_sni") == "1", SubscriptionBool(Get("zero_rtt_handshake")),
+                            1400, GetOr("sni", ""), false, Get("allow_insecure") == "1",
+                            "", 5, uuid,
+                            tlsHandshake, quicIdle, quicKeepalive, streamWindow, connWindow,
+                            maxStreams, initialPacket, disablePathMtu
+                        });
+                        return true;
+                    }
+
+                    case "juicity":
+                    {
+                        string pin = GetOr("pinned_certchain_sha256", "");
+                        if (pin.Length > 0) pin = CanonicalizeNekoBoxPinnedCertHash(pin);
+                        identity = NekoKey("juicity", new object?[]
+                        {
+                            host, Port(443), UserName(), UserPassword(), GetOr("sni", ""),
+                            pin, BoolTrue(Get("allow_insecure"))
+                        });
+                        return true;
+                    }
+
+                    case "anytls":
+                    {
+                        identity = NekoKey("anytls", new object?[]
+                        {
+                            host, Port(443), UserName(), GetOr("sni", ""),
+                            "", "", GetOr("fp", ""), BoolTrue(Get("insecure")),
+                            "", GetOr("pbk", ""), GetOr("sid", ""), "", "", ""
+                        });
+                        return true;
+                    }
+
+                    case "wg":
+                    case "wireguard":
+                    {
+                        string WgGet(string key)
+                        {
+                            string rawQuery = uri.Query.TrimStart('?');
+                            foreach (string part in rawQuery.Split('&', StringSplitOptions.RemoveEmptyEntries))
+                            {
+                                int equals = part.IndexOf('=');
+                                string rawKey = equals < 0 ? part : part[..equals];
+                                if (!rawKey.Equals(key, StringComparison.Ordinal)) continue;
+                                string encoded = equals < 0 ? "" : part[(equals + 1)..];
+                                // NekoBox's throneQueryParameter deliberately preserves '+'.
+                                return DecodeQueryPreservingPlus(encoded);
+                            }
+                            return "";
+                        }
+                        string localAddress = string.Join("\n", WgGet("local_address").Split('-', StringSplitOptions.None));
+                        int mtu = IntOr(WgGet("mtu"), 1280);
+                        string peerKey = WgGet("peer_public_key");
+                        if (peerKey.Length == 0) peerKey = WgGet("public_key");
+                        string psk = WgGet("pre_shared_key");
+                        int keepalive = IntOr(WgGet("persistent_keepalive_interval"));
+                        string reserved = WgGet("reserved");
+                        int[] reservedNumbers = reserved.Split('-', StringSplitOptions.RemoveEmptyEntries)
+                            .Select(x => IntOr(x, -1)).Where(x => x >= 0).Take(3).ToArray();
+                        reserved = reservedNumbers.Length == 3 ? string.Join(",", reservedNumbers) : "";
+                        identity = NekoKey("wireguard", new object?[]
+                        {
+                            host, Port(-1), localAddress, WgGet("private_key"), peerKey, psk,
+                            keepalive, mtu, reserved
+                        });
+                        return true;
+                    }
+                }
+            }
+            catch
+            {
+                // A failed NekoBox parse is not a license to discard an entry.
+                // Keep its complete original representation isolated from valid beans.
+            }
+
+            identity = "nekobox-profile-opaque:" + scheme + ":" + link;
+            return true;
+        }
+
+        private static string CanonicalizeNekoBoxStandardV2Ray(string link, string scheme)
+        {
+            var uri = new Uri(link, UriKind.Absolute);
+            string host = NormalizeIdentityHost(uri.Host);
+            int port = uri.Port > 0 ? uri.Port : 443;
+            var query = ParseNekoBoxQuery(uri.Query);
+            string? Get(string key) => query.TryGetValue(key, out string? item) ? item : null;
+            bool Has(string key) => query.ContainsKey(key);
+            string User() => Uri.UnescapeDataString(uri.UserInfo ?? "");
+            string user = User();
+            int colon = user.IndexOf(':');
+            string username = colon >= 0 ? user[..colon] : user;
+            int aid = 0;
+            string encryption = "";
+            if (scheme == "vless")
+                encryption = Get("flow") is string flow && flow.EndsWith("-udp443", StringComparison.Ordinal)
+                    ? flow[..^7] : Get("flow") ?? "";
+            else if (scheme == "vmess")
+                encryption = Get("encryption") ?? "auto";
+
+            string parserType = Get("type") ?? "tcp";
+            if (parserType == "h2" || Get("headerType") == "http") parserType = "http";
+            string type = string.IsNullOrWhiteSpace(parserType) ? "tcp" : parserType.ToLowerInvariant();
+            string security = Get("security") ?? "";
+            if (string.IsNullOrWhiteSpace(security))
+                security = scheme == "trojan" ? "tls" : "none";
+
+            string sni = "", alpn = "", cert = "", pbk = "", sid = "", pqv = "", fp = "";
+            bool allow = false;
+            if (security is "tls" or "reality")
+            {
+                security = "tls";
+                allow = Get("allowInsecure") is string insecure && (insecure == "1" || insecure == "true");
+                sni = Get("sni") ?? "";
+                if (string.IsNullOrWhiteSpace(sni)) sni = Get("host") ?? "";
+                alpn = Get("alpn") is string a && a != "none" ? a : "";
+                cert = Get("cert") ?? "";
+                pbk = Get("pbk") ?? "";
+                sid = Get("sid") ?? "";
+                pqv = Get("pqv") ?? "";
+                if (!string.IsNullOrWhiteSpace(pbk)) security = "reality";
+            }
+            if (scheme == "trojan" && Get("peer") is string peer && peer.Length > 0)
+                sni = peer;
+
+            string[] segments = uri.AbsolutePath.Split('/')
+                .Skip(1).Select(Uri.UnescapeDataString).ToArray();
+            string path = segments.Length > 1 || (segments.Length > 0 && segments[0].Length > 0)
+                ? string.Join("/", segments) : "";
+            string streamHost = "";
+            string streamPath = path;
+            switch (parserType)
+            {
+                case "http":
+                case "ws":
+                case "httpupgrade":
+                case "xhttp":
+                    streamHost = Get("host") ?? "";
+                    streamPath = Get("path") ?? path;
+                    break;
+                case "grpc":
+                    streamPath = Get("serviceName") ?? path;
+                    break;
+                case "kcp":
+                    // The URL path is the KCP seed; query path is not a KCP setting.
+                    break;
+            }
+
+            int wsEarlyData = 0;
+            string wsEarlyDataHeader = "";
+            if (parserType == "ws" && Get("ed") is string ed)
+            {
+                wsEarlyData = IntOr(ed, 0);
+                wsEarlyDataHeader = Get("eh") ?? "";
+            }
+
+            string kcpSeed = parserType == "kcp" ? path : "";
+            string kcpHeader = parserType == "kcp" && Get("headerType") is string kh && kh.Length > 0
+                ? kh : "none";
+            int kcpMtu = parserType == "kcp" ? IntOr(Get("mtu")) : 0;
+            int kcpTti = parserType == "kcp" ? IntOr(Get("tti")) : 0;
+            int kcpCwnd = parserType == "kcp" ? IntOr(Get("cwnd")) : 0;
+
+            string xhttpMode = "auto", xhttpExtra = "";
+            if (parserType == "xhttp")
+            {
+                xhttpMode = Get("mode") is string mode && mode.Length > 0 ? mode : "auto";
+                xhttpExtra = CanonicalizeNekoBoxJsonExtra(Get("extra") ?? "");
+            }
+
+            string vlessEncryption = scheme == "vless" && Get("encryption") is string ve && ve != "none" ? ve : "";
+            int packetEncoding = scheme == "vless" ? 3 : 0;
+            if (Get("packetEncoding") is string packet)
+            {
+                string normalized = packet.Trim().ToLowerInvariant();
+                packetEncoding = normalized switch
+                {
+                    "packet" or "packetaddr" => 1,
+                    "xudp" => 2,
+                    "" or "none" or "0" or "false" or "off" or "disabled" => 0,
+                    _ => scheme == "vless" ? 3 : 0
+                };
+            }
+            else if (scheme == "vless" && Get("xudp") is string xudp)
+            {
+                packetEncoding = xudp.Trim().ToLowerInvariant() switch
+                {
+                    "1" or "true" or "on" or "yes" or "xudp" => 2,
+                    "" or "0" or "false" or "off" or "no" or "none" or "disabled" => 0,
+                    _ => 3
+                };
+            }
+
+            if (scheme == "vmess")
+            {
+                aid = IntOr(Get("aid"));
+            }
+
+            string credential = scheme == "trojan" ? username : username;
+            return "nekobox-profile:" + scheme + ":" + JsonSerializer.Serialize(new object?[]
+            {
+                host, port, credential, aid, encryption, vlessEncryption, type,
+                type is "http" or "ws" or "httpupgrade" or "xhttp" ? streamHost : "",
+                type is "ws" or "http" or "httpupgrade" or "xhttp" or "grpc" ? streamPath : "",
+                type == "ws" ? wsEarlyData : 0,
+                type == "ws" ? wsEarlyDataHeader : "",
+                security, sni, alpn, cert, allow, fp, pbk, sid, "", pqv,
+                packetEncoding,
+                type == "kcp" ? kcpSeed : "",
+                type == "kcp" ? kcpHeader : "",
+                type == "kcp" ? kcpMtu : 0,
+                type == "kcp" ? kcpTti : 0,
+                type == "kcp" ? kcpCwnd : 0,
+                type == "xhttp" ? xhttpMode : "",
+                type == "xhttp" ? xhttpExtra : ""
+            });
+        }
+
+        private static string CanonicalizeNekoBoxVmessJsonProfile(string link)
+        {
+            string token = link[(link.IndexOf("://", StringComparison.Ordinal) + 3)..].Split('#')[0];
+            using var document = JsonDocument.Parse(StrictShareEncoding.GetString(DecodeIdentityBase64(token)));
+            var root = document.RootElement;
+            string GetString(string key, string fallback = "")
+            {
+                if (!root.TryGetProperty(key, out var value)) return fallback;
+                return value.ValueKind switch
+                {
+                    JsonValueKind.String => value.GetString() ?? fallback,
+                    JsonValueKind.Number => value.GetRawText(),
+                    JsonValueKind.True => "true",
+                    JsonValueKind.False => "false",
+                    _ => fallback
+                };
+            }
+            string host = NormalizeIdentityHost(GetString("add"));
+            int port = IntOr(GetString("port"), 443);
+            string uuid = GetString("id");
+            int aid = IntOr(GetString("aid"));
+            string encryption = GetString("scy", "auto");
+            string parserType = GetString("net", "tcp");
+            string headerType = GetString("type");
+            if (parserType == "tcp" && headerType == "http") parserType = "http";
+            string type = string.IsNullOrWhiteSpace(parserType) ? "tcp" : parserType.ToLowerInvariant();
+            string security = GetString("tls") is "tls" or "reality" ? "tls" : "none";
+            string sni = "", alpn = "", fp = "";
+            if (security == "tls")
+            {
+                sni = GetString("sni");
+                if (string.IsNullOrWhiteSpace(sni)) sni = GetString("host");
+                alpn = GetString("alpn") is string a && a != "none" ? a : "";
+                // parseV2RayN stores the supplied fingerprint verbatim; it does not call
+                // normalizeUTLSFingerprint(), unlike the URI-style parseDuckSoft path.
+                fp = GetString("fp");
+            }
+
+            string hostHeader = "", path = "", kcpSeed = "", kcpHeader = "none";
+            if (parserType == "kcp")
+            {
+                kcpSeed = GetString("path");
+                kcpHeader = string.IsNullOrWhiteSpace(headerType) ? "none" : headerType;
+            }
+            else if (parserType == "tcp" && headerType == "http")
+            {
+                hostHeader = GetString("host");
+                path = GetString("path");
+            }
+            else if (parserType is "ws" or "http" or "httpupgrade" or "xhttp")
+            {
+                hostHeader = GetString("host");
+                path = GetString("path");
+            }
+            return "nekobox-profile:vmess:" + JsonSerializer.Serialize(new object?[]
+            {
+                host, port, uuid, aid, encryption, "", type, hostHeader, path, 0, "",
+                security, sni, alpn, "", false, fp, "", "", "", "",
+                0, kcpSeed, kcpHeader, 0, 0, 0, "", ""
+            });
+        }
+
+        private static string NormalizeNekoBoxShadowsocksMethod(string method)
+        {
+            string[] supported =
+            {
+                "none", "2022-blake3-aes-128-gcm", "2022-blake3-aes-256-gcm",
+                "2022-blake3-chacha20-poly1305", "aes-128-gcm", "aes-192-gcm",
+                "aes-256-gcm", "chacha20-ietf-poly1305", "xchacha20-ietf-poly1305",
+                "aes-128-ctr", "aes-192-ctr", "aes-256-ctr", "aes-128-cfb",
+                "aes-192-cfb", "aes-256-cfb", "rc4-md5", "chacha20-ietf", "xchacha20"
+            };
+            return supported.Contains(method, StringComparer.Ordinal) ? method : "none";
+        }
+
+        private static string CanonicalizeNekoBoxPinnedCertHash(string value)
+        {
+            string normalized = value.Trim();
+            // The NekoBox normalizer accepts base64 and colon-separated SHA-256 forms.
+            // Keep the decoded bytes in a stable lowercase hex spelling.
+            try
+            {
+                string compact = normalized.Replace(":", "", StringComparison.Ordinal)
+                    .Replace("-", "", StringComparison.Ordinal)
+                    .Replace(" ", "", StringComparison.Ordinal);
+                byte[] bytes = Convert.FromBase64String(normalized);
+                if (bytes.Length == 32)
+                    return Convert.ToHexString(bytes).ToLowerInvariant();
+                if (compact.Length == 64 && compact.All(Uri.IsHexDigit))
+                    return compact.ToLowerInvariant();
+            }
+            catch { }
+            return normalized;
+        }
+
+        private static string DecodeQueryPreservingPlus(string value)
+        {
+            try { return Uri.UnescapeDataString(value.Replace("+", "%2B", StringComparison.Ordinal)); }
+            catch { return value; }
+        }
+
+        private static Dictionary<string, string> ParseNekoBoxQuery(string query)
+        {
+            var result = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (string.IsNullOrEmpty(query)) return result;
+            foreach (string pair in query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+            {
+                int equals = pair.IndexOf('=');
+                string rawKey = equals < 0 ? pair : pair[..equals];
+                string rawValue = equals < 0 ? "" : pair[(equals + 1)..];
+                string key = UnescapeQueryComponent(rawKey);
+                string value = UnescapeQueryComponent(rawValue);
+                // OkHttp HttpUrl.queryParameter() is exact-case and first-value-wins.
+                result.TryAdd(key, value);
+            }
+            return result;
         }
 
         private static string CanonicalizeNekoBoxVlessProfileLink(string link)

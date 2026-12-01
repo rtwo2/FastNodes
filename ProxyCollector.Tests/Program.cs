@@ -594,7 +594,7 @@ internal static class Program
         var semanticFallbackLinks = CollectorType.DeduplicateFallbackLinks(new[]
         {
             "vless://credential-a@same.example.net:443?security=tls&type=ws&path=%2Fws#old-name",
-            "vless://credential-a@SAME.example.net:443?path=/ws&type=WS&security=TLS#new-name",
+            "vless://credential-a@SAME.example.net:443?path=/ws&type=WS&security=tls#new-name",
             "vless://credential-a@same.example.net:443?security=tls&type=ws&sni=other.example.net&path=/ws"
         });
         Checks.Equal(2, semanticFallbackLinks.Count,

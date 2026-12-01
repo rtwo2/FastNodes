@@ -115,10 +115,16 @@ def _wireguard_conf_identity(decoded: str) -> tuple | None:
     port = int(port_text)
     if not 1 <= port <= 65535:
         return None
+    # Client-local interface preferences are not a second remote peer.
+    local_only = {
+        ("interface", "address"), ("interface", "dns"), ("interface", "mtu"),
+        ("peer", "persistentkeepalive"),
+    }
     profile_fields = tuple(
         (section_name, key, value)
         for section_name in sorted(directives)
         for key, value in sorted(directives[section_name].items())
+        if (section_name, key) not in local_only
     )
     return _normalize_identity_host(host), port, profile_fields
 
@@ -136,8 +142,7 @@ def wireguard_uri_identity(line: str) -> tuple | None:
                 if "[Interface]" in decoded and "[Peer]" in decoded:
                     conf_identity = _wireguard_conf_identity(decoded)
                     if conf_identity is not None:
-                        token = base64.urlsafe_b64encode(decoded.encode("utf-8")).decode("ascii").rstrip("=")
-                        return conf_identity[0], conf_identity[1], f"wireguard://{token}"
+                        return conf_identity
                     return None
             except (ValueError, UnicodeError):
                 pass
@@ -409,8 +414,26 @@ def _ssr_identity(line: str) -> tuple | None:
         return None
 
 
+_NON_IDENTITY_QUERY_KEYS = {
+    "dns", "mtu", "name", "remark", "remarks", "tag", "comment", "description", "label",
+}
+
+
+def _is_default_connection_parameter(scheme: str, key: str, value: str) -> bool:
+    normalized = value.strip().lower()
+    if key in {"type", "network"} and normalized == "tcp":
+        return True
+    if key == "security" and normalized in {"", "none", "false", "0"}:
+        return True
+    if scheme == "vless" and key == "encryption" and normalized == "none":
+        return True
+    if key in {"allowinsecure", "insecure"} and normalized in {"", "false", "0"}:
+        return True
+    return False
+
+
 def _canonical_profile_token(line: str, scheme: str) -> str:
-    """Canonical URI spelling; preserve all connection values, including unknown options."""
+    """Canonical URI spelling; ignore local preferences/labels but retain dial settings."""
     value = line.strip().split("#", 1)[0]
     rest = value.split("://", 1)[1] if "://" in value else value
     if scheme == "vmess" and "@" not in rest:
@@ -419,7 +442,9 @@ def _canonical_profile_token(line: str, scheme: str) -> str:
             if isinstance(root, dict):
                 root = {
                     key: item for key, item in root.items()
-                    if key.lower() not in {"ps", "remark"}
+                    if key.lower() not in {
+                        "ps", "remark", "remarks", "name", "add", "port", "dns", "mtu"
+                    }
                 }
                 encoded = json.dumps(root, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
                 token = base64.urlsafe_b64encode(encoded).decode().rstrip("=")
@@ -459,7 +484,9 @@ def _canonical_profile_token(line: str, scheme: str) -> str:
             raw_key, separator, raw_value = raw_pair.partition("=")
             key = unquote(raw_key).lower()
             item = unquote(raw_value) if separator else ""
-            if key in {"type", "network", "security", "flow", "fp", "alpn"}:
+            if key in _NON_IDENTITY_QUERY_KEYS or _is_default_connection_parameter(scheme, key, item):
+                continue
+            if key in {"type", "network", "security", "flow", "fp", "alpn", "protocol"}:
                 item = item.lower()
             elif key in {"sni", "host"}:
                 item = _normalize_identity_host(item)
@@ -625,7 +652,12 @@ def validate_lines(path: pathlib.Path) -> tuple[int, int]:
 
             def flush_field() -> None:
                 nonlocal current_key, current_value, current_children
-                if current_key is not None:
+                local_wireguard_settings = {
+                    "ip", "address", "dns", "mtu", "persistent-keepalive", "keepalive"
+                }
+                if current_key is not None and not (
+                    actual_type == "wireguard" and current_key in local_wireguard_settings
+                ):
                     normalized_fields.append(
                         (current_key, current_value, tuple(current_children))
                     )
@@ -865,12 +897,18 @@ def validate_wireguard_conf(path: pathlib.Path) -> tuple:
     if reserved and (len(reserved) != 3 or any(not item.isdigit() or int(item) > 255 for item in reserved)):
         raise ValidationError(f"{path}: invalid WireGuard Reserved bytes")
 
-    # Include all validated directives: key material, interface addresses,
-    # AllowedIPs, DNS, MTU, keepalive and reserved bytes all affect the profile.
+    # Address/DNS/MTU and keepalive are local client preferences, not another
+    # remote peer. Authentication keys, endpoint, AllowedIPs and reserved bytes
+    # remain part of the effective downloadable profile identity.
+    local_only = {
+        ("interface", "address"), ("interface", "dns"), ("interface", "mtu"),
+        ("peer", "persistentkeepalive"),
+    }
     profile_fields = tuple(
         (section_name.lower(), key.lower(), value)
         for section_name in ("Interface", "Peer")
         for key, value in sorted(values[section_name].items())
+        if (section_name.lower(), key.lower()) not in local_only
     )
     return _normalize_identity_host(host), int(port_text), profile_fields
 

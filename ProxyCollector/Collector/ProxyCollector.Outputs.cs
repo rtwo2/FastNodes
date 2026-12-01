@@ -325,8 +325,9 @@ namespace ProxyCollector.Collector
                     if (wgInfo == null) continue;
                     parsed++;
 
-                    // Different keys, addresses, AllowedIPs and local settings remain
-                    // independent export profiles on the same advertised endpoint.
+                    // Different authentication keys, AllowedIPs and reserved-byte
+                    // settings remain separate peers. Address/DNS/MTU/keepalive are
+                    // local preferences and do not create extra exports.
                     string profileKey = GetWireguardProfileKey(wgInfo);
                     if (!seenWireguardProfiles.Add(profileKey))
                     {

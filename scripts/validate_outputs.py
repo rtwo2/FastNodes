@@ -465,7 +465,8 @@ def _canonical_profile_token(line: str, scheme: str) -> str:
         userinfo = ""
         if "@" in parsed.netloc:
             raw_userinfo = parsed.netloc.rsplit("@", 1)[0]
-            userinfo = quote(unquote(raw_userinfo), safe="") + "@"
+            # SIP002 may carry cleartext or Base64 user-info; decode it below.
+            userinfo = (raw_userinfo if scheme == "ss" else quote(unquote(raw_userinfo), safe="")) + "@"
         if scheme == "ss" and userinfo:
             raw_credential = userinfo[:-1]
             if ":" not in raw_credential:

@@ -317,7 +317,8 @@ namespace ProxyCollector.Collector
 
                 var clashProxies = new List<Dictionary<string, object?>>();
                 var seenWireguardProfiles = new HashSet<string>(StringComparer.Ordinal);
-                int parsed = 0, confCount = 0, duplicates = 0;
+                var seenWireguardConfProfiles = new HashSet<string>(StringComparer.Ordinal);
+                int parsed = 0, confCount = 0, duplicates = 0, confEquivalentProfiles = 0;
 
                 foreach (var node in wgNodes)
                 {
@@ -325,13 +326,25 @@ namespace ProxyCollector.Collector
                     if (wgInfo == null) continue;
                     parsed++;
 
-                    // Different authentication keys, AllowedIPs and reserved-byte
-                    // settings remain separate peers. Address/DNS/MTU/keepalive are
-                    // local preferences and do not create extra exports.
-                    string profileKey = GetWireguardProfileKey(wgInfo);
+                    // The master catalogue already preserves effective profile variants,
+                    // including distinct reserved-byte settings and conservative unknown
+                    // options. Keep every selected peer in Clash/Mihomo output.
+                    string profileKey = GetCanonicalProfileKey(node);
                     if (!seenWireguardProfiles.Add(profileKey))
                     {
                         duplicates++;
+                        continue;
+                    }
+
+                    clashProxies.Add(BuildWireguardClashProxy(node.Remark, wgInfo));
+
+                    // Standard WireGuard .conf cannot represent reserved bytes or
+                    // unknown client options. Emit only one file for each distinct
+                    // configuration that the standard format can faithfully express.
+                    string confKey = GetWireguardConfProfileKey(wgInfo);
+                    if (!seenWireguardConfProfiles.Add(confKey))
+                    {
+                        confEquivalentProfiles++;
                         continue;
                     }
 
@@ -339,7 +352,6 @@ namespace ProxyCollector.Collector
                     string fileName = BuildWireguardConfFileName(confCount, node.Remark);
                     await File.WriteAllTextAsync(
                         Path.Combine(wgDir, fileName), BuildWireguardConf(wgInfo));
-                    clashProxies.Add(BuildWireguardClashProxy(node.Remark, wgInfo));
                 }
 
                 string wireguardProtocolDirectory = Path.Combine(sub, "protocols");
@@ -364,7 +376,9 @@ namespace ProxyCollector.Collector
                 }
 
                 LogSuccess($"Saved wireguard: {parsed}/{wgNodes.Count} parsed; " +
-                           $"{confCount} distinct profile .conf files and Clash nodes; {duplicates} exact profile repeat(s) discarded.");
+                           $"{clashProxies.Count} distinct Clash/Mihomo peer profile(s), " +
+                           $"{confCount} standard .conf file(s); {duplicates} profile repeat(s) and " +
+                           $"{confEquivalentProfiles} .conf-equivalent variant(s) omitted from the standard format.");
             }
 
             // Diagnostics are part of the same staged tree, so published subscriptions

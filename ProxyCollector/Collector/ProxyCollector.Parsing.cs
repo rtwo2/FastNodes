@@ -1004,9 +1004,16 @@ namespace ProxyCollector.Collector
                 return fragment >= 0 ? config[..fragment] : config;
             }
 
+            // NekoBox's HysteriaBean and MieruBean store advertised port lists
+            // separately from AbstractBean.serverPort. Their inherited serverPort
+            // therefore remains AbstractBean's default (1080) in RawUpdater.
+            string serverPort = NormalizeProto(protocol ?? "") is "hysteria" or "hysteria2" or "mieru"
+                ? "1080"
+                : (port ?? "");
+
             // Match NekoBox's literal concatenation. Its identity does not add
             // separators, canonicalize host spelling, or hash the value.
-            return string.Concat(host ?? "", port ?? "", beanClass);
+            return string.Concat(host ?? "", serverPort, beanClass);
         }
 
         private const string NekoBoxConfigBeanClass =

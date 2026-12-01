@@ -976,8 +976,21 @@ namespace ProxyCollector.Collector
             int separator = value.IndexOf("://", StringComparison.Ordinal);
             if (separator <= 0) return BuildProfileKey(host, port, link, protocol);
             string sourceScheme = value[..separator].ToLowerInvariant();
+            string fastNodesKey = BuildProfileKey(host, port, link, protocol);
+
+            // These source spellings are not imported by NekoBox+'s share-link
+            // dispatcher. Keep their strict FastNodes identity, but namespace it by
+            // original scheme so an ss:// bean cannot absorb shadowsocks://.
+            if (sourceScheme is "shadowsocks" or "brook" or "mieru" or "naive")
+            {
+                string unimportable = JsonSerializer.Serialize(new[] {
+                    "nekobox-unimportable:" + sourceScheme, fastNodesKey
+                });
+                return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(unimportable)));
+            }
+
             if (!TryCanonicalizeNekoBoxShareProfile(value, sourceScheme, out string nekoBoxIdentity))
-                return BuildProfileKey(host, port, link, protocol);
+                return fastNodesKey;
             string material = JsonSerializer.Serialize(new[] { nekoBoxIdentity });
             return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(material)));
         }

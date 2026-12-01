@@ -1554,8 +1554,10 @@ internal static class Program
             "the shadowsocks:// scheme alias uses the dedicated SIP002 parser");
         Checks.Equal(ss!.EndpointPortKey, ssSchemeAlias!.EndpointPortKey,
             "ss:// and shadowsocks:// aliases share the same endpoint identity");
-        Checks.That(ss.ProfileKey != ssSchemeAlias.ProfileKey,
-            "shadowsocks:// remains distinct because NekoBox+ does not import it as an ss:// bean");
+        Checks.Equal(ss.ProfileKey, ssSchemeAlias.ProfileKey,
+            "stage 1 normalizes the collector's ss:// and shadowsocks:// alias spelling");
+        Checks.That(ss.NekoBoxProfileKey != ssSchemeAlias.NekoBoxProfileKey,
+            "stage 2 keeps shadowsocks:// separate because NekoBox+ does not import it as an ss:// bean");
 
         const string mieruSimpleShare =
             "mierus://alice:Pass%40Word@mieru.example.net?handshake-mode=HANDSHAKE_NO_WAIT&mtu=1400&multiplexing=MULTIPLEXING_HIGH&port=6666&port=9998-9999&profile=default&protocol=TCP&protocol=UDP&traffic-pattern=GgQIARAK#Mieru%20edge";

@@ -567,7 +567,7 @@ A profile key includes the endpoint, normalized protocol, and canonicalized orig
 - WireGuard private/public/preshared keys, AllowedIPs, and reserved bytes. Client-local Interface Address, DNS, MTU, and PersistentKeepalive values are retained in the chosen export but do not create additional peer identities.
 - URI options not yet modeled by the collector, so an unknown option cannot silently be discarded as a duplicate.
 
-Known client-local query settings (`dns`, `mtu`) and display metadata (`name`, `remark`, `tag`, `comment`, and equivalent label fields) do not split a profile. WireGuard also ignores local `ip`/`address` and keepalive preferences for identity. Query ordering, scheme and hostname spelling, numeric port formatting, Base64 padding/URL-safe spelling, omitted-versus-explicit default ports, and display-only link fragments are normalized where their semantics are known. VMess display remarks do not split otherwise identical profiles. Credential values and unknown options remain significant unless explicitly classified as local/presentation-only.
+Display metadata (`name`, `remark`, `tag`, `comment`, and equivalent label fields) does not split a profile. Generic DNS and MTU options remain significant because client behavior may vary. WireGuard specifically ignores local `ip`/`address`, DNS, MTU, and keepalive preferences for identity. Query ordering, scheme and hostname spelling, numeric port formatting, Base64 padding/URL-safe spelling, omitted-versus-explicit default ports, and display-only link fragments are normalized where their semantics are known. VMess display remarks do not split otherwise identical profiles. Credential values and unknown options remain significant unless explicitly classified as local/presentation-only.
 
 Exact repeats of a profile collapse. Different profiles on the same host/port remain separately available. Different ports remain separate endpoints as before.
 
@@ -591,7 +591,7 @@ DNS remains active for address safety, GeoIP, and IPv4/IPv6 classification. It d
 
 ## 8.5 History migration
 
-Presence, TLS, and Xray streaks are keyed by effective connection profile. The previous connection-profile-v2 policy treated some client-local preference variants as separate records; those can now coalesce into one profile, so there is no safe one-to-one history mapping. The collector does not guess which variant should inherit prior streaks. The connection-profile-v3 marker triggers the existing one-time identity migration allowance. Old records age out through the missed-run grace period, while new effective-profile histories rebuild. A profile still needs three consecutive appearances to enter stable.txt.
+Presence, TLS, and Xray streaks are keyed by effective connection profile. Prior history may have been produced under a coarser endpoint key or an earlier, broader profile key; neither maps one-to-one to the refined effective-profile key. The collector does not guess which profile should inherit a shared or broader history record. The connection-profile-v3 marker triggers the existing one-time identity migration allowance. Old records age out through the missed-run grace period, while new effective-profile histories rebuild. A profile still needs three consecutive appearances to enter stable.txt.
 
 ## 8.6 Independent validation
 
@@ -880,7 +880,7 @@ A stable profile is not necessarily reachable now. Stability means repeated pres
 
 History keys are hashes of the normalized complete connection profile, including protocol and connection settings.
 
-The previous release used profile-specific hashes. There is no safe one-to-one mapping from every old credential/protocol profile to the new shared host+port key, so the collector deliberately does not guess. New endpoint histories start from the first run after this change; older profile-specific records age out through the existing missed-run grace period. Stability and verification streaks rebuild under the new key. The first production collection after this policy change can therefore legitimately report zero stable nodes: representatives need three consecutive appearances before entering `stable.txt`. Until stability rebuilds, `curated.txt` may contain mostly candidates admitted by its trusted-source path.
+The prior published snapshot used the older endpoint-identity policy, and any intermediate profile-identity history may have been produced under a broader key that retained client-local variants. Neither history format maps one-to-one to the refined effective-profile key, so the collector deliberately does not guess which variant should inherit prior streaks. The connection-profile-v3 marker activates the existing one-time migration allowance. Old records age out through the missed-run grace period, while new effective-profile histories rebuild. The first successful production collection under this policy can therefore legitimately report fewer stable nodes: each effective profile needs three consecutive appearances before entering `stable.txt`. Until stability rebuilds, `curated.txt` may rely more heavily on its trusted-source path.
 
 ## 12.4 Verified snapshot rotation
 

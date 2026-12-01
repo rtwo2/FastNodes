@@ -746,13 +746,18 @@ internal static class Program
         Checks.Equal(wgParsedPreferencesA.ProfileKey, wgParsedPreferencesB.ProfileKey,
             "WireGuard DNS and MTU are local preferences and do not create duplicate remote peers");
 
-        var wgUnknownOptionA = CollectorType.ParseProxyLine(validWgLink + "&dns=9.9.9.9&mtu=1360&unused-client-note=alpha");
-        var wgUnknownOptionB = CollectorType.ParseProxyLine(validWgLink + "&dns=8.8.8.8&mtu=1420&unused-client-note=beta");
+        string wgUnknownRawA = validWgLink + "&dns=9.9.9.9&mtu=1360&unused-client-note=alpha";
+        string wgUnknownRawB = validWgLink + "&dns=8.8.8.8&mtu=1420&unused-client-note=beta";
+        var wgUnknownOptionA = CollectorType.ParseProxyLine(wgUnknownRawA);
+        var wgUnknownOptionB = CollectorType.ParseProxyLine(wgUnknownRawB);
         Checks.That(wgUnknownOptionA is not null && wgUnknownOptionB is not null,
             "WireGuard profiles with exporter-ignored query options parse");
-        Checks.That(CollectorType.CanonicalizeWireguardUnknownOptions(wgUnknownOptionA!.BaseLink) !=
-                    CollectorType.CanonicalizeWireguardUnknownOptions(wgUnknownOptionB!.BaseLink),
-            "unknown WireGuard query parameters survive the identity normalizer");
+        Checks.That(wgUnknownOptionA!.BaseLink.Contains("unused-client-note=alpha", StringComparison.Ordinal) &&
+                    wgUnknownOptionB!.BaseLink.Contains("unused-client-note=beta", StringComparison.Ordinal),
+            "WireGuard parser retains unknown URI query parameters in BaseLink");
+        Checks.That(CollectorType.CanonicalizeWireguardUnknownOptions(wgUnknownRawA) !=
+                    CollectorType.CanonicalizeWireguardUnknownOptions(wgUnknownRawB),
+            "unknown WireGuard query parameters survive raw identity normalization");
         Checks.That(wgUnknownOptionA.ProfileKey != wgUnknownOptionB.ProfileKey,
             "unknown future WireGuard query options remain distinct when their semantics are not understood");
 

@@ -1735,12 +1735,15 @@ namespace ProxyCollector.Collector
             }
             catch
             {
-                // A failed NekoBox parse is not a license to discard an entry.
-                // Keep its complete original representation isolated from valid beans.
+                // A failed NekoBox import must fall through to FastNodes' existing
+                // conservative protocol canonicalizer. This preserves legacy formats
+                // without claiming that NekoBox would import them as a bean.
+                identity = "";
+                return false;
             }
 
-            identity = "nekobox-profile-opaque:" + scheme + ":" + link;
-            return true;
+            identity = "";
+            return false;
         }
 
         private static string CanonicalizeNekoBoxStandardV2Ray(string link, string scheme)

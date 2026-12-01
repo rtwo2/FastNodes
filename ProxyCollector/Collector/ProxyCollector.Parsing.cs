@@ -1190,9 +1190,19 @@ namespace ProxyCollector.Collector
                 path + (pairs.Count > 0 ? "?" + canonicalQuery : "");
         }
 
-        private static string CanonicalizeWireguardUnknownOptions(string link)
+        internal static string CanonicalizeWireguardUnknownOptions(string link)
         {
-            if (!Uri.TryCreate(link, UriKind.Absolute, out var uri)) return "";
+            // Read the raw query directly instead of Uri.Query. System.Uri may
+            // normalize or reject custom-scheme authorities differently across
+            // runtimes; dedup must not silently lose unknown future options.
+            int fragment = link.IndexOf('#');
+            string value = fragment >= 0 ? link[..fragment] : link;
+            int separator = value.IndexOf("://", StringComparison.Ordinal);
+            if (separator < 0) return "";
+            int queryStart = value.IndexOf('?', separator + 3);
+            if (queryStart < 0 || queryStart == value.Length - 1) return "";
+            string rawQuery = value[(queryStart + 1)..];
+
             var modeled = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
                 "privatekey", "private_key", "pk", "publickey", "server_publickey",
@@ -1204,7 +1214,7 @@ namespace ProxyCollector.Collector
                 "fp", "alpn", "host"
             };
             var pairs = new List<(string Key, string Value)>();
-            foreach (string part in uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+            foreach (string part in rawQuery.Split('&', StringSplitOptions.RemoveEmptyEntries))
             {
                 int equals = part.IndexOf('=');
                 string rawKey = equals < 0 ? part : part[..equals];

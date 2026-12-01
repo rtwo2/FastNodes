@@ -1,5 +1,7 @@
 # Production Review — 2026-12-01
 
+> **Historical snapshot — superseded by Run [#1221](https://github.com/rtwo2/FastNodes/actions/runs/46618530381).** This review covers Runs #1211–#1213 at the earlier `bece99a` revision, before the `connection-profile-v3` identity migration and the subsequent validator/source-list fixes. Its host+port catalogue counts, 55/30/15 selected Top-lane composition, 1,206-source count, and output-size figures describe that earlier state only. They are not current production semantics or directly comparable with the post-migration Run #1221 results. For current feed semantics, use the README and software manual; the current code review is tracked in [PR #118](https://github.com/rtwo2/FastNodes/pull/118).
+
 ## Scope
 
 Reviewed the three newest completed scheduled production collections on `main` following PR #110. All three runs used commit `bece99a35902e07b1a4a3be352d8017b13c16c32`.

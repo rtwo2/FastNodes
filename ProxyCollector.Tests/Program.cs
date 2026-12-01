@@ -2581,10 +2581,11 @@ internal static class Program
             "source-cap regression fixture models 15 independent contributor repositories");
         var skewedVerifiedTop = CollectorType.SelectTopWithIpv6Diversity(
             skewedVerifiedCandidates, new HashSet<string>(StringComparer.Ordinal),
-            maxCount: 1000, ipv6SharePercent: 0);
+            maxCount: 1000, ipv6SharePercent: 0, sourceMaxSharePercent: 8);
         var skewedVerifiedDiagnostics = CollectorType.AnalyzeTopSelection(
             skewedVerifiedCandidates, skewedVerifiedTop,
-            new HashSet<string>(StringComparer.Ordinal), maxCount: 1000, ipv6SharePercent: 0);
+            new HashSet<string>(StringComparer.Ordinal), maxCount: 1000, ipv6SharePercent: 0,
+            sourceMaxSharePercent: 8);
         Checks.Equal(15, skewedVerifiedDiagnostics.SourceGroupCount,
             "top diagnostics expose the number of independent first-contributor source groups");
         Checks.Equal(48, skewedVerifiedDiagnostics.SourceCap,

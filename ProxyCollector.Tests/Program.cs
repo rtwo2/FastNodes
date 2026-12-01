@@ -787,6 +787,16 @@ internal static class Program
                     wgDifferentReserved.EndpointPortKey == wgOtherReserved.EndpointPortKey &&
                     wgDifferentReserved.ProfileKey != wgOtherReserved.ProfileKey,
             "WireGuard reserved-byte changes remain distinct connection profiles on one endpoint");
+        var wgReservedExportA = CollectorType.TryParseWireguardInfo(
+            validWgLink + "&reserved=1%2C2%2C3");
+        var wgReservedExportB = CollectorType.TryParseWireguardInfo(
+            validWgLink + "&reserved=1%2C2%2C4");
+        Checks.That(wgReservedExportA is not null && wgReservedExportB is not null &&
+                    CollectorType.GetWireguardConfProfileKey(wgReservedExportA) ==
+                    CollectorType.GetWireguardConfProfileKey(wgReservedExportB) &&
+                    CollectorType.GetWireguardProfileKey(wgReservedExportA) !=
+                    CollectorType.GetWireguardProfileKey(wgReservedExportB),
+            "reserved-byte peers remain distinct in Clash but share one standard .conf identity");
 
         var wgOutputPreferencesA = CollectorType.TryParseWireguardInfo(wgLocalPreferencesA);
         var wgOutputPreferencesB = CollectorType.TryParseWireguardInfo(wgLocalPreferencesB);

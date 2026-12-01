@@ -102,6 +102,32 @@ Do not delete the baseline, reset history, or lower the normal threshold merely 
 silence a failed collection. Review the saved output-health report and identity
 marker first.
 
+## Source-list maintenance
+
+The prioritized source list is a manually maintained snapshot, not an automatic
+ranking. Review it against the latest per-source source-health.csv and the
+bounded source-health-trends.csv history before changing membership or order.
+
+Use order-independent per-feed advertised coverage and cross-repository
+corroboration alongside fetch/parse reliability. First-winner contribution is
+order-dependent attribution and must not be used alone to remove a feed.
+A source that recovers in the latest run should not be removed solely because
+older snapshots classified it as unreliable. Also account for protocol and
+profile variants: source-health endpoint counters are host/port diagnostics,
+not a complete measurement of distinct connection profiles.
+
+Exact GitHub raw-URL aliases (for example, /main/ versus /refs/heads/main/,
+or two URLs differing only by #fragment) point to the same resource and repeat
+the same download.
+scripts/check_source_list.py canonicalizes these forms and fails CI/collection
+preflight when duplicate aliases are introduced.
+
+The 1 December 2026 cleanup removed twelve alias-only entries while retaining
+their matching canonical URLs. No source was removed solely for low
+first-winner contribution, intermittent failures, or protocol-specific
+coverage. See docs/SOURCE-LIST-MAINTENANCE.md for the URLs, history evidence
+and review decisions.
+
 ## Latest production review: 29 November 2026
 
 [Run #1200 review](PRODUCTION-REVIEW-2026-11-29.md) documents the first collection

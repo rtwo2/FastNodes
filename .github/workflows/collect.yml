@@ -52,6 +52,11 @@ jobs:
         with:
           dotnet-version: 10.x
 
+      - name: Validate prioritized source list
+        run: |
+          python3 scripts/check_source_list.py --self-test
+          python3 scripts/check_source_list.py --workflow .github/workflows/collect.yml
+
       - name: Run output-validator self-tests
         run: python3 scripts/validate_outputs.py --self-test
 
@@ -106,6 +111,8 @@ jobs:
             # and reliability. First-winner unique counts are attribution-only and change when
             # this order changes; never use them alone to promote or remove a source.
             # Feeds are interleaved by upstream repository/host to avoid mirror-family domination.
+            # Exact GitHub branch-path aliases are prohibited by scripts/check_source_list.py.
+            # Remove feeds only with history + coverage evidence; first-winner counts alone are not enough.
             # This is deterministic attribution priority, not a live availability or node-quality claim.
             https://raw.githubusercontent.com/sevcator/5ubscrpt10n/main/protocols/vl.txt
             https://raw.githubusercontent.com/morpheusadam/v2ray-config/main/subs/bundles/all.txt
@@ -341,16 +348,12 @@ jobs:
             https://raw.githubusercontent.com/mohamadfg-dev/telegram-v2ray-configs-collector/main/category/tcp.txt
             https://raw.githubusercontent.com/ALIILAPRO/v2rayNG-Config/main/server.txt
             https://raw.githubusercontent.com/mfuu/FreeProxies/master/sub
-            https://raw.githubusercontent.com/aqayerez/MatnOfficial-VPN/refs/heads/main/MatnOfficial#MatnOfficial
-            https://raw.githubusercontent.com/AzadNetCH/Clash/main/AzadNet.txt#(AzadNet.t.me)
             https://raw.githubusercontent.com/noahclanman/free-xray-gcp/main/output/all/configs_base64.txt
             https://raw.githubusercontent.com/Freedom-Guard-Builder/Freedom-Finder/main/out/configs/mobile.json
             https://raw.githubusercontent.com/Mehinator/Derafsh/main/derafsh_servers.txt
             https://raw.githubusercontent.com/iboxz/free-v2ray-collector/main/main/mix
-            https://raw.githubusercontent.com/miladtahanian/V2RayCFGDumper/main/sub.txt
             https://raw.githubusercontent.com/ProblemTheCode/SylphNet-public/main/sub/sub_plain.txt
             https://raw.githubusercontent.com/roosterkid/openproxylist/main/V2RAY.txt
-            https://raw.githubusercontent.com/Mahdi0024/ProxyCollector/master/sub/proxies.txt
             https://raw.githubusercontent.com/Argh73/VpnConfigCollector/main/Splitted-By-Protocol/Tuic.txt
             https://raw.githubusercontent.com/Kolandone/v2raycollector/refs/heads/main/ss.txt
             https://raw.githubusercontent.com/AmirrezaFarnamTaheri/HUNTX/main/outputs_dev/proxies_chunk_0010.txt
@@ -408,7 +411,6 @@ jobs:
             https://raw.githubusercontent.com/noahclanman/free-xray-gcp/main/output/protocols/vless.txt
             https://raw.githubusercontent.com/lanzm/MetaFetch/master/list.txt
             https://raw.githubusercontent.com/Freedom-Guard-Builder/Freedom-Finder/main/out/channels/v2rayAggregator.txt
-            https://raw.githubusercontent.com/Pawdroid/Free-servers/main/sub
             https://d.zrfme.com/vless-mihomo
             https://raw.githubusercontent.com/AmirrezaFarnamTaheri/HUNTX/main/outputs_dev/proxies_chunk_0002.txt
             https://raw.githubusercontent.com/pie-with-jam/5ubscrpt10n-Reborn/main/mini/m1n1-5ub-16.txt
@@ -493,7 +495,6 @@ jobs:
             https://raw.githubusercontent.com/Diversan313/apex-parser/main/subs/main/alive_plain_bl.txt
             https://raw.githubusercontent.com/noahclanman/free-xray-gcp/main/output/regions/Europe.txt
             https://raw.githubusercontent.com/kasesm/Free-Config/main/vmess_raw.txt
-            https://raw.githubusercontent.com/mohamadfg-dev/telegram-v2ray-configs-collector/main/category/vless.txt
             https://raw.githubusercontent.com/svinakraft-maker/FlareFeed/main/public/ss.txt
             https://raw.githubusercontent.com/R3ZARAHIMI/tg-v2ray-configs-every2h/main/Config_no_cf.txt
             https://raw.githubusercontent.com/Freedom-Guard-Builder/Freedom-Finder/main/out/channels/i10VPN.txt
@@ -524,12 +525,10 @@ jobs:
             https://raw.githubusercontent.com/sakha1370/OpenRay/main/output/kind/vless.txt
             https://raw.githubusercontent.com/Surfboardv2ray/TGParse/main/python/ss
             https://raw.githubusercontent.com/cbusifabcap/daily_free_vpn/main/sub/sub.yml
-            https://raw.githubusercontent.com/NiREvil/vless/main/sub/v2rayng-wg.txt
             https://raw.githubusercontent.com/Diversan313/apex-parser/main/subs/main/alive_bl.yaml
             https://raw.githubusercontent.com/kort0881/vpn-vless-configs-russia/main/data/githubmirror/ru-sni/vless.txt
             https://raw.githubusercontent.com/noahclanman/free-xray-gcp/main/output/regions/North_America.txt
             https://raw.githubusercontent.com/MahanKenway/Pusheen-V2Ray/main/configs/trojan.txt
-            https://raw.githubusercontent.com/Leon406/SubCrawler/main/sub/share/a11
             https://raw.githubusercontent.com/svinakraft-maker/FlareFeed/main/public/hysteria2.txt
             https://raw.githubusercontent.com/kasesm/Free-Config/main/ss_raw.txt
             https://raw.githubusercontent.com/R3ZARAHIMI/tg-v2ray-configs-every2h/main/Config_jo.txt
@@ -566,7 +565,6 @@ jobs:
             https://raw.githubusercontent.com/noahclanman/free-xray-gcp/main/output/fast/configs.txt
             https://raw.githubusercontent.com/MahanKenway/Pusheen-V2Ray/main/configs/trojan_sub.txt
             https://raw.githubusercontent.com/svinakraft-maker/FlareFeed/main/public/vmess.txt
-            https://raw.githubusercontent.com/NiREvil/vless/main/sub/exclave-wg.txt
             https://raw.githubusercontent.com/Diversan313/apex-parser/main/subs/main/alive_bs.txt
             https://raw.githubusercontent.com/kasesm/Free-Config/main/ss_sub.txt
             https://raw.githubusercontent.com/mohamadfg-dev/telegram-v2ray-configs-collector/main/category/United%20States.txt
@@ -803,7 +801,6 @@ jobs:
             https://raw.githubusercontent.com/noahclanman/free-xray-gcp/main/output/transports/tls.txt
             https://raw.githubusercontent.com/igareck/vpn-configs-for-russia/main/Export/Base64/PROXIES_ONLY/BLACK_VLESS_RUS_mobile_base64.txt
             https://raw.githubusercontent.com/sakha1370/OpenRay/main/output/country/FR.txt
-            https://raw.githubusercontent.com/FLAT447/v2ray-lists/main/BLACK_FULL.txt
             https://raw.githubusercontent.com/hamedcode/port-based-v2ray-configs/main/sub/top100.txt
             https://raw.githubusercontent.com/pie-with-jam/5ubscrpt10n-Reborn/main/mini/m1n1-5ub-21.txt
             https://raw.githubusercontent.com/816130/v2-configs/main/Sub17.txt
@@ -1136,7 +1133,6 @@ jobs:
             https://raw.githubusercontent.com/ShatakVPN/ConfigForge-V2Ray/main/configs/ir/trojan.txt
             https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub105.txt
             https://raw.githubusercontent.com/10ium/MihomoSaz/main/Sublist/SnapdragonLee_clash_config_extra_US.yaml
-            https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/refs/heads/main/subscriptions/v2ray/all_sub.txt
             https://raw.githubusercontent.com/10Dream/sub-mod/main/sub/normal/10ium-V2Hub3-trojan
             https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub133.txt
             https://raw.githubusercontent.com/10ium/MihomoSaz/main/Sublist/whitedns.yaml
@@ -1215,7 +1211,6 @@ jobs:
             https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub138.txt
             https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/base64/subs/sub5.txt
             https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub97.txt
-            https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/refs/heads/main/subscriptions/v2ray/super-sub.txt
             https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub95.txt
             https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/base64/subs/sub1.txt
             https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub119.txt
@@ -1453,8 +1448,8 @@ jobs:
           # Compare the generated tree and published documentation with the exact
           # output snapshot restored at the start of this run.
           git add -f -A -- sub state
-          git add README.md DATA-TERMS.md LICENSE docs/EDGE-WORKER-CONTRACT.md docs/REPOSITORY-OPERATIONS.md docs/FASTNODES-SOFTWARE-MANUAL.md docs/PRODUCTION-REVIEW-2026-11-29.md
-          if git diff --cached --quiet refs/remotes/origin/outputs -- sub state README.md DATA-TERMS.md LICENSE docs/EDGE-WORKER-CONTRACT.md docs/REPOSITORY-OPERATIONS.md docs/FASTNODES-SOFTWARE-MANUAL.md docs/PRODUCTION-REVIEW-2026-11-29.md; then
+          git add README.md DATA-TERMS.md LICENSE docs/EDGE-WORKER-CONTRACT.md docs/REPOSITORY-OPERATIONS.md docs/FASTNODES-SOFTWARE-MANUAL.md docs/PRODUCTION-REVIEW-2026-11-29.md docs/SOURCE-LIST-MAINTENANCE.md
+          if git diff --cached --quiet refs/remotes/origin/outputs -- sub state README.md DATA-TERMS.md LICENSE docs/EDGE-WORKER-CONTRACT.md docs/REPOSITORY-OPERATIONS.md docs/FASTNODES-SOFTWARE-MANUAL.md docs/PRODUCTION-REVIEW-2026-11-29.md docs/SOURCE-LIST-MAINTENANCE.md; then
             echo "No output changes — skipping publication"
             exit 0
           fi
@@ -1469,7 +1464,7 @@ jobs:
           git checkout --orphan fastnodes-output
           git rm -rf --cached -q . || true
           git add -f -A -- sub state
-          git add README.md DATA-TERMS.md LICENSE docs/EDGE-WORKER-CONTRACT.md docs/REPOSITORY-OPERATIONS.md docs/FASTNODES-SOFTWARE-MANUAL.md docs/PRODUCTION-REVIEW-2026-11-29.md
+          git add README.md DATA-TERMS.md LICENSE docs/EDGE-WORKER-CONTRACT.md docs/REPOSITORY-OPERATIONS.md docs/FASTNODES-SOFTWARE-MANUAL.md docs/PRODUCTION-REVIEW-2026-11-29.md docs/SOURCE-LIST-MAINTENANCE.md
           git commit -m "FastNodes output update $(date +'%Y-%m-%d %H:%M UTC') — ${PROXY_COUNT} profiles"
 
           git fetch origin outputs

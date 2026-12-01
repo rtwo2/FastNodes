@@ -367,7 +367,7 @@ namespace ProxyCollector.Collector
                                       "wireguard" or "wg" => 51820, _ => 443 };
                 if (string.IsNullOrEmpty(h) || h == "0.0.0.0") return null;
 
-                var q = ParseQuery(uri.Query);
+                var q = scheme == "vless" ? ParseNekoBoxVlessQuery(uri.Query) : ParseQuery(uri.Query);
                 string sec  = q.GetValueOrDefault("security", "");
                 if (sec.Equals("none", StringComparison.OrdinalIgnoreCase)) sec = ""; // "security=none" and no security param at all mean the same thing
                 string net  = q.GetValueOrDefault("type", "tcp");
@@ -1230,6 +1230,8 @@ namespace ProxyCollector.Collector
                 string type = Get("type") ?? "tcp";
                 if (type == "h2" || Get("headerType") == "http")
                     type = "http";
+                if (string.IsNullOrWhiteSpace(type))
+                    type = "tcp";
                 type = type.ToLowerInvariant();
 
                 // This mirrors StandardV2RayBean.parseDuckSoft() and
@@ -1376,7 +1378,8 @@ namespace ProxyCollector.Collector
                 {
                     host, port, username,
                     flow, vlessEncryption, type,
-                    transportHost, transportPath,
+                    type is "http" or "ws" or "httpupgrade" or "xhttp" ? transportHost : "",
+                    type is "ws" or "http" or "httpupgrade" or "xhttp" or "grpc" ? transportPath : "",
                     type == "ws" ? wsMaxEarlyData : 0,
                     type == "ws" ? earlyDataHeaderName : "",
                     security, sni, alpn, certificate, allowInsecure,
@@ -1621,6 +1624,24 @@ namespace ProxyCollector.Collector
             if (proto == "wg") return "wireguard";
             if (proto == "mierus") return "mieru";
             return proto;
+        }
+
+        private static Dictionary<string, string> ParseNekoBoxVlessQuery(string query)
+        {
+            var result = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (string.IsNullOrEmpty(query)) return result;
+            foreach (string pair in query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+            {
+                int equals = pair.IndexOf('=');
+                string rawKey = equals < 0 ? pair : pair[..equals];
+                string rawValue = equals < 0 ? "" : pair[(equals + 1)..];
+                string key = UnescapeQueryComponent(rawKey);
+                string value = UnescapeQueryComponent(rawValue);
+                // NekoBox+ uses OkHttp HttpUrl.queryParameter(): exact key matching,
+                // first value wins, and an absent '=' still represents an empty value.
+                result.TryAdd(key, value);
+            }
+            return result;
         }
 
         private static Dictionary<string, string> ParseQuery(string query)

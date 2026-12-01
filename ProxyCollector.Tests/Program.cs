@@ -84,6 +84,22 @@ internal static class Program
             "protocol, credentials and SNI do not change coarse endpoint identity");
         Checks.That(parsedVless.ProfileKey != parsedTrojan.ProfileKey,
             "protocol, credentials and SNI are part of complete profile identity");
+        var parsedVlessOtherAuth = CollectorType.ParseProxyLine(
+            "vless://credential-z@same.example.net:443?security=none&type=grpc&serviceName=changed");
+        var parsedVmessSameBean = CollectorType.ParseProxyLine(
+            "vmess://credential-z@same.example.net:443?security=tls&type=ws&sni=other.example.net");
+        Checks.That(parsedVlessOtherAuth is not null && parsedVmessSameBean is not null,
+            "same-bean-class protocol variants parse");
+        Checks.Equal(parsedVless.ProfileKey, parsedVlessOtherAuth!.ProfileKey,
+            "VLESS credentials and transport settings do not affect NekoBox's VMessBean endpoint key");
+        Checks.Equal(parsedVless.ProfileKey, parsedVmessSameBean!.ProfileKey,
+            "VLESS and VMess share NekoBox's VMessBean class and deduplicate by endpoint");
+        var parsedSocks4 = CollectorType.ParseProxyLine("socks4://user-a@same-socks.example.net:1080");
+        var parsedSocks5 = CollectorType.ParseProxyLine("socks5://user-b@same-socks.example.net:1080");
+        Checks.That(parsedSocks4 is not null && parsedSocks5 is not null,
+            "SOCKS4 and SOCKS5 identity fixtures parse");
+        Checks.Equal(parsedSocks4!.ProfileKey, parsedSocks5!.ProfileKey,
+            "SOCKS variants share NekoBox's SOCKSBean class and endpoint identity");
         Checks.That(parsedVless.EndpointPortKey != parsedDifferentPort!.EndpointPortKey,
             "a different port is a different endpoint identity");
         Checks.Equal(CollectorType.BuildEndpointPortKey("EXAMPLE.NET.", "0443"),
@@ -2024,7 +2040,9 @@ internal static class Program
             "mierus://user:pass@mieru-range.example.net?profile=backup&port=7000-7020&protocol=UDP");
         Checks.That(mieruRangeA is not null && mieruRangeB is not null &&
                     mieruRangeA.EndpointPortKey != mieruRangeB.EndpointPortKey,
-            "different Mieru port ranges remain separate port identities even when their first port matches");
+            "the collector retains actual Mieru port-range information for endpoint safety");
+        Checks.Equal(mieruRangeA!.ProfileKey, mieruRangeB!.ProfileKey,
+            "NekoBox MieruBean dedup uses inherited serverPort 1080, not serverPorts ranges");
 
         Checks.That(CollectorType.ParseProxyLine("not a proxy URI") is null,
             "Malformed non-proxy input is rejected");
@@ -2618,24 +2636,18 @@ internal static class Program
             },
             new ProxyCollector.Collector.FinalProxy
             {
-                Link = "vless://credential-a@shared.example.net:443?security=reality&type=tcp&flow=xtls-rprx-vision&sni=cdn.example.net",
-                Host = "shared.example.net", Port = "443", Proto = "vless",
-                XrayVerified = true, Score = 120, SourceGroup = "repo-b", HostGroup = "shared.example.net"
-            },
-            new ProxyCollector.Collector.FinalProxy
-            {
-                Link = "vless://credential-c@shared.example.net:443?security=reality&type=tcp&flow=xtls-rprx-vision&sni=other.example.net",
-                Host = "shared.example.net", Port = "443", Proto = "vless",
+                Link = "trojan://credential-c@shared.example.net:443?sni=other.example.net",
+                Host = "shared.example.net", Port = "443", Proto = "trojan",
                 XrayVerified = true, Score = 100, SourceGroup = "repo-c", HostGroup = "shared.example.net"
             }
         };
         var deduplicatedProfiles = CollectorType.SelectTopWithIpv6Diversity(
             duplicateProfiles, new HashSet<string>(StringComparer.Ordinal), maxCount: 10, ipv6SharePercent: 0);
         Checks.Equal(2, deduplicatedProfiles.Count,
-            "top selection collapses exact profile repeats but preserves a distinct credential/SNI profile");
+            "Top retains distinct NekoBox bean classes at one shared endpoint");
         Checks.That(duplicateProfiles.All(candidate =>
                 deduplicatedProfiles.Any(selected => selected.Link == candidate.Link)),
-            "each distinct same-endpoint configuration remains eligible for ranking");
+            "the selector receives the pre-deduplicated winners and does not reselect them");
 
         var freshNativeCandidate = new ProxyCollector.Collector.FinalProxy
         {
@@ -2730,10 +2742,11 @@ internal static class Program
         };
         var currentVerifiedProfiles = CollectorType.SelectCurrentVerifiedProfiles(
             new[] { failedVerifiedCandidate, currentVerifiedCandidateA, currentVerifiedCandidateB });
-        Checks.Equal(1, currentVerifiedProfiles.Count,
-            "successful profiles survive even when a failed sibling profile appeared first");
-        Checks.Equal(currentVerifiedCandidateA.Link, currentVerifiedProfiles.Single().Link,
-            "fragment-only display-name variants of the same successful profile collapse once");
+        Checks.Equal(2, currentVerifiedProfiles.Count,
+            "verification selection filters failures but does not apply a second NekoBox dedup pass");
+        Checks.That(currentVerifiedProfiles.Any(x => x.Link == currentVerifiedCandidateA.Link) &&
+                    currentVerifiedProfiles.Any(x => x.Link == currentVerifiedCandidateB.Link),
+            "both synthetic successful candidates remain visible here; production ingestion already chose the winner");
 
         var stratifiedIpv6Links = stratifiedCandidates.Select(x => x.Link)
             .ToHashSet(StringComparer.Ordinal);

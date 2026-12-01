@@ -1517,6 +1517,17 @@ def self_test() -> None:
             "PersistentKeepalive = 25\n"
             "MTU = 1380\n"
         )
+        wireguard_conf_link = "wireguard://" + base64.urlsafe_b64encode(
+            valid_conf.encode("utf-8")
+        ).decode().rstrip("=")
+        wireguard_uri_link = (
+            "wireguard://" + quote(valid_key_1, safe="") +
+            "@[2001:4860:4860::8888]:51820?pk=" + quote(valid_key_2, safe="") +
+            "&psk=" + quote(valid_key_1, safe="") +
+            "&allowedips=0.0.0.0%2F0%2C%20%3A%3A%2F0"
+        )
+        if wireguard_uri_identity(wireguard_conf_link) != wireguard_uri_identity(wireguard_uri_link):
+            raise ValidationError("self-test failed to unify equivalent WireGuard URI and Base64 .conf identities")
         # Duplicate the first peer while changing only client-local settings.
         # The validator must still recognize the same authenticated remote peer.
         duplicate_yaml = yaml + (

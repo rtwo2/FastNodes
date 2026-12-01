@@ -602,6 +602,62 @@ internal static class Program
         Checks.That(semanticFallbackLinks.All(x => x.Contains("credential-a@", StringComparison.Ordinal)),
             "last-good dedup retains the credential in all separate connection profiles");
 
+        var nekoTelegramMetadata = CollectorType.ParseProxyLine(
+            "vless://00112233-4455-6677-8899-aabbccddeeff@mlkem.example.net:443?security=none&type=tcp&encryption=mlkem768x25519plus.native.0rtt.keyA#first");
+        var nekoTelegramMetadataDuplicate = CollectorType.ParseProxyLine(
+            "vless://00112233-4455-6677-8899-aabbccddeeff@MLKEM.EXAMPLE.NET:443?encryption=mlkem768x25519plus.native.0rtt.keyA&Telegram=%40PublicChannel%2C%40PublicChannel&security=none&type=tcp&headerType=none&spx=%2Ftelegram#second");
+        Checks.That(nekoTelegramMetadata is not null && nekoTelegramMetadataDuplicate is not null,
+            "NekoBox-compatible VLESS metadata fixtures parse");
+        Checks.Equal(nekoTelegramMetadata!.ProfileKey, nekoTelegramMetadataDuplicate!.ProfileKey,
+            "VLESS Telegram source metadata, display fragments, ignored spx, and default TCP headerType do not split a NekoBox bean");
+
+        var nekoExplicitSni = CollectorType.ParseProxyLine(
+            "vless://00112233-4455-6677-8899-aabbccddeeff@mlkem.example.net:443?security=tls&type=tcp&sni=front.example.net");
+        var nekoExplicitSniWithIgnoredHost = CollectorType.ParseProxyLine(
+            "vless://00112233-4455-6677-8899-aabbccddeeff@mlkem.example.net:443?security=tls&type=tcp&sni=front.example.net&host=public-telegram-metadata.example");
+        Checks.That(nekoExplicitSni is not null && nekoExplicitSniWithIgnoredHost is not null,
+            "NekoBox VLESS explicit-SNI fixtures parse");
+        Checks.Equal(nekoExplicitSni!.ProfileKey, nekoExplicitSniWithIgnoredHost!.ProfileKey,
+            "NekoBox ignores a TCP host parameter when an explicit TLS SNI already exists");
+
+        var nekoGrpcDefault = CollectorType.ParseProxyLine(
+            "vless://00112233-4455-6677-8899-aabbccddeeff@mlkem.example.net:443?security=tls&type=grpc&sni=front.example.net&serviceName=media.playback.v1");
+        var nekoGrpcDecorated = CollectorType.ParseProxyLine(
+            "vless://00112233-4455-6677-8899-aabbccddeeff@mlkem.example.net:443?security=tls&type=grpc&sni=front.example.net&serviceName=media.playback.v1&mode=gun&authority=ignored.example&Telegram=%40channel");
+        Checks.That(nekoGrpcDefault is not null && nekoGrpcDecorated is not null,
+            "NekoBox VLESS gRPC fixtures parse");
+        Checks.Equal(nekoGrpcDefault!.ProfileKey, nekoGrpcDecorated!.ProfileKey,
+            "gRPC mode, authority, and Telegram query metadata ignored by NekoBox do not split the parsed bean");
+
+        var nekoDifferentUuid = CollectorType.ParseProxyLine(
+            "vless://11112233-4455-6677-8899-aabbccddeeff@mlkem.example.net:443?security=none&encryption=mlkem768x25519plus.native.0rtt.keyA");
+        var nekoDifferentMlkem = CollectorType.ParseProxyLine(
+            "vless://00112233-4455-6677-8899-aabbccddeeff@mlkem.example.net:443?security=none&encryption=mlkem768x25519plus.native.0rtt.keyB");
+        var nekoDifferentSni = CollectorType.ParseProxyLine(
+            "vless://00112233-4455-6677-8899-aabbccddeeff@mlkem.example.net:443?security=tls&sni=other.example.net");
+        var nekoDifferentTransport = CollectorType.ParseProxyLine(
+            "vless://00112233-4455-6677-8899-aabbccddeeff@mlkem.example.net:443?security=none&type=ws&path=%2Fws");
+        Checks.That(nekoDifferentUuid is not null && nekoDifferentMlkem is not null &&
+                    nekoDifferentSni is not null && nekoDifferentTransport is not null,
+            "NekoBox VLESS distinct-configuration fixtures parse");
+        Checks.That(nekoTelegramMetadata.ProfileKey != nekoDifferentUuid!.ProfileKey,
+            "NekoBox identity preserves different VLESS UUID credentials");
+        Checks.That(nekoTelegramMetadata.ProfileKey != nekoDifferentMlkem!.ProfileKey,
+            "NekoBox identity preserves different ML-KEM encryption values");
+        Checks.That(nekoExplicitSni.ProfileKey != nekoDifferentSni!.ProfileKey,
+            "NekoBox identity preserves different effective TLS SNI values");
+        Checks.That(nekoTelegramMetadata.ProfileKey != nekoDifferentTransport!.ProfileKey,
+            "NekoBox identity preserves a different VLESS transport");
+
+        var nekoXhttpA = CollectorType.ParseProxyLine(
+            "vless://00112233-4455-6677-8899-aabbccddeeff@mlkem.example.net:443?type=xhttp&security=tls&sni=front.example.net&mode=auto&extra=%7B%22xPaddingBytes%22%3A%225-70%22%2C%22xmux%22%3A%7B%22maxConcurrency%22%3A%2212-24%22%7D%7D");
+        var nekoXhttpB = CollectorType.ParseProxyLine(
+            "vless://00112233-4455-6677-8899-aabbccddeeff@mlkem.example.net:443?extra=%7B%20%22xmux%22%3A%20%7B%20%22maxConcurrency%22%3A%20%2212-24%22%20%7D%2C%20%22xPaddingBytes%22%3A%20%225-70%22%20%7D&mode=auto&sni=front.example.net&security=tls&type=xhttp");
+        Checks.That(nekoXhttpA is not null && nekoXhttpB is not null,
+            "NekoBox VLESS XHTTP extra fixtures parse");
+        Checks.Equal(nekoXhttpA!.ProfileKey, nekoXhttpB!.ProfileKey,
+            "NekoBox XHTTP extra JSON key ordering and whitespace do not split the same bean");
+
         string verificationReportPath = Path.Combine(
             Path.GetTempPath(), "fastnodes-verification-report-" + Guid.NewGuid().ToString("N") + ".csv.gz");
         try

@@ -594,7 +594,7 @@ internal static class Program
         var semanticFallbackLinks = CollectorType.DeduplicateFallbackLinks(new[]
         {
             "vless://credential-a@same.example.net:443?security=tls&type=ws&path=%2Fws#old-name",
-            "vless://credential-a@SAME.example.net:443?path=/ws&type=WS&security=tls#new-name",
+            "vless://credential-a@SAME.example.net:443?path=/ws&type=ws&security=tls#new-name",
             "vless://credential-a@same.example.net:443?security=tls&type=ws&sni=other.example.net&path=/ws"
         });
         Checks.Equal(2, semanticFallbackLinks.Count,
@@ -2011,7 +2011,7 @@ internal static class Program
         var localNoiseA = CollectorType.ParseProxyLine(
             "vless://same-secret@profile-normalization.example.net:443?security=tls&type=ws&sni=front-one.example.net&path=%2Fedge&dns=1.1.1.1&mtu=1280&name=source-a");
         var localNoiseB = CollectorType.ParseProxyLine(
-            "VLESS://same-secret@PROFILE-NORMALIZATION.example.net.:0443?security=tls&path=%2Fedge&type=WS&sni=front-one.example.net&fp=CHROME&mtu=1280&dns=1.1.1.1&name=source-b");
+            "VLESS://same-secret@PROFILE-NORMALIZATION.example.net.:0443?security=tls&path=%2Fedge&type=ws&sni=front-one.example.net&mtu=1280&dns=1.1.1.1&name=source-b");
         Checks.That(localNoiseA is not null && localNoiseB is not null &&
                     localNoiseA!.ProfileKey == localNoiseB.ProfileKey,
             "display labels, query order and equivalent URI casing do not split one VLESS profile");

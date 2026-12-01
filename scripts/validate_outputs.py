@@ -729,7 +729,7 @@ def validate_lines(path: pathlib.Path) -> tuple[int, int]:
                 local_wireguard_settings = {
                     "ip", "address", "dns", "mtu", "persistent-keepalive", "keepalive"
                 }
-                if current_key is not None and not (
+                if current_key is not None and current_key != "name" and not (
                     actual_type == "wireguard" and current_key in local_wireguard_settings
                 ):
                     normalized_fields.append(

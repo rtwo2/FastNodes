@@ -114,6 +114,11 @@ def self_test() -> None:
             "https://raw.githubusercontent.com/owner/repo/main/file.txt?format=2",
             False,
         ),
+        (
+            "https://raw.githubusercontent.com/owner/repo/main/file.txt#label",
+            "https://raw.githubusercontent.com/owner/repo/main/file.txt",
+            True,
+        ),
     ]
     for left, right, expected_equal in cases:
         actual_equal = canonical_source_url(left) == canonical_source_url(right)

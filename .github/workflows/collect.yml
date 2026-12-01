@@ -1311,6 +1311,14 @@ jobs:
             # New/untracked feeds are retained after history-backed sources until sufficient observations exist.
             https://robin.victoriacross.ir
             https://v2.alicivil.workers.dev
+      - name: Record current endpoint identity policy
+        if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p state
+          printf '%s\n' 'connection-profile-v3' > state/endpoint-identity-version.txt
+
       - name: Track source health trends and summarize ranking calibration
         if: ${{ success() && (inputs.source_limit == '' || inputs.source_limit == '0') }}
         shell: bash
@@ -1320,19 +1328,12 @@ jobs:
             --input sub/diagnostics/source-health.csv \
             --history state/source-health-history.json \
             --output sub/diagnostics/source-health-trends.csv \
-            --max-snapshots 14
+            --max-snapshots 14 \
+            --identity-version-file state/endpoint-identity-version.txt
           python3 scripts/summarize_ranking_calibration.py \
             --input sub/diagnostics/ranking-calibration-summary.csv \
             --output sub/diagnostics/ranking-calibration-notes.md \
             --min-sample 50
-
-      - name: Record current endpoint identity policy
-        if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p state
-          printf '%s\n' 'connection-profile-v3' > state/endpoint-identity-version.txt
 
       - name: Check collection regression and output-size ceilings
         if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}

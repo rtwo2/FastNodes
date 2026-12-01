@@ -1056,7 +1056,18 @@ namespace ProxyCollector.Collector
             string query = queryStart >= 0 ? suffix[(queryStart + 1)..] : "";
 
             int at = authority.LastIndexOf('@');
-            string userInfo = at >= 0 ? authority[..(at + 1)] : "";
+            string userInfo = "";
+            if (at >= 0)
+            {
+                string rawUserInfo = authority[..at];
+                if (scheme == "ss")
+                    userInfo = rawUserInfo + "@";
+                else
+                {
+                    try { userInfo = Uri.EscapeDataString(Uri.UnescapeDataString(rawUserInfo)) + "@"; }
+                    catch { userInfo = rawUserInfo + "@"; }
+                }
+            }
             if (scheme == "ss" && userInfo.EndsWith('@'))
             {
                 string credential = Uri.UnescapeDataString(userInfo[..^1]);
@@ -1065,7 +1076,7 @@ namespace ProxyCollector.Collector
                     try { credential = StrictShareEncoding.GetString(DecodeIdentityBase64(credential)); }
                     catch { /* Keep unrecognized user-info opaque rather than guessing. */ }
                 }
-                if (credential.Contains(':')) userInfo = credential + "@";
+                if (credential.Contains(':')) userInfo = Uri.EscapeDataString(credential) + "@";
             }
             string hostPort = at >= 0 ? authority[(at + 1)..] : authority;
             string rawHost, portText = "";

@@ -1112,6 +1112,18 @@ namespace ProxyCollector.Collector
             string normalizedHost = NormalizeIdentityHost(rawHost);
             if (normalizedHost.Length == 0) return scheme + "://" + rest;
             string host = normalizedHost.Contains(':') ? "[" + normalizedHost + "]" : normalizedHost;
+            if (portText.Length == 0 && scheme != "mieru")
+            {
+                int defaultPort = scheme switch
+                {
+                    "socks" or "socks4" or "socks5" => 1080,
+                    "brook" => 9999,
+                    "snell" => 61825,
+                    "wireguard" => 51820,
+                    _ => 443
+                };
+                portText = defaultPort.ToString(CultureInfo.InvariantCulture);
+            }
             try { path = Uri.UnescapeDataString(path); } catch { }
 
             var pairs = new List<(string Key, string Value)>();

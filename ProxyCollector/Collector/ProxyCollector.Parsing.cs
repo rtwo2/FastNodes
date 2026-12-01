@@ -1047,7 +1047,39 @@ namespace ProxyCollector.Collector
                 catch { return scheme + "://" + rest; }
             }
 
-            if ((scheme is "ss" or "ssr" or "wireguard") &&
+            if (scheme == "ssr" && !rest.Contains('@'))
+            {
+                try
+                {
+                    string decoded = StrictShareEncoding.GetString(DecodeIdentityBase64(rest));
+                    int queryStart = decoded.IndexOf('?');
+                    if (queryStart >= 0)
+                    {
+                        string prefix = decoded[..queryStart];
+                        var pairs = new List<(string Key, string Value)>();
+                        foreach (string part in decoded[(queryStart + 1)..].Split('&', StringSplitOptions.RemoveEmptyEntries))
+                        {
+                            int equals = part.IndexOf('=');
+                            string rawKey = equals < 0 ? part : part[..equals];
+                            string rawValue = equals < 0 ? "" : part[(equals + 1)..];
+                            string key = UnescapeQueryComponent(rawKey).ToLowerInvariant();
+                            if (key is "remarks" or "remarks_base64" or "group" or "name" or "remark" or "tag" or "comment")
+                                continue;
+                            pairs.Add((key, UnescapeQueryComponent(rawValue)));
+                        }
+                        decoded = prefix + (pairs.Count > 0
+                            ? "?" + string.Join("&", pairs
+                                .OrderBy(x => x.Key, StringComparer.Ordinal)
+                                .ThenBy(x => x.Value, StringComparer.Ordinal)
+                                .Select(x => Uri.EscapeDataString(x.Key) + "=" + Uri.EscapeDataString(x.Value)))
+                            : "");
+                    }
+                    return scheme + "://" + EncodeIdentityBase64(Encoding.UTF8.GetBytes(decoded));
+                }
+                catch { return scheme + "://" + rest; }
+            }
+
+            if ((scheme is "ss" or "wireguard") &&
                 !rest.Contains('@') && !rest.Contains('?'))
             {
                 try { return scheme + "://" + EncodeIdentityBase64(DecodeIdentityBase64(rest)); }

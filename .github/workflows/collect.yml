@@ -210,7 +210,6 @@ jobs:
             https://raw.githubusercontent.com/luxxuria/harvester/main/ping_tested.txt
             https://raw.githubusercontent.com/Mehinator/Derafsh/main/derafsh_sub.txt
             https://raw.githubusercontent.com/hiztin/VLESS-PO-GRIBI/main/deploy/subscriptions/1.txt
-            https://raw.githubusercontent.com/Argh73/VpnConfigCollector/main/Splitted-By-Protocol/WireGuard.txt
             https://raw.githubusercontent.com/Mosifree/-FREE2CONFIG/refs/heads/main/Clash_Movaghat
             https://raw.githubusercontent.com/Shayanthn/V2ray-Tester-Pro/main/subscriptions/subscription.txt
             https://raw.githubusercontent.com/ShadowException/VPN/refs/heads/main/configs/VPN-cat
@@ -312,7 +311,6 @@ jobs:
             https://raw.githubusercontent.com/pie-with-jam/PulseProxy/main/githubmirror/24.txt
             https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/refs/heads/main/Protocols/vmess.txt
             https://raw.githubusercontent.com/barry-far/V2ray-Config/main/Base64/Sub31_base64.txt
-            https://raw.githubusercontent.com/NiREvil/vless/refs/heads/main/sub/exclave-wg.txt
             https://raw.githubusercontent.com/Diversan313/apex-parser/main/subs/main/alive_full.yaml
             https://raw.githubusercontent.com/cbusifabcap/daily_free_vpn/main/sub/ClashMeta.yml
             https://raw.githubusercontent.com/rekt0ro/ProxyRift/main/subscriptions/all-clash.yaml
@@ -333,7 +331,6 @@ jobs:
             https://raw.githubusercontent.com/TelegaVPN/free-vpn-keys/main/sub/base64/all.txt
             https://raw.githubusercontent.com/Surfboardv2ray/TGParse/main/archives/latest_backup/mixed
             https://raw.githubusercontent.com/SoliSpirit/SolVPN/main/Subscribes/sub16.txt
-            https://raw.githubusercontent.com/ndsphonemy/proxy-sub/refs/heads/main/wg.txt
             https://raw.githubusercontent.com/V2RayRoot/V2RayConfig/refs/heads/main/Config/vmess.txt
             https://raw.githubusercontent.com/MahanKenway/Pusheen-V2Ray/main/subscriptions/all.txt
             https://raw.githubusercontent.com/Mosifree/-FREE2CONFIG/refs/heads/main/Clash_T%2CH
@@ -386,7 +383,6 @@ jobs:
             https://raw.githubusercontent.com/Leon406/SubCrawler/refs/heads/main/sub/share/a11
             https://raw.githubusercontent.com/HosseinKoofi/GO_V2rayCollector/main/vless_iran.txt
             https://raw.githubusercontent.com/Hidashimora/free-vpn-anti-rkn/main/configs/26.2.txt
-            https://raw.githubusercontent.com/NiREvil/vless/refs/heads/main/sub/v2rayng-wg.txt
             https://raw.githubusercontent.com/v2raynnodes/v2rayfree/main/nodes/yudou66.txt
             https://raw.githubusercontent.com/kort0881/vpn-vless-configs-russia/main/data/githubmirror/clean/vless.txt
             https://raw.githubusercontent.com/igareck/vpn-configs-for-russia/main/Export/Clash/GLOBAL/BLACK_VLESS_RUS_mobile_clash_global.yaml
@@ -447,7 +443,6 @@ jobs:
             https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/refs/heads/main/all_configs.txt
             https://raw.githubusercontent.com/v2raynnodes/v2rayfree/main/v2ray.txt
             https://raw.githubusercontent.com/sinavm/SVM/main/lite/config.txt
-            https://raw.githubusercontent.com/10ium/ScrapeAndCategorize/refs/heads/main/output_configs/WireGuard.txt
             https://raw.githubusercontent.com/Surfboardv2ray/TGParse/main/python/hysteria2
             https://raw.githubusercontent.com/MohammadBahemmat/V2ray-Collector/main/servers/trojan_servers.txt
             https://raw.githubusercontent.com/MahanKenway/Pusheen-V2Ray/main/configs/vmess.txt
@@ -1317,7 +1312,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p state
-          printf '%s\n' 'connection-profile-v3' > state/endpoint-identity-version.txt
+          printf '%s\n' 'nekobox-remove-duplicates-v1' > state/endpoint-identity-version.txt
 
       - name: Track source health trends and summarize ranking calibration
         if: ${{ success() && (inputs.source_limit == '' || inputs.source_limit == '0') }}
@@ -1364,7 +1359,7 @@ jobs:
               echo "::error::HTML/error response detected in generated subscription: $file"
               exit 1
             fi
-            if ! grep -Eiq '^(vmess|vless|trojan|ss|shadowsocks|ssr|hysteria2?|hy2|tuic|naive|anytls|brook|snell|juicity|mierus|wireguard|wg|socks5?|socks4)://' "$file"; then
+            if ! grep -Eiq '^(vmess|vless|trojan|ss|shadowsocks|ssr|hysteria2?|hy2|tuic|naive|anytls|brook|snell|juicity|mierus|socks5?|socks4)://' "$file"; then
               echo "::error::No recognized proxy URI schemes found in $file"
               exit 1
             fi
@@ -1380,7 +1375,7 @@ jobs:
                 echo "::error::HTML/error response detected in verification feed: $file"
                 exit 1
               fi
-              if ! grep -Eiq '^(vmess|vless|trojan|ss|shadowsocks|ssr|hysteria2?|hy2|tuic|naive|anytls|brook|snell|juicity|mierus|wireguard|wg|socks5?|socks4)://' "$file"; then
+              if ! grep -Eiq '^(vmess|vless|trojan|ss|shadowsocks|ssr|hysteria2?|hy2|tuic|naive|anytls|brook|snell|juicity|mierus|socks5?|socks4)://' "$file"; then
                 echo "::error::No recognized proxy URI schemes found in verification feed: $file"
                 exit 1
               fi

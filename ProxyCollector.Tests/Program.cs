@@ -3,7 +3,6 @@ using System.IO;
 using System.IO.Compression;
 using System.Threading;
 using ProxyCollector.Services;
-using YamlDotNet.RepresentationModel;
 using System.Text;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -40,8 +39,6 @@ internal static class Program
             "hy2 alias resolves to canonical Hysteria2 protocol");
         Checks.Equal("hysteria2", CollectorType.NormalizeProto("HYSTERIA2"),
             "canonical protocol normalization is case-insensitive");
-        Checks.Equal("wireguard", CollectorType.NormalizeProto("wg"),
-            "WireGuard shorthand resolves to its canonical protocol");
         Checks.Equal("ss", CollectorType.NormalizeProto("Shadowsocks"),
             "Shadowsocks legacy spelling resolves to the canonical SS protocol");
         Checks.Equal("hysteria", CollectorType.NormalizeProto("hysteria"),
@@ -521,67 +518,6 @@ internal static class Program
             "public IPv6 unicast address remains eligible");
         Checks.That(!CollectorType.IsPrivateOrReservedIp(IPAddress.Parse("2001:4860:4860:4860:4860:ffff:a00:1")),
             "a global IPv6 address containing an ffff hextet is not mistaken for IPv4-mapped private space");
-        Checks.Equal("[2001:db8::1]:51820", CollectorType.FormatWireguardEndpoint("2001:db8::1", 51820),
-            "WireGuard .conf endpoint formatting brackets IPv6 literals");
-        Checks.Equal("192.0.2.1:51820", CollectorType.FormatWireguardEndpoint("192.0.2.1", 51820),
-            "WireGuard .conf endpoint formatting leaves IPv4 literals unbracketed");
-        Checks.That(CollectorType.IsValidWireguardIpList("10.0.0.2/32, fd00::2/128", false),
-            "WireGuard interface address validation accepts valid IPv4 and IPv6 CIDRs");
-        Checks.That(!CollectorType.IsValidWireguardIpList("10.0.0.2/32\nPostUp=touch /tmp/pwned", false),
-            "WireGuard interface addresses reject newline directive injection");
-        Checks.That(!CollectorType.IsValidWireguardDns("1.1.1.1\nPostUp=touch /tmp/pwned"),
-            "WireGuard DNS settings reject newline directive injection");
-        Checks.That(!CollectorType.IsValidWireguardIpList("0.0.0.0/0, :::/0", true),
-            "WireGuard AllowedIPs validation rejects malformed CIDRs");
-        Checks.That(!CollectorType.IsValidWireguardOutputFields("example.com", 0, "10.0.0.2/32", "1.1.1.1", "0.0.0.0/0"),
-            "WireGuard output field validation rejects port zero");
-        Checks.That(!CollectorType.IsValidWireguardOutputFields("example.com\nPostUp=bad", 51820, "10.0.0.2/32", "1.1.1.1", "0.0.0.0/0"),
-            "WireGuard output field validation rejects directive injection in endpoint host");
-        Checks.That(!CollectorType.IsValidWireguardOutputFields("example.com", 51820, "10.0.0.2/32", "1.1.1.1", "0.0.0.0/0", new[] { "1", "2", "300" }),
-            "WireGuard reserved bytes must be three values in byte range");
-        var hostileName = "node\"\n  - type: trojan\n    server: injected.example";
-        var safeYaml = CollectorType.SerializeWireguardClashYaml(new[]
-        {
-            new Dictionary<string, object?>
-            {
-                ["name"] = hostileName, ["type"] = "wireguard", ["server"] = "example.com",
-                ["port"] = 51820, ["ip"] = "10.0.0.2/32", ["allowed-ips"] = "0.0.0.0/0, ::/0"
-            }
-        });
-
-        var manyWireguardNodes = Enumerable.Range(0, 1001)
-            .Select(index => new Dictionary<string, object?>
-            {
-                ["name"] = $"wg-{index:D4}", ["type"] = "wireguard", ["server"] = "wg.example.net",
-                ["port"] = 51820, ["ip"] = "10.0.0.2/32",
-                ["public-key"] = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-                ["private-key"] = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-                ["allowed-ips"] = "0.0.0.0/0, ::/0"
-            }).ToList();
-        var wireguardYamlParts = CollectorType.SerializeWireguardClashYamlParts(manyWireguardNodes);
-        Checks.Equal(2, wireguardYamlParts.Count,
-            "large WireGuard protocol feeds are split into valid YAML parts rather than raw URI overflow files");
-        var firstWireguardPart = new YamlStream();
-        firstWireguardPart.Load(new StringReader(wireguardYamlParts[0]));
-        var firstWireguardRoot = (YamlMappingNode)firstWireguardPart.Documents[0].RootNode;
-        var firstWireguardEntries = (YamlSequenceNode)firstWireguardRoot.Children[new YamlScalarNode("proxies")];
-        Checks.Equal(1000, firstWireguardEntries.Children.Count,
-            "the first WireGuard YAML part respects the 1000-node part cap");
-        var secondWireguardPart = new YamlStream();
-        secondWireguardPart.Load(new StringReader(wireguardYamlParts[1]));
-        var secondWireguardRoot = (YamlMappingNode)secondWireguardPart.Documents[0].RootNode;
-        var secondWireguardEntries = (YamlSequenceNode)secondWireguardRoot.Children[new YamlScalarNode("proxies")];
-        Checks.Equal(1, secondWireguardEntries.Children.Count,
-            "the final WireGuard YAML part contains only its remaining proxy");
-        var rawProtocolGroups = CollectorType.GetRawProtocolGroups(new[]
-        {
-            new ProxyCollector.Collector.FinalProxy { Proto = "wireguard" },
-            new ProxyCollector.Collector.FinalProxy { Proto = "vless" }
-        });
-        Checks.Equal(1, rawProtocolGroups.Count,
-            "WireGuard is excluded from raw URI-per-line protocol feeds");
-        Checks.Equal("vless", rawProtocolGroups[0].Key,
-            "ordinary protocols remain in URI-per-line protocol feeds");
         var caseSensitiveFallbackLinks = CollectorType.DeduplicateFallbackLinks(new[]
         {
             "vless://ABC@example.net:443?type=ws&path=%2FCase",
@@ -594,13 +530,94 @@ internal static class Program
         var semanticFallbackLinks = CollectorType.DeduplicateFallbackLinks(new[]
         {
             "vless://credential-a@same.example.net:443?security=tls&type=ws&path=%2Fws#old-name",
-            "vless://credential-a@SAME.example.net:443?path=/ws&type=WS&security=TLS#new-name",
+            "vless://credential-a@SAME.example.net:443?path=/ws&type=ws&security=tls#new-name",
             "vless://credential-a@same.example.net:443?security=tls&type=ws&sni=other.example.net&path=/ws"
         });
-        Checks.Equal(2, semanticFallbackLinks.Count,
-            "fallback feed canonicalizes equivalent URI spelling but preserves distinct SNI profiles");
-        Checks.That(semanticFallbackLinks.All(x => x.Contains("credential-a@", StringComparison.Ordinal)),
-            "last-good dedup retains the credential in all separate connection profiles");
+        Checks.Equal(1, semanticFallbackLinks.Count,
+            "fallback feed removes every same-endpoint VLESS duplicate regardless of SNI");
+        Checks.That(semanticFallbackLinks[0].Contains("credential-a@", StringComparison.Ordinal),
+            "last-good fallback preserves the first credential-bearing source entry");
+
+        var stage1VlessA = CollectorType.ParseProxyLine(
+            "vless://uuid-a@dedup.example.net:443?security=reality&type=ws&sni=front.example.net&path=%2Fedge&pbk=public-a&sid=aa&flow=xtls-rprx-vision");
+        var stage1VlessB = CollectorType.ParseProxyLine(
+            "vless://uuid-b@dedup.example.net:443?security=reality&type=ws&sni=front.example.net&path=%2Fedge&pbk=public-a&sid=aa&flow=xtls-rprx-vision");
+        var stage1OtherSni = CollectorType.ParseProxyLine(
+            "vless://uuid-a@dedup.example.net:443?security=reality&type=ws&sni=other.example.net&path=%2Fedge&pbk=public-a&sid=aa&flow=xtls-rprx-vision");
+        var stage1OtherPath = CollectorType.ParseProxyLine(
+            "vless://uuid-a@dedup.example.net:443?security=reality&type=ws&sni=front.example.net&path=%2Fother&pbk=public-a&sid=aa&flow=xtls-rprx-vision");
+        var stage1OtherRealityKey = CollectorType.ParseProxyLine(
+            "vless://uuid-a@dedup.example.net:443?security=reality&type=ws&sni=front.example.net&path=%2Fedge&pbk=public-b&sid=aa&flow=xtls-rprx-vision");
+        Checks.That(stage1VlessA is not null && stage1VlessB is not null && stage1OtherSni is not null &&
+                    stage1OtherPath is not null && stage1OtherRealityKey is not null,
+            "FastNodes stage-1 identity fixtures parse");
+        Checks.That(stage1VlessA!.ProfileKey != stage1VlessB!.ProfileKey,
+            "stage 1 includes credentials");
+        Checks.That(stage1VlessA.ProfileKey != stage1OtherSni!.ProfileKey,
+            "stage 1 includes SNI");
+        Checks.That(stage1VlessA.ProfileKey != stage1OtherPath!.ProfileKey,
+            "stage 1 includes path");
+        Checks.That(stage1VlessA.ProfileKey != stage1OtherRealityKey!.ProfileKey,
+            "stage 1 includes REALITY public key and short ID");
+
+        var stage1IgnoredNoise = CollectorType.ParseProxyLine(
+            "vless://uuid-a@dedup.example.net:443?security=reality&type=ws&sni=front.example.net&path=%2Fedge&pbk=public-a&sid=aa&flow=xtls-rprx-vision&fp=firefox&dns=8.8.8.8&mtu=1280&name=source-label");
+        Checks.That(stage1IgnoredNoise is not null &&
+                    stage1VlessA.ProfileKey == stage1IgnoredNoise.ProfileKey,
+            "stage 1 ignores every field outside the explicit twelve-field identity");
+
+        var stage2SameEndpointDifferentCredential = CollectorType.ParseProxyLine(
+            "vless://different-uuid@dedup.example.net:443?security=tls&type=tcp");
+        var stage2SameEndpointDifferentTransport = CollectorType.ParseProxyLine(
+            "vless://uuid-a@dedup.example.net:443?security=tls&type=ws&sni=front.example.net&path=%2Fedge");
+        var stage2OtherPort = CollectorType.ParseProxyLine(
+            "vless://uuid-a@dedup.example.net:8443?security=tls&type=tcp");
+        var stage2OtherType = CollectorType.ParseProxyLine(
+            "trojan://uuid-a@dedup.example.net:443?sni=front.example.net");
+        Checks.That(stage2SameEndpointDifferentCredential is not null &&
+                    stage2SameEndpointDifferentTransport is not null &&
+                    stage2OtherPort is not null && stage2OtherType is not null,
+            "NekoBox stage-2 identity fixtures parse");
+        Checks.Equal(stage1VlessA.NekoBoxProfileKey,
+            stage2SameEndpointDifferentCredential!.NekoBoxProfileKey,
+            "NekoBox Remove duplicates ignores credentials at the same endpoint and display type");
+        Checks.Equal(stage1VlessA.NekoBoxProfileKey,
+            stage2SameEndpointDifferentTransport!.NekoBoxProfileKey,
+            "NekoBox Remove duplicates ignores transport, SNI and path at the same endpoint and display type");
+        Checks.That(stage1VlessA.NekoBoxProfileKey != stage2OtherPort!.NekoBoxProfileKey,
+            "NekoBox Remove duplicates preserves a different server port");
+        Checks.That(stage1VlessA.NekoBoxProfileKey != stage2OtherType!.NekoBoxProfileKey,
+            "NekoBox Remove duplicates preserves a different display type");
+        Checks.Equal("dedup.example.net443VLESS", stage1VlessA.NekoBoxProfileKey,
+            "stage 2 uses the literal NekoBox serverAddress + serverPort + displayType key");
+
+        var hysteria2Profile = CollectorType.ParseProxyLine(
+            "hysteria2://secret@hysteria.example.net:443?obfs=salamander&obfs-password=one");
+        var hysteria2Alias = CollectorType.ParseProxyLine(
+            "hy2://other@hysteria.example.net:443?obfs=salamander&obfs-password=two");
+        Checks.That(hysteria2Profile is not null && hysteria2Alias is not null,
+            "Hysteria2 alias fixtures parse");
+        Checks.Equal(hysteria2Profile!.NekoBoxProfileKey, hysteria2Alias!.NekoBoxProfileKey,
+            "hy2 and hysteria2 map to the same NekoBox Hysteria2 display type");
+        Checks.That(hysteria2Profile.ProfileKey != hysteria2Alias.ProfileKey,
+            "stage 1 preserves different credentials and obfuscation passwords");
+
+        var nekoStage2First = new ProxyCollector.Collector.FinalProxy
+        {
+            Link = "vless://first@same-stage2.example.net:443?security=tls",
+            Proto = "vless", Host = "same-stage2.example.net", Port = "443", Score = 1
+        };
+        var nekoStage2Later = new ProxyCollector.Collector.FinalProxy
+        {
+            Link = "vless://later@same-stage2.example.net:443?security=none&type=ws",
+            Proto = "vless", Host = "same-stage2.example.net", Port = "443", Score = 999
+        };
+        var nekoStage2Winners = CollectorType.DeduplicateFinalProxies(
+            new[] { nekoStage2First, nekoStage2Later });
+        Checks.Equal(1, nekoStage2Winners.Count,
+            "final output removes NekoBox duplicates even when credentials and transports differ");
+        Checks.That(nekoStage2Winners[0].Link == nekoStage2First.Link,
+            "final output keeps the first profile exactly as NekoBox's LinkedHashSet does");
 
         string verificationReportPath = Path.Combine(
             Path.GetTempPath(), "fastnodes-verification-report-" + Guid.NewGuid().ToString("N") + ".csv.gz");
@@ -635,15 +652,6 @@ internal static class Program
         {
             if (File.Exists(verificationReportPath)) File.Delete(verificationReportPath);
         }
-        var yamlDocument = new YamlStream();
-        yamlDocument.Load(new StringReader(safeYaml));
-        var yamlRoot = (YamlMappingNode)yamlDocument.Documents[0].RootNode;
-        var yamlNodes = (YamlSequenceNode)yamlRoot.Children[new YamlScalarNode("proxies")];
-        Checks.Equal(1, yamlNodes.Children.Count,
-            "untrusted WireGuard YAML scalars cannot inject extra proxy nodes");
-        var yamlNode = (YamlMappingNode)yamlNodes.Children[0];
-        Checks.Equal(hostileName, ((YamlScalarNode)yamlNode.Children[new YamlScalarNode("name")]).Value,
-            "safe YAML serialization preserves the original display name");
         foreach (var address in new[]
         {
             "0.0.0.0", "10.1.2.3", "100.64.0.1", "127.0.0.1", "169.254.1.1",
@@ -725,204 +733,6 @@ internal static class Program
             "a multi-address host is dead only when every resolved endpoint refuses");
         Checks.That(!CollectorType.AllResolvedEndpointsRefused(Array.Empty<IPAddress>(), 443, refusedEndpoints),
             "an empty DNS answer is inconclusive, not evidence of a refused endpoint");
-
-        Checks.That(!CollectorType.IsValidWireguardLink(
-                "wireguard://privatekey@wg.example.net:51820?pk=not-a-key"),
-            "WireGuard links with invalid key material are rejected before entering output feeds");
-        string validWgPrivateKey = Convert.ToBase64String(Enumerable.Range(1, 32).Select(i => (byte)i).ToArray());
-        string validWgPublicKey = Convert.ToBase64String(Enumerable.Range(33, 32).Select(i => (byte)i).ToArray());
-        string validWgLink = $"wireguard://{Uri.EscapeDataString(validWgPrivateKey)}@wg.example.net:51820?pk={Uri.EscapeDataString(validWgPublicKey)}&ip=10.0.0.2%2F32";
-        Checks.That(CollectorType.IsValidWireguardLink(validWgLink),
-            "valid WireGuard key material remains eligible for output feeds");
-
-        string wgLocalPreferencesA = validWgLink + "&dns=1.1.1.1&mtu=1280";
-        string wgLocalPreferencesB = validWgLink + "&dns=8.8.8.8%2C1.1.1.1&mtu=1420";
-        var wgParsedPreferencesA = CollectorType.ParseProxyLine(wgLocalPreferencesA);
-        var wgParsedPreferencesB = CollectorType.ParseProxyLine(wgLocalPreferencesB);
-        Checks.That(wgParsedPreferencesA is not null && wgParsedPreferencesB is not null,
-            "WireGuard profiles with different local DNS/MTU preferences parse");
-        Checks.Equal(wgParsedPreferencesA!.EndpointPortKey, wgParsedPreferencesB!.EndpointPortKey,
-            "WireGuard DNS and MTU variants still share coarse endpoint identity");
-        Checks.Equal(wgParsedPreferencesA.ProfileKey, wgParsedPreferencesB.ProfileKey,
-            "WireGuard DNS and MTU are local preferences and do not create duplicate remote peers");
-
-        string wgUnknownRawA = validWgLink + "&dns=9.9.9.9&mtu=1360&unused-client-note=alpha";
-        string wgUnknownRawB = validWgLink + "&dns=8.8.8.8&mtu=1420&unused-client-note=beta";
-        var wgUnknownOptionA = CollectorType.ParseProxyLine(wgUnknownRawA);
-        var wgUnknownOptionB = CollectorType.ParseProxyLine(wgUnknownRawB);
-        Checks.That(wgUnknownOptionA is not null && wgUnknownOptionB is not null,
-            "WireGuard profiles with exporter-ignored query options parse");
-        Checks.That(wgUnknownOptionA!.BaseLink.Contains("unused-client-note=alpha", StringComparison.Ordinal) &&
-                    wgUnknownOptionB!.BaseLink.Contains("unused-client-note=beta", StringComparison.Ordinal),
-            "WireGuard parser retains unknown URI query parameters in BaseLink");
-        Checks.That(CollectorType.CanonicalizeWireguardUnknownOptions(wgUnknownRawA) !=
-                    CollectorType.CanonicalizeWireguardUnknownOptions(wgUnknownRawB),
-            "unknown WireGuard query parameters survive raw identity normalization");
-        Checks.That(wgUnknownOptionA!.ProfileKey != wgUnknownOptionB!.ProfileKey,
-            "unknown future WireGuard query options remain distinct when their semantics are not understood");
-
-        var wgTransportDecorations = CollectorType.ParseProxyLine(
-            validWgLink + "&type=tcp&security=tls&sni=front.example.net&path=%2Fignored&flow=ignored&sid=ignored");
-        Checks.That(wgTransportDecorations is not null &&
-                    wgTransportDecorations.ProfileKey == wgParsedPreferencesA.ProfileKey,
-            "WireGuard profile identity ignores unrelated TLS/stream fields not consumed by its exporters");
-
-        var wgDifferentInterface = CollectorType.ParseProxyLine(
-            validWgLink.Replace("10.0.0.2%2F32", "10.0.0.3%2F32", StringComparison.Ordinal));
-        Checks.That(wgDifferentInterface is not null &&
-                    wgDifferentInterface.EndpointPortKey == wgParsedPreferencesA.EndpointPortKey &&
-                    wgDifferentInterface.ProfileKey == wgParsedPreferencesA.ProfileKey,
-            "WireGuard interface-address changes do not create a second authenticated public peer");
-
-        string wgExpandedIp = "10.0.0.2/32,fd00:0000:0000:0000:0000:0000:0000:0002/128";
-        string wgCompressedIp = "fd00::2/128,10.0.0.2/32";
-        string wgExpandedAllowed = "0.0.0.0/0,2001:4860:4860:0000:0000:0000:0000:8888/128";
-        string wgCompressedAllowed = "2001:4860:4860::8888/128,0.0.0.0/0";
-        var wgExpandedAddresses = CollectorType.ParseProxyLine(
-            validWgLink.Replace("ip=10.0.0.2%2F32", "ip=" + Uri.EscapeDataString(wgExpandedIp), StringComparison.Ordinal)
-                + "&allowedips=" + Uri.EscapeDataString(wgExpandedAllowed));
-        var wgCompressedAddresses = CollectorType.ParseProxyLine(
-            validWgLink.Replace("ip=10.0.0.2%2F32", "ip=" + Uri.EscapeDataString(wgCompressedIp), StringComparison.Ordinal)
-                + "&allowedips=" + Uri.EscapeDataString(wgCompressedAllowed));
-        Checks.That(wgExpandedAddresses is not null && wgCompressedAddresses is not null,
-            "WireGuard profiles with expanded and compressed IPv6 forms parse");
-        Checks.Equal(wgExpandedAddresses!.EndpointPortKey, wgCompressedAddresses!.EndpointPortKey,
-            "WireGuard identity canonicalizes IPv6 spellings and list ordering");
-
-        var wgDifferentReserved = CollectorType.ParseProxyLine(validWgLink + "&reserved=1%2C2%2C3");
-        var wgOtherReserved = CollectorType.ParseProxyLine(validWgLink + "&reserved=1%2C2%2C4");
-        Checks.That(wgDifferentReserved is not null && wgOtherReserved is not null &&
-                    wgDifferentReserved.EndpointPortKey == wgOtherReserved.EndpointPortKey &&
-                    wgDifferentReserved.ProfileKey != wgOtherReserved.ProfileKey,
-            "WireGuard reserved-byte changes remain distinct connection profiles on one endpoint");
-        var wgReservedExportA = CollectorType.TryParseWireguardInfo(
-            validWgLink + "&reserved=1%2C2%2C3");
-        var wgReservedExportB = CollectorType.TryParseWireguardInfo(
-            validWgLink + "&reserved=1%2C2%2C4");
-        Checks.That(wgReservedExportA is not null && wgReservedExportB is not null &&
-                    CollectorType.GetWireguardConfProfileKey(wgReservedExportA) ==
-                    CollectorType.GetWireguardConfProfileKey(wgReservedExportB) &&
-                    CollectorType.GetWireguardProfileKey(wgReservedExportA) !=
-                    CollectorType.GetWireguardProfileKey(wgReservedExportB),
-            "reserved-byte peers remain distinct in Clash but share one standard .conf identity");
-
-        var wgOutputPreferencesA = CollectorType.TryParseWireguardInfo(wgLocalPreferencesA);
-        var wgOutputPreferencesB = CollectorType.TryParseWireguardInfo(wgLocalPreferencesB);
-        Checks.That(wgOutputPreferencesA is not null && wgOutputPreferencesB is not null,
-            "WireGuard DNS/MTU variants remain exportable");
-        Checks.Equal(
-            CollectorType.GetWireguardEndpointPortKey(wgOutputPreferencesA!),
-            CollectorType.GetWireguardEndpointPortKey(wgOutputPreferencesB!),
-            "WireGuard endpoint reachability identity remains host+port");
-        Checks.Equal(CollectorType.GetWireguardProfileKey(wgOutputPreferencesA!),
-            CollectorType.GetWireguardProfileKey(wgOutputPreferencesB!),
-            "WireGuard export dedup ignores local DNS/MTU preferences");
-        string alternateWgPrivateKey = Convert.ToBase64String(Enumerable.Repeat((byte)7, 32).ToArray());
-        var wgDifferentKeys = CollectorType.TryParseWireguardInfo(
-            validWgLink.Replace(
-                Uri.EscapeDataString(validWgPrivateKey),
-                Uri.EscapeDataString(alternateWgPrivateKey),
-                StringComparison.Ordinal));
-        Checks.That(wgDifferentKeys is not null &&
-                    CollectorType.GetWireguardEndpointPortKey(wgOutputPreferencesA!) ==
-                    CollectorType.GetWireguardEndpointPortKey(wgDifferentKeys) &&
-                    CollectorType.GetWireguardProfileKey(wgOutputPreferencesA!) !=
-                    CollectorType.GetWireguardProfileKey(wgDifferentKeys),
-            "WireGuard key alternatives share endpoint identity but remain distinct public profiles");
-
-        var wgDifferentPsk = CollectorType.TryParseWireguardInfo(
-            validWgLink + "&psk=" + Uri.EscapeDataString(Convert.ToBase64String(Enumerable.Repeat((byte)9, 32).ToArray())));
-        Checks.That(wgDifferentPsk is not null &&
-                    CollectorType.GetWireguardEndpointPortKey(wgOutputPreferencesA!) ==
-                    CollectorType.GetWireguardEndpointPortKey(wgDifferentPsk) &&
-                    CollectorType.GetWireguardProfileKey(wgOutputPreferencesA!) !=
-                    CollectorType.GetWireguardProfileKey(wgDifferentPsk),
-            "WireGuard preshared-key alternatives remain distinct export profiles");
-
-        string fullWireguardConf =
-            "[Interface]\r\n" +
-            $"PrivateKey = {validWgPrivateKey}\r\n" +
-            "Address = 10.0.0.2/32, fd00::2/128 # keep both interface addresses\r\n" +
-            "DNS = 1.1.1.1, 2606:4700:4700::1111\r\n" +
-            "MTU = 1380\r\n" +
-            "\r\n[Peer]\r\n" +
-            $"PublicKey = {validWgPublicKey}\r\n" +
-            "Endpoint = [2001:4860:4860::8888]:51820\r\n" +
-            "AllowedIPs = 0.0.0.0/0, ::/0\r\n" +
-            "PersistentKeepalive = 17\r\n";
-        string fullWireguardLink = "wireguard://" +
-            Convert.ToBase64String(Encoding.UTF8.GetBytes(fullWireguardConf));
-        var parsedFullWireguardConf = CollectorType.TryParseWireguardInfo(fullWireguardLink);
-        Checks.That(parsedFullWireguardConf is not null,
-            "a base64-encoded full WireGuard conf is parsed");
-        Checks.Equal("10.0.0.2/32, fd00::2/128", parsedFullWireguardConf!.Address,
-            "full WireGuard conf parsing preserves every comma-separated interface address");
-        Checks.Equal("1.1.1.1, 2606:4700:4700::1111", parsedFullWireguardConf.Dns,
-            "full WireGuard conf parsing preserves every comma-separated DNS server");
-        Checks.Equal<int?>(17, parsedFullWireguardConf.PersistentKeepalive,
-            "full WireGuard conf parsing preserves the source PersistentKeepalive value");
-        Checks.Equal<int?>(1380, parsedFullWireguardConf.Mtu,
-            "full WireGuard conf parsing preserves the source MTU");
-        string rebuiltWireguardConf = CollectorType.BuildWireguardConf(parsedFullWireguardConf);
-        Checks.That(rebuiltWireguardConf.Contains("Address = 10.0.0.2/32, fd00::2/128") &&
-                    rebuiltWireguardConf.Contains("DNS = 1.1.1.1, 2606:4700:4700::1111") &&
-                    rebuiltWireguardConf.Contains("MTU = 1380") &&
-                    rebuiltWireguardConf.Contains("PersistentKeepalive = 17"),
-            "rebuilt WireGuard conf retains multi-value fields, MTU and keepalive");
-        string keepaliveYaml = CollectorType.SerializeWireguardClashYaml(new[]
-        {
-            CollectorType.BuildWireguardClashProxy("wg-explicit", parsedFullWireguardConf)
-        });
-        Checks.That(keepaliveYaml.Contains("persistent-keepalive: 17", StringComparison.Ordinal),
-            "Mihomo WireGuard YAML preserves an explicit source keepalive value");
-
-        var noKeepaliveParsed = CollectorType.TryParseWireguardInfo(validWgLink);
-        Checks.That(noKeepaliveParsed is not null, "WireGuard link without keepalive remains valid");
-        var noKeepaliveInfo = noKeepaliveParsed!;
-        Checks.Equal<int?>(null, noKeepaliveInfo.PersistentKeepalive,
-            "missing source keepalive remains absent instead of inventing a default");
-        string noKeepaliveConf = CollectorType.BuildWireguardConf(noKeepaliveInfo);
-        string noKeepaliveYaml = CollectorType.SerializeWireguardClashYaml(new[]
-        {
-            CollectorType.BuildWireguardClashProxy("wg-no-keepalive", noKeepaliveInfo)
-        });
-        Checks.That(!noKeepaliveConf.Contains("PersistentKeepalive", StringComparison.Ordinal) &&
-                    !noKeepaliveYaml.Contains("persistent-keepalive", StringComparison.Ordinal),
-            "both WireGuard exports omit keepalive when the source omits it");
-
-        var zeroKeepaliveParsed = CollectorType.TryParseWireguardInfo(validWgLink + "&keepalive=0");
-        Checks.That(zeroKeepaliveParsed is not null, "WireGuard link with explicit zero keepalive remains valid");
-        var zeroKeepaliveInfo = zeroKeepaliveParsed!;
-        Checks.Equal<int?>(0, zeroKeepaliveInfo.PersistentKeepalive,
-            "explicit zero keepalive is distinct from an absent value");
-        Checks.That(CollectorType.BuildWireguardConf(zeroKeepaliveInfo)
-                        .Contains("PersistentKeepalive = 0", StringComparison.Ordinal) &&
-                    CollectorType.SerializeWireguardClashYaml(new[]
-                        { CollectorType.BuildWireguardClashProxy("wg-zero", zeroKeepaliveInfo) })
-                        .Contains("persistent-keepalive: 0", StringComparison.Ordinal),
-            "both WireGuard exports preserve an explicit zero keepalive");
-        Checks.Equal("001 Netherlands - Amsterdam 103.1.213.21-2802.conf",
-            CollectorType.BuildWireguardConfFileName(1, "Netherlands - Amsterdam | 103.1.213.21:2802"),
-            "WireGuard filenames keep the endpoint and port separated and readable");
-
-        string multiplePeerConf = fullWireguardConf +
-            $"\r\n[Peer]\r\nPublicKey = {validWgPublicKey}\r\n" +
-            "Endpoint = 192.0.2.10:51820\r\nAllowedIPs = 10.0.0.0/8\r\n";
-        string multiplePeerLink = "wireguard://" +
-            Convert.ToBase64String(Encoding.UTF8.GetBytes(multiplePeerConf));
-        Checks.That(CollectorType.TryParseWireguardInfo(multiplePeerLink) is null,
-            "multi-peer WireGuard profiles are rejected instead of silently truncating later peers");
-
-        var wireguardDefaultPort = CollectorType.ParseProxyLine(
-            "wireguard://privatekey@wg.example.net?pk=serverpub");
-        Checks.That(wireguardDefaultPort is not null, "portless WireGuard URI parses");
-        Checks.Equal("51820", wireguardDefaultPort!.Port,
-            "portless WireGuard URI uses the protocol default rather than generic TLS port 443");
-        var wgAliasDefaultPort = CollectorType.ParseProxyLine(
-            "wg://privatekey@wg.example.net?pk=serverpub");
-        Checks.That(wgAliasDefaultPort is not null, "portless wg alias parses");
-        Checks.Equal("51820", wgAliasDefaultPort!.Port,
-            "portless wg alias uses the WireGuard protocol default");
 
         string ssrPasswordB64 = Convert.ToBase64String(Encoding.UTF8.GetBytes("secret"))
             .TrimEnd('=').Replace('+', '-').Replace('/', '_');
@@ -1076,10 +886,6 @@ internal static class Program
         {
             Proto = "hysteria2", Network = "udp"
         }), "Hysteria2 is grouped with QUIC transports");
-        Checks.Equal("native", CollectorType.GetOuterSecurityCategory(new ProxyCollector.Collector.FinalProxy
-        {
-            Proto = "wireguard", Network = "udp"
-        }), "WireGuard is classified as protocol-native tunnel security");
         Checks.That(CollectorType.ParseProxyLine(
             "vmess://not-a-uuid@valid-vmess.example.net:443?security=tls") is not null,
             "short custom VMess IDs remain valid as documented by Xray");
@@ -1607,158 +1413,6 @@ internal static class Program
             "https://example.net/profile-feed");
         Checks.Equal(1, slashHeaderProfile.Count,
             "extensionless sing-box JSON with //profile metadata headers is parsed");
-        const string singboxEndpointWireguard = """
-        {
-          "endpoints": [
-            {
-              "type": "wireguard", "tag": "modern-wg",
-              "address": "10.0.0.2/32",
-              "private_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-              "peers": [
-                {
-                  "address": "wg.example.net", "port": 51820,
-                  "public_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-                  "pre_shared_key": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=",
-                  "allowed_ips": "0.0.0.0/0, ::/0",
-                  "persistent_keepalive_interval": 25,
-                  "reserved": "AQID"
-                }
-              ]
-            }
-          ]
-        }
-        """;
-        var modernEndpointWireguard = CollectorType.DecodeAndExtractLines(
-            singboxEndpointWireguard, "https://example.net/singbox-endpoint.json");
-        Checks.Equal(1, modernEndpointWireguard.Count,
-            "sing-box 1.11+ WireGuard endpoints are converted to share links");
-        Checks.That(CollectorType.IsValidWireguardLink(modernEndpointWireguard.Single()),
-            "modern sing-box WireGuard endpoint conversion preserves scalar address/allowed IPs and base64 reserved bytes");
-        Checks.That(modernEndpointWireguard.Single().Contains("reserved=1%2C2%2C3", StringComparison.Ordinal),
-            "base64 sing-box reserved bytes are converted to three numeric reserved bytes");
-        Checks.That(modernEndpointWireguard.Single().Contains("keepalive=25", StringComparison.Ordinal),
-            "modern sing-box WireGuard peer keepalive is preserved");
-        string singboxZeroKeepalive = singboxEndpointWireguard.Replace(
-            "\"persistent_keepalive_interval\": 25", "\"persistent_keepalive_interval\": 0",
-            StringComparison.Ordinal);
-        var zeroSingboxKeepaliveLinks = CollectorType.DecodeAndExtractLines(
-            singboxZeroKeepalive, "https://example.net/singbox-zero-keepalive.json");
-        Checks.That(zeroSingboxKeepaliveLinks.Single().Contains("keepalive=0", StringComparison.Ordinal),
-            "sing-box conversion preserves an explicitly configured zero keepalive");
-        const string singboxScalarEndpointWireguard = """
-        {
-          "endpoints": [
-            {
-              "type": "wireguard", "tag": "modern-wg-scalar",
-              "address": "10.0.0.2/32",
-              "private_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-              "peers": {
-                "address": "wg.example.net", "port": 51820,
-                "public_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-                "allowed_ips": "0.0.0.0/0",
-                "reserved": []
-              }
-            }
-          ]
-        }
-        """;
-        var scalarEndpointWireguard = CollectorType.DecodeAndExtractLines(
-            singboxScalarEndpointWireguard, "https://example.net/singbox-endpoint-scalar.json");
-        Checks.Equal(1, scalarEndpointWireguard.Count,
-            "sing-box single-item endpoint peer arrays may be represented by scalar objects/strings");
-        Checks.That(CollectorType.IsValidWireguardLink(scalarEndpointWireguard.Single()),
-            "scalar single-item WireGuard fields still produce a valid link");
-        string encodedModernEndpoint = Convert.ToBase64String(
-            Encoding.UTF8.GetBytes(singboxEndpointWireguard));
-        var base64ModernEndpoint = CollectorType.DecodeAndExtractLines(
-            encodedModernEndpoint, "https://example.net/singbox-endpoint.txt");
-        Checks.Equal(1, base64ModernEndpoint.Count,
-            "base64-encoded modern sing-box endpoint documents are decoded before format dispatch");
-        var base64ModernEndpointWithMetadata = CollectorType.DecodeAndExtractLines(
-            "#subscription-userinfo: upload=0; download=0; total=1073741824; expire=2546249531\n" +
-            "#support-url: https://example.net/support\n" + encodedModernEndpoint,
-            "https://example.net/singbox-endpoint.txt");
-        Checks.Equal(1, base64ModernEndpointWithMetadata.Count,
-            "metadata-prefixed base64 sing-box endpoints are decoded after stripping metadata headers");
-
-        const string singboxLegacyWireguard = """
-        {
-          "outbounds": [
-            {
-              "type": "wireguard", "tag": "legacy-wg",
-              "server": "wg.example.net", "server_port": 51820,
-              "local_address": ["10.0.0.2/32"],
-              "private_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-              "peer_public_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-              "pre_shared_key": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=",
-              "allowed_ips": ["0.0.0.0/0"], "reserved": [1, 2, 3]
-            }
-          ]
-        }
-        """;
-        var legacyOutboundWireguard = CollectorType.DecodeAndExtractLines(
-            singboxLegacyWireguard, "https://example.net/singbox-outbound.json");
-        Checks.Equal(1, legacyOutboundWireguard.Count,
-            "deprecated sing-box WireGuard outbounds are still converted");
-        Checks.That(CollectorType.IsValidWireguardLink(legacyOutboundWireguard.Single()),
-            "legacy sing-box WireGuard outbound preserves endpoint and key material");
-        const string singboxMultiPeerWireguard = """
-        {
-          "outbounds": [
-            {
-              "type": "wireguard", "tag": "multi-wg",
-              "server": "ignored-root.example.net", "server_port": 51999,
-              "local_address": ["10.0.0.2/32"],
-              "private_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-              "peer_public_key": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=",
-              "pre_shared_key": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=",
-              "reserved": [1, 2, 3],
-              "peers": [
-                {
-                  "server": "peer-one.example.net", "server_port": 51820,
-                  "public_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-                  "allowed_ips": ["0.0.0.0/0"], "reserved": []
-                },
-                {
-                  "server": "peer-two.example.net", "server_port": 51821,
-                  "public_key": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=",
-                  "allowed_ips": ["0.0.0.0/0"]
-                }
-              ]
-            }
-          ]
-        }
-        """;
-        var multiPeerWireguard = CollectorType.DecodeAndExtractLines(
-            singboxMultiPeerWireguard, "https://example.net/singbox-multi-peer.json");
-        Checks.Equal(2, multiPeerWireguard.Count,
-            "sing-box multi-peer WireGuard outbounds produce one node per peer");
-        Checks.That(multiPeerWireguard.Any(link => link.Contains("@peer-one.example.net:51820", StringComparison.Ordinal)) &&
-                    multiPeerWireguard.Any(link => link.Contains("@peer-two.example.net:51821", StringComparison.Ordinal)),
-            "multi-peer conversion uses each peer's own endpoint rather than ignored root fields");
-        Checks.That(multiPeerWireguard.All(link => !link.Contains("psk=", StringComparison.Ordinal)),
-            "root-level pre-shared keys are not incorrectly copied into multi-peer configurations");
-        Checks.That(multiPeerWireguard.All(link => link.Contains("reserved=1%2C2%2C3", StringComparison.Ordinal)),
-            "empty or omitted per-peer reserved arrays inherit the sing-box outbound-level reserved bytes");
-
-        const string amneziaSingboxWireguard = """
-        {
-          "outbounds": [
-            {
-              "type": "wireguard", "tag": "amnezia-wg",
-              "server": "wg.example.net", "server_port": 51820,
-              "local_address": ["10.0.0.2/32"],
-              "private_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-              "peer_public_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-              "allowed_ips": ["0.0.0.0/0"], "fake_packets": "1-10"
-            }
-          ]
-        }
-        """;
-        Checks.Equal(0, CollectorType.DecodeAndExtractLines(
-            amneziaSingboxWireguard, "https://example.net/amnezia-singbox.json").Count,
-            "Amnezia-specific WireGuard JSON is rejected rather than downgraded");
-
         var malformedTrailingJson = CollectorType.DecodeAndExtractLines(
             "//profile-title: test\n" + simpleSingboxProfile + "\n1",
             "https://example.net/malformed-profile");
@@ -1839,7 +1493,9 @@ internal static class Program
         Checks.Equal(ss!.EndpointPortKey, ssSchemeAlias!.EndpointPortKey,
             "ss:// and shadowsocks:// aliases share the same endpoint identity");
         Checks.Equal(ss.ProfileKey, ssSchemeAlias.ProfileKey,
-            "ss:// and shadowsocks:// aliases share the same complete connection profile");
+            "stage 1 normalizes the collector's ss:// and shadowsocks:// alias spelling");
+        Checks.That(ss.NekoBoxProfileKey != ssSchemeAlias.NekoBoxProfileKey,
+            "stage 2 keeps shadowsocks:// separate because NekoBox+ does not import it as an ss:// bean");
 
         const string mieruSimpleShare =
             "mierus://alice:Pass%40Word@mieru.example.net?handshake-mode=HANDSHAKE_NO_WAIT&mtu=1400&multiplexing=MULTIPLEXING_HIGH&port=6666&port=9998-9999&profile=default&protocol=TCP&protocol=UDP&traffic-pattern=GgQIARAK#Mieru%20edge";
@@ -1955,22 +1611,24 @@ internal static class Program
         var localNoiseA = CollectorType.ParseProxyLine(
             "vless://same-secret@profile-normalization.example.net:443?security=tls&type=ws&sni=front-one.example.net&path=%2Fedge&dns=1.1.1.1&mtu=1280&name=source-a");
         var localNoiseB = CollectorType.ParseProxyLine(
-            "VLESS://same-secret@PROFILE-NORMALIZATION.example.net.:0443?security=TLS&path=%2Fedge&type=WS&sni=FRONT-ONE.EXAMPLE.NET&mtu=1280&dns=1.1.1.1&name=source-b");
+            "VLESS://same-secret@PROFILE-NORMALIZATION.example.net.:0443?security=tls&path=%2Fedge&type=ws&sni=front-one.example.net&mtu=1280&dns=1.1.1.1&name=source-b");
         Checks.That(localNoiseA is not null && localNoiseB is not null &&
                     localNoiseA!.ProfileKey == localNoiseB.ProfileKey,
             "display labels, query order and equivalent URI casing do not split one VLESS profile");
         var changedClientSettings = CollectorType.ParseProxyLine(
             "vless://same-secret@profile-normalization.example.net:443?security=tls&type=ws&sni=front-one.example.net&path=%2Fedge&dns=8.8.8.8&mtu=1420&name=source-a");
         Checks.That(changedClientSettings is not null &&
-                    localNoiseA!.ProfileKey != changedClientSettings.ProfileKey,
-            "generic proxy DNS/MTU options remain distinct when their connection semantics may vary");
+                    localNoiseA!.ProfileKey == changedClientSettings.ProfileKey,
+            "stage 1 ignores DNS/MTU/name fields outside the twelve-field identity");
+        Checks.Equal(localNoiseA.NekoBoxProfileKey, changedClientSettings.NekoBoxProfileKey,
+            "stage 2 uses only NekoBox's endpoint and display type");
         var opaqueHostHeaderPlain = CollectorType.ParseProxyLine(
             "vless://same-secret@profile-normalization.example.net:80?path=/vless/&security=&encryption=none&host=---@FREEV2RNG&type=ws");
         var opaqueHostHeaderStylized = CollectorType.ParseProxyLine(
             "vless://same-secret@profile-normalization.example.net:80?path=/vless/&security=&encryption=none&host=---@𝐅𝐑𝐄𝐄V𝟐RNG&type=ws");
         Checks.That(opaqueHostHeaderPlain is not null && opaqueHostHeaderStylized is not null &&
-                    opaqueHostHeaderPlain.ProfileKey != opaqueHostHeaderStylized.ProfileKey,
-            "non-DNS WebSocket Host values remain distinct when IDNA rejects them");
+                    opaqueHostHeaderPlain.ProfileKey == opaqueHostHeaderStylized.ProfileKey,
+            "WebSocket Host headers are outside the requested stage-1 identity fields");
         const string noisyHostHeader = "ov-germany1.09vpn.com👉🆔freenettir📡🇩🇪®️Germany©️Limburg";
         const string asciiLookalikeHostHeader = "ov-germany1.09vpn.comfreenettirGermanyLimburg";
         Checks.Equal(noisyHostHeader.ToLowerInvariant(),
@@ -1984,8 +1642,8 @@ internal static class Program
         var asciiLookalikeHostProfile = CollectorType.ParseProxyLine(
             "vless://18535741-e8b3-4b43-9348-785b55936751@57.129.41.216:80?path=%2Fvless%2F&security=none&encryption=none&host=ov-germany1.09vpn.comfreenettirGermanyLimburg&type=ws");
         Checks.That(noisyHostProfile is not null && asciiLookalikeHostProfile is not null &&
-                    noisyHostProfile.ProfileKey != asciiLookalikeHostProfile.ProfileKey,
-            "symbol-bearing and ASCII-lookalike VLESS WebSocket Host configurations remain distinct");
+                    noisyHostProfile.ProfileKey == asciiLookalikeHostProfile.ProfileKey,
+            "unlisted WebSocket Host values do not affect stage-1 identity");
         var omittedDefaultPort = CollectorType.ParseProxyLine(
             "vless://same-secret@profile-normalization.example.net?security=tls&type=ws&sni=front-one.example.net&path=%2Fedge&fp=chrome");
         var explicitDefaultPort = CollectorType.ParseProxyLine(
@@ -2078,7 +1736,7 @@ internal static class Program
             Checks.Equal("endpoint.example.net",
                 CollectorType.ResolveEffectiveSni(tlsNativeProtocol, "endpoint.example.net", "", ""),
                 $"{tlsNativeProtocol} uses its endpoint hostname as implicit TLS SNI");
-        foreach (string nonTlsProtocol in new[] { "socks5", "wireguard", "mieru", "brook", "snell" })
+        foreach (string nonTlsProtocol in new[] { "socks5", "mieru", "brook", "snell" })
             Checks.Equal("",
                 CollectorType.ResolveEffectiveSni(nonTlsProtocol, "endpoint.example.net", "", ""),
                 $"{nonTlsProtocol} does not gain an implicit TLS SNI from its endpoint");
@@ -3189,40 +2847,6 @@ internal static class Program
             "Clash YAML custom VLESS IDs containing spaces, Unicode and @ remain parseable");
         Checks.Equal("Telegram🇨🇳 @WangCai2", flatCustomVlessNode!.Credential,
             "Clash YAML custom VLESS ID survives URI escaping and decoding without truncation");
-
-        var wireguardClash = $"""
-        proxies:
-          - name: block-wireguard
-            type: wireguard
-            server: wg.example.net
-            port: 51820
-            ip: 10.0.0.2/32
-            private-key: {validWgPrivateKey}
-            public-key: {validWgPublicKey}
-            dns:
-              - 1.1.1.1
-            allowed-ips:
-              - 0.0.0.0/0
-              - "::/0"
-            reserved: [1, 2, 3]
-            persistent-keepalive: 19
-        """;
-        var convertedWireguard = CollectorType.DecodeAndExtractLines(
-            wireguardClash, "https://example.net/wireguard.yaml");
-        Checks.Equal(1, convertedWireguard.Count,
-            "block-style Clash WireGuard entries are converted instead of silently skipped");
-        Checks.That(convertedWireguard.Single().StartsWith("wireguard://", StringComparison.Ordinal) &&
-                    CollectorType.IsValidWireguardLink(convertedWireguard.Single()),
-            "converted Clash WireGuard URI preserves valid keys, endpoint, addresses, allowed IPs, and reserved bytes");
-        Checks.That(convertedWireguard.Single().Contains("keepalive=19", StringComparison.Ordinal),
-            "Clash/Mihomo input conversion preserves persistent-keepalive");
-
-        var amneziaWireguardClash = wireguardClash.Replace(
-            "reserved: [1, 2, 3]", "reserved: [1, 2, 3]\n    amnezia-wg-option: 4");
-        var convertedAmneziaWireguard = CollectorType.DecodeAndExtractLines(
-            amneziaWireguardClash, "https://example.net/amnezia-wireguard.yaml");
-        Checks.Equal(0, convertedAmneziaWireguard.Count,
-            "AmneziaWG entries are not downgraded when the exporter cannot preserve their extra options");
 
         var allAddressAttempts = CollectorType.GetProbeAddressAttempts(new[]
         {

@@ -12,25 +12,26 @@ The collector restores `sub/` and `state/` from `outputs` before a full run. It
 validates the newly generated tree before publishing. The output branch should be
 initialized before removing the checked-in snapshot from `main`.
 
-## Effective connection-profile deduplication and endpoint safety
+## Two-stage deduplication and endpoint safety
 
-FastNodes uses two related identities for different jobs:
+FastNodes applies the same two ordered identity stages throughout the collector, outputs, history, fallback files, and independent validator:
 
-- **Endpoint identity:** normalized advertised host/IP + port. It drives DNS, reserved-address and TCP safety checks, and endpoint reachability grouping. DNS hostnames are lowercased/IDNA-normalized and trailing dots are removed; IP literals are canonicalized, including IPv4-mapped IPv6. A hostname is not merged with an IP literal merely because DNS currently resolves it there. Mieru retains its full port binding.
-- **Effective connection-profile identity:** endpoint identity + canonical protocol + connection-affecting settings. It drives master-catalogue deduplication, profile history, verification history, category outputs, fallback feeds, and subscription validation.
+- **Endpoint safety identity:** normalized advertised host/IP + port. It is used for DNS, reserved-address and TCP safety checks, and endpoint reachability grouping. DNS hostnames are normalized and trailing dots removed; IP literals are canonicalized. A hostname is not merged with an IP literal just because DNS currently resolves it there.
+- **Stage 1 — FastNodes strict profile identity:** exactly twelve parsed fields, in order: normalized protocol, host, port, credential, transport, security, SNI, path, REALITY public key, REALITY short ID, flow, and obfs password. Do not add VLESS encryption, fingerprint, ALPN, WS Host, DNS/MTU, display metadata, or unknown URI options.
+- **Stage 2 — NekoBox Remove duplicates:** for imported URI beans, the key is the literal concatenation `serverAddress + serverPort + displayType`. This intentionally ignores credentials and connection settings not present in NekoBox's key. The collector walks Stage-1 winners in source/line order and keeps the first item for each key, exactly matching NekoBox's `LinkedHashSet<Deduplication>` behavior. ConfigBean's `config` special case does not apply to FastNodes URI share links.
 
-Different ports, protocols, credentials, SNI, transports, paths, TLS/REALITY settings, VLESS Encryption, plugins, and other meaningful connection options remain separate profiles on one endpoint. Display-only labels do not create extra nodes. Generic DNS and MTU options remain significant because client behavior may vary. WireGuard specifically treats Interface Address, DNS, MTU and PersistentKeepalive as local-only, while private/public/preshared keys, AllowedIPs and reserved bytes remain identity-bearing. Unknown URI options stay significant unless explicitly classified as local/presentation-only.
+Stage 2 is intentionally coarse. For example, two VLESS links with the same server host and port collapse even when their UUID, SNI, transport, path, or security differs, because NekoBox's built-in action compares only endpoint address, port, and display type. Different display types or different ports remain separate.
 
-The first valid candidate for each effective profile in configured source-list order wins. Fetching remains concurrent, but results are replayed in source-list order and original line order. Later equivalent copies may increase distinct-source corroboration, but cannot replace the winning link or transfer verification/source-tested evidence. Different effective profiles at the same endpoint are independently eligible for verification/export.
+All publication and historical identity paths must use Stage 2 after the two passes. Stage-1 counters/source corroboration may continue to describe strict twelve-field profiles; later Stage-2 duplicates are discarded and must not transfer verification evidence or inflate the first winner's source count. The first winner is never replaced by a later duplicate. Endpoint-level DNS/TCP safety remains independent of both profile keys.
 
-## Source order and source-quality metrics
+## Source order and source-quality metrics## Source order and source-quality metrics
 
 The URL list in `.github/workflows/collect.yml` is a static, maintenance-managed
 priority snapshot. A production collection updates source-health history, but does
 not automatically rewrite the URL order. Fetches run in parallel; parsing/replay is
 serial in configured URL order and source line order.
 
-The source-health report keeps three distinct signals, all measured using the complete effective connection-profile key:
+The source-health report keeps three distinct signals measured at stage 1 using the strict FastNodes profile key. The collector separately logs how many stage-1 winners stage 2 collapses into the final NekoBox catalogue:
 
 - `advertised_unique`: distinct valid canonical connection profiles within one
   feed. This is independent of source-list order. Summing it across feeds counts
@@ -49,7 +50,7 @@ independent corroborator. Trend history is scoped to an explicit identity-policy
 version. When identity changes, incompatible prior snapshots are reset rather than
 mixed; wait for fresh same-policy runs before using long-term averages/classifications.
 
-DNS remains active for safety, GeoIP and address-family classification; it does not merge advertised hostnames with resolved IP literals. Source-health metrics and catalogue/output dedup use effective connection-profile identity, while network-safety checks remain endpoint-based. Presence/TLS/Xray history and the independent Python output validator must use the same effective-profile policy. When the identity version changes, do not guess a mapping from old endpoint/profile hashes to the new key; let old records age out and rebuild streaks.
+DNS remains active for safety, GeoIP and address-family classification; it does not merge advertised hostnames with resolved IP literals. Source-health advertised/first-winner counters describe stage 1; catalogue/output dedup, presence/TLS/Xray history and the independent Python output validator use the final NekoBox identity. Network-safety checks remain endpoint-based. When the identity version changes, do not guess a mapping from old endpoint/profile hashes to the new key; let old records age out and rebuild streaks.
 
 ## Recommended GitHub settings
 
@@ -82,16 +83,14 @@ publication.
 The output snapshot stores `state/endpoint-identity-version.txt` alongside the
 generated feeds and history. The workflow reads this marker before collection,
 records it in the temporary output baseline, then writes the current value
-(`connection-profile-v3`) before running the health gate.
+(`nekobox-remove-duplicates-v1`) before running the health gate.
 
 A missing/legacy marker compared with the current marker activates a migration-only
 Everything retention floor of 35% for that collection. This is intentionally lower
-than the normal same-policy 65% floor because the effective-profile policy merges
-known local-preference/display-only variants while preserving genuinely different
-connection configurations.
+than the normal same-policy 65% floor because the new version replaces prior identity hashes with the twelve-field Stage 1 key and the exact NekoBox Remove duplicates Stage 2 key.
 The absolute 10,000-line Everything minimum, top-feed minimum, per-file size ceiling,
 generated-subscription validation, and final Cloudflare/WARP audit are not bypassed.
-After a validated snapshot containing `connection-profile-v3` is published,
+After a validated snapshot containing `nekobox-remove-duplicates-v1` is published,
 the normal 65% retention floor applies again. If the run fails before publication,
 the old marker remains on `outputs` and the migration allowance remains pending.
 The currently published snapshot is still the old `canonical-host-port-v1`

@@ -82,7 +82,7 @@ namespace ProxyCollector.Collector
             "vmess", "vless", "trojan", "ss", "shadowsocks", "ssr",
             "hysteria", "hysteria2", "hy2", "tuic",
             "naive", "anytls", "brook", "snell", "juicity", "mieru", "mierus",
-            "wireguard", "wg", "socks5", "socks4", "socks"
+            "socks5", "socks4", "socks"
         };
 
         // One source of truth for scheme matching — previously the same alternation was
@@ -439,9 +439,8 @@ namespace ProxyCollector.Collector
             return 8;
         }
 		
-        // Per-source yield accounting. Unique counts first-winner connection profiles
-        // entries; Corroborated counts endpoint/source-group associations where this feed
-        // added a genuinely distinct upstream group to an already selected endpoint.
+        // Per-source yield accounting. Unique and Corroborated describe stage-1
+        // FastNodes profiles; the NekoBox final collapse is reported separately.
         // These are separate signals: a source can add no new winner but still corroborate.
         // ====================== LOGGING ======================
         private static void Log(string msg, ConsoleColor color = ConsoleColor.White)
@@ -934,9 +933,7 @@ namespace ProxyCollector.Collector
                 }
             }
             if (remark.Contains("cloudflare", StringComparison.OrdinalIgnoreCase)) return true;
-            if (IsWarpMetadata(remark)) return true;
-            return NormalizeProto(p.Protocol) == "wireguard" &&
-                   link.Contains("cloudflareclient", StringComparison.OrdinalIgnoreCase);
+            return IsWarpMetadata(remark);
         }
 
         internal static bool IsCloudflareFinal(FinalProxy p)
@@ -1340,13 +1337,13 @@ namespace ProxyCollector.Collector
 
             GroupStart("🧹 Step 2/5 — Parsing & smart dedup");
             LogInfo("🧹 Parsing & smart dedup...");
-            // One canonical identity per full connection profile. EndpointPortKey remains
+            // Stage 1 uses the strict FastNodes profile identity. EndpointPortKey remains
             // separate for endpoint-level DNS/TCP safety checks and grouping.
             var byProfile = new Dictionary<string, ParsedProxy>(StringComparer.Ordinal);
             var profileSources = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
             var uniqueProxies = new List<ParsedProxy>();
             int processed = 0, badHostFiltered = 0, placeholderFiltered = 0,
-                emptyCredFiltered = 0, invalidWireguardFiltered = 0, duplicateProfiles = 0;
+                emptyCredFiltered = 0, duplicateProfiles = 0;
 
             foreach (var url in urls)
             {
@@ -1374,12 +1371,6 @@ namespace ProxyCollector.Collector
                         string.IsNullOrEmpty(p.Credential)) { emptyCredFiltered++; continue; }
                     if (!int.TryParse(p.Port, out int portNum) || portNum <= 0 || portNum > 65535)
                     { badHostFiltered++; continue; }
-                    if (NormalizeProto(p.Protocol) == "wireguard" && !IsValidWireguardLink(p.BaseLink))
-                    {
-                        invalidWireguardFiltered++;
-                        continue;
-                    }
-
                     string key = p.ProfileKey;
                     if (advertisedProfiles.Add(key)) sourceStats[url].AdvertisedUnique++;
                     if (profileSources.TryGetValue(key, out var existingSources))
@@ -1410,11 +1401,26 @@ namespace ProxyCollector.Collector
                     (long)Stopwatch.GetElapsedTime(parseSourceStartedAt).TotalMilliseconds;
             }
 
+            // Stage 2 exactly mirrors NekoBox's Remove duplicates loop:
+            // iterate in existing order, keep the first bean for each
+            // serverAddress + serverPort + displayType key, and discard later matches.
+            int stage1UniqueCount = uniqueProxies.Count;
+            var nekoBoxSeen = new HashSet<string>(StringComparer.Ordinal);
+            var stage2Unique = new List<ParsedProxy>(stage1UniqueCount);
+            int duplicateNekoBoxProfiles = 0;
+            foreach (var candidate in uniqueProxies)
+            {
+                if (nekoBoxSeen.Add(candidate.NekoBoxProfileKey))
+                    stage2Unique.Add(candidate);
+                else
+                    duplicateNekoBoxProfiles++;
+            }
+            uniqueProxies = stage2Unique;
+
             sourceSpool.Dispose();
-            LogInfo($"After connection-profile dedup: {uniqueProxies.Count} unique profiles " +
-                    $"({duplicateProfiles} exact-profile repeats collapsed; " +
-                    $"{badHostFiltered} bad host/port, {placeholderFiltered} placeholder credential, " +
-                    $"{emptyCredFiltered} empty credential, {invalidWireguardFiltered} invalid WireGuard filtered)");
+            LogInfo($"Two-level dedup complete: FastNodes stage 1={stage1UniqueCount} strict profiles, " +
+                    $"NekoBox stage 2={uniqueProxies.Count} final profiles; " +
+                    $"{duplicateProfiles} stage-1 repeats and {duplicateNekoBoxProfiles} NekoBox duplicates removed.");
             GroupEnd();
 
             // v6.12: source yield report. Turns source-list maintenance from guesswork
@@ -1424,8 +1430,8 @@ namespace ProxyCollector.Collector
             //   Lines > 0 but Parsed == 0  → FORMAT GAP: the fetch worked but no parser
             //                                recognized the content — exactly how the
             //                                block-style Clash YAML hole stayed invisible
-            //   Unique                     → endpoints first contributed by this source
-            //   Corroborated               → endpoints additionally corroborated by a new upstream group
+            //   Unique                     → stage-1 FastNodes profiles first contributed by this source
+            //   Corroborated               → stage-1 profiles additionally corroborated by another source group
             GroupStart("📊 Source yield report");
             foreach (var kv in sourceStats.OrderByDescending(k => k.Value.Unique).Take(20))
                 LogInfo($"  {kv.Value.Unique,6} uniq {kv.Value.Parsed,7} parsed  {kv.Key}");
@@ -1608,8 +1614,8 @@ namespace ProxyCollector.Collector
                 {
                     Link = cleanLink, Proto = proto, CountryCode = cc,
                     Continent = continent, Remark = remark, Host = p.Host,
-                    Port = p.Port, NodeId = HistKey(p.ProfileKey),
-                    Credential = p.Credential, PresharedKey = p.PresharedKey,
+                    Port = p.Port, NodeId = HistKey(p.NekoBoxProfileKey),
+                    Credential = p.Credential,
                     Sni = p.Sni, Network = p.Network, Security = p.Security,
                     VlessEncryption = NormalizeVlessEncryption(p.VlessEncryption),
                     Path = p.Path, Flow = p.Flow, Pbk = p.Pbk, Sid = p.Sid,
@@ -1629,9 +1635,8 @@ namespace ProxyCollector.Collector
 
             // Defense in depth: the earlier ParsedProxy filter is the primary policy,
             // but the final output boundary also rejects Cloudflare/WARP-labelled entries.
-            // This catches converted YAML/WireGuard entries whose source metadata was not
-            // represented identically by the initial URI parser. All output files, including
-            // per-protocol files and both WireGuard export formats, are built from this list.
+            // This catches converted entries whose source metadata was not represented
+            // identically by the initial URI parser. All generated feeds share this list.
             int finalCloudflareDropped = finalProxies.RemoveAll(IsCloudflareFinal);
             if (finalCloudflareDropped > 0)
                 LogWarning($"Final-output Cloudflare/WARP safety filter dropped {finalCloudflareDropped} converted entries before any files were written.");
@@ -1667,7 +1672,7 @@ namespace ProxyCollector.Collector
         private const double MaxDropFraction = 0.20;
 
         private static readonly HashSet<string> UdpProtocols = new(StringComparer.OrdinalIgnoreCase)
-        { "hysteria", "hysteria2", "hy2", "tuic", "juicity", "wireguard", "wg" };
+        { "hysteria", "hysteria2", "hy2", "tuic", "juicity" };
 
         // Mieru permits TCP or UDP per port binding; transport is not fixed by scheme.
         internal static bool UsesUdpTransport(ParsedProxy proxy)
@@ -3048,7 +3053,7 @@ namespace ProxyCollector.Collector
             var seenNow = new HashSet<string>(StringComparer.Ordinal);
             foreach (var p in alive)
             {
-                string key = HistKey(p.ProfileKey);
+                string key = HistKey(p.NekoBoxProfileKey);
                 // Defensive first-wins handling for direct callers with repeated entries.
                 // A later duplicate does not own presence/stability state for this run.
                 if (!seenNow.Add(key))
@@ -3602,16 +3607,6 @@ namespace ProxyCollector.Collector
                         configuredOutbounds.ValueKind == JsonValueKind.Array)
                         outbounds = configuredOutbounds;
 
-                    // sing-box 1.11+ moved WireGuard from deprecated outbounds into
-                    // root endpoints. Convert supported WireGuard endpoints explicitly;
-                    // unsupported endpoint types are intentionally ignored.
-                    if (root.TryGetProperty("endpoints", out var endpoints) &&
-                        endpoints.ValueKind == JsonValueKind.Array)
-                    {
-                        foreach (var endpoint in endpoints.EnumerateArray())
-                            results.AddRange(ExtractWireguardJsonLinks(endpoint, modernEndpoint: true));
-                    }
-
                     // Some exporters wrap share links instead of complete sing-box outbounds.
                     // Keep raw URIs intact and defer protocol validation to the common pipeline.
                     if (root.TryGetProperty("entries", out var entries) &&
@@ -3640,11 +3635,6 @@ namespace ProxyCollector.Collector
                     {
                         if (!ob.TryGetProperty("type", out var typeEl)) continue;
                         string type = typeEl.GetString()?.ToLowerInvariant() ?? "";
-                        if (type == "wireguard")
-                        {
-                            results.AddRange(ExtractWireguardJsonLinks(ob, modernEndpoint: false));
-                            continue;
-                        }
                         if (type == "mieru")
                         {
                             results.AddRange(ExtractMieruJsonLinks(ob));
@@ -3839,185 +3829,6 @@ namespace ProxyCollector.Collector
             }
             catch { }
             return results.Distinct(StringComparer.Ordinal).ToList();
-        }
-
-        // Converts sing-box WireGuard profiles into one share link per peer.
-        // Legacy outbound profiles use local_address/server/peer_public_key; modern
-        // 1.11+ endpoints use address/peers.address/peers.public_key.
-        // Amnezia extensions are deliberately rejected because the generic URI format
-        // cannot preserve their additional packet obfuscation settings.
-        private static List<string> ExtractWireguardJsonLinks(JsonElement profile, bool modernEndpoint)
-        {
-            var results = new List<string>();
-            try
-            {
-                if (profile.ValueKind != JsonValueKind.Object ||
-                    !profile.TryGetProperty("type", out var type) ||
-                    type.ValueKind != JsonValueKind.String ||
-                    !type.GetString()!.Equals("wireguard", StringComparison.OrdinalIgnoreCase))
-                    return results;
-
-                static bool HasUnsupportedAmneziaFields(JsonElement item)
-                    => item.ValueKind == JsonValueKind.Object &&
-                       item.EnumerateObject().Any(property =>
-                           property.Name.StartsWith("amnezia-", StringComparison.OrdinalIgnoreCase) ||
-                           property.Name.Equals("fake_packets", StringComparison.OrdinalIgnoreCase));
-
-                if (HasUnsupportedAmneziaFields(profile)) return results;
-
-                string privateKey = GetJsonString(profile, "private_key");
-                string interfaceAddress = GetJsonStringArray(
-                    profile, modernEndpoint ? "address" : "local_address");
-                string dns = GetJsonStringArray(profile, "dns");
-                if (dns.Length == 0) dns = GetJsonString(profile, "dns");
-                string tag = GetJsonString(profile, "tag", "wireguard");
-                if (privateKey.Length == 0 || interfaceAddress.Length == 0) return results;
-
-                JsonElement peersElement = default;
-                bool hasPeers = profile.TryGetProperty("peers", out peersElement) &&
-                    peersElement.ValueKind is JsonValueKind.Array or JsonValueKind.Object;
-                if (modernEndpoint && !hasPeers) return results;
-
-                // sing-box allows omitting [] for a field with exactly one item.
-                var peers = !hasPeers
-                    ? new[] { profile }
-                    : peersElement.ValueKind == JsonValueKind.Array
-                        ? peersElement.EnumerateArray().ToArray()
-                        : new[] { peersElement };
-
-                for (int i = 0; i < peers.Length; i++)
-                {
-                    JsonElement peer = peers[i];
-                    if (peer.ValueKind != JsonValueKind.Object || HasUnsupportedAmneziaFields(peer))
-                        continue;
-
-                    string host = modernEndpoint
-                        ? GetJsonString(peer, "address")
-                        : GetJsonString(peer, "server", hasPeers ? "" : GetJsonString(profile, "server"));
-                    int port = modernEndpoint
-                        ? GetJsonInt(peer, "port")
-                        : GetJsonInt(peer, "server_port", hasPeers ? 0 : GetJsonInt(profile, "server_port"));
-                    string publicKey = GetJsonString(
-                        peer, "public_key", hasPeers ? "" : GetJsonString(profile, "peer_public_key"));
-                    string allowedIps = GetJsonStringArray(peer, "allowed_ips");
-                    // Older single-peer outbound configurations may rely on the
-                    // protocol's standard full-tunnel default when allowed_ips is absent.
-                    if (allowedIps.Length == 0 && !modernEndpoint && !hasPeers)
-                        allowedIps = "0.0.0.0/0, ::/0";
-                    string psk = GetJsonString(
-                        peer, "pre_shared_key", hasPeers ? "" : GetJsonString(profile, "pre_shared_key"));
-                    if (!IsValidJsonWireguardReserved(peer) ||
-                        (hasPeers && !IsValidJsonWireguardReserved(profile)))
-                        continue;
-                    string reserved = GetJsonNumberArray(peer, "reserved");
-                    if (reserved.Length == 0 && hasPeers)
-                        reserved = GetJsonNumberArray(profile, "reserved");
-                    bool hasKeepalive = peer.TryGetProperty("persistent_keepalive_interval", out _) ||
-                        (!hasPeers && profile.TryGetProperty("persistent_keepalive_interval", out _));
-                    int keepalive = GetJsonInt(
-                        peer, "persistent_keepalive_interval",
-                        hasPeers ? 0 : GetJsonInt(profile, "persistent_keepalive_interval"));
-
-                    if (string.IsNullOrWhiteSpace(host) || port is < 1 or > 65535 ||
-                        privateKey.Length == 0 || publicKey.Length == 0 ||
-                        allowedIps.Length == 0)
-                        continue;
-
-                    var query = new List<string>
-                    {
-                        "pk=" + Uri.EscapeDataString(publicKey),
-                        "ip=" + Uri.EscapeDataString(interfaceAddress),
-                        "allowedips=" + Uri.EscapeDataString(allowedIps)
-                    };
-                    if (dns.Length > 0) query.Add("dns=" + Uri.EscapeDataString(dns));
-                    if (psk.Length > 0) query.Add("psk=" + Uri.EscapeDataString(psk));
-                    if (reserved.Length > 0) query.Add("reserved=" + Uri.EscapeDataString(reserved));
-                    if (hasKeepalive)
-                        query.Add("keepalive=" + keepalive.ToString(CultureInfo.InvariantCulture));
-
-                    string peerTag = peers.Length == 1 ? tag : $"{tag}-{i + 1}";
-                    string link = $"wireguard://{Uri.EscapeDataString(privateKey)}@{FormatUriHost(host)}:{port}?{string.Join("&", query)}#{Uri.EscapeDataString(peerTag)}";
-                    if (IsValidWireguardLink(link)) results.Add(link);
-                }
-            }
-            catch
-            {
-                // A malformed WireGuard profile must not prevent other outbounds from parsing.
-            }
-
-            return results;
-        }
-
-        private static string GetJsonStringArray(JsonElement element, string property)
-        {
-            if (!element.TryGetProperty(property, out var value)) return "";
-            if (value.ValueKind == JsonValueKind.String)
-            {
-                string single = value.GetString() ?? "";
-                return string.IsNullOrWhiteSpace(single) ? "" : single;
-            }
-            if (value.ValueKind != JsonValueKind.Array) return "";
-            var items = value.EnumerateArray().ToArray();
-            if (items.Length == 0 || items.Any(item => item.ValueKind != JsonValueKind.String))
-                return "";
-            var strings = items.Select(item => item.GetString() ?? "").ToArray();
-            if (strings.Any(string.IsNullOrWhiteSpace)) return "";
-            return string.Join(", ", strings);
-        }
-
-        private static string GetJsonNumberArray(JsonElement element, string property)
-        {
-            if (!element.TryGetProperty(property, out var value)) return "";
-            if (value.ValueKind == JsonValueKind.String)
-            {
-                string encoded = value.GetString() ?? "";
-                if (encoded.Length == 0) return "";
-                try
-                {
-                    byte[] decoded = Convert.FromBase64String(encoded);
-                    return decoded.Length == 3
-                        ? string.Join(",", decoded.Select(number => number.ToString(CultureInfo.InvariantCulture)))
-                        : "";
-                }
-                catch (FormatException)
-                {
-                    return "";
-                }
-            }
-            if (value.ValueKind != JsonValueKind.Array) return "";
-            var items = value.EnumerateArray().ToArray();
-            if (items.Length != 3 || items.Any(item =>
-                    item.ValueKind != JsonValueKind.Number ||
-                    !item.TryGetInt32(out int number) ||
-                    number is < 0 or > 255))
-                return "";
-            return string.Join(",", items.Select(item =>
-                item.GetInt32().ToString(CultureInfo.InvariantCulture)));
-        }
-
-        private static bool IsValidJsonWireguardReserved(JsonElement element)
-        {
-            if (!element.TryGetProperty("reserved", out var value)) return true;
-            if (value.ValueKind == JsonValueKind.String)
-            {
-                string encoded = value.GetString() ?? "";
-                if (encoded.Length == 0) return true;
-                try
-                {
-                    int length = Convert.FromBase64String(encoded).Length;
-                    return length is 0 or 3;
-                }
-                catch (FormatException) { return false; }
-            }
-            if (value.ValueKind != JsonValueKind.Array) return false;
-
-            var bytes = value.EnumerateArray().ToArray();
-            // sing-box allows an empty per-peer reserved value to inherit the
-            // outbound-level reserved bytes. Empty means "not set", not malformed.
-            return (bytes.Length == 0 || bytes.Length == 3) && bytes.All(item =>
-                item.ValueKind == JsonValueKind.Number &&
-                item.TryGetInt32(out int number) &&
-                number is >= 0 and <= 255);
         }
 
         private static int GetJsonInt(JsonElement element, string property, int fallback = 0)
@@ -4294,21 +4105,6 @@ namespace ProxyCollector.Collector
                     Q("downmbps", f.GetValueOrDefault("down", f.GetValueOrDefault("downmbps", "")));
                     return $"hysteria2://{Uri.EscapeDataString(f["password"])}@{uriServer}:{port}?{string.Join("&", q)}#{remark}";
                 }
-                case "wireguard" when f.ContainsKey("private-key") && f.ContainsKey("public-key") &&
-                    !f.Keys.Any(key => key.StartsWith("amnezia-", StringComparison.OrdinalIgnoreCase)):
-                {
-                    Q("pk", f["public-key"]);
-                    Q("ip", f.GetValueOrDefault("ip", f.GetValueOrDefault("address", "10.0.0.2/32")));
-                    Q("dns", f.GetValueOrDefault("dns", "1.1.1.1"));
-                    Q("allowedips", f.GetValueOrDefault("allowed-ips",
-                        f.GetValueOrDefault("allowed_ips", "0.0.0.0/0, ::/0")));
-                    Q("psk", f.GetValueOrDefault("pre-shared-key",
-                        f.GetValueOrDefault("preshared-key", f.GetValueOrDefault("psk", ""))));
-                    Q("reserved", f.GetValueOrDefault("reserved", ""));
-                    Q("keepalive", f.GetValueOrDefault("persistent-keepalive",
-                        f.GetValueOrDefault("persistent_keepalive", f.GetValueOrDefault("keepalive", ""))));
-                    return $"wireguard://{Uri.EscapeDataString(f["private-key"])}@{uriServer}:{port}?{string.Join("&", q)}#{remark}";
-                }
                 case "vmess" when f.ContainsKey("uuid"):
                     return BuildVmessLink(server, port, f["uuid"], network, tls ? "tls" : "",
                         sni, path, f.GetValueOrDefault("alterId", f.GetValueOrDefault("aid", "0")),
@@ -4408,8 +4204,7 @@ namespace ProxyCollector.Collector
         public string VlessEncryption { get; set; } = "none";
         public string Sni         { get; set; } = "";
         public string Path        { get; set; } = "";
-        public string Pbk         { get; set; } = ""; // REALITY/WireGuard peer public key
-        public string PresharedKey { get; set; } = ""; // WireGuard preshared peer key
+        public string Pbk         { get; set; } = ""; // REALITY public key
         public string Sid         { get; set; } = ""; // REALITY short id
         public string Flow        { get; set; } = ""; // xtls-rprx-vision etc. — changes the handshake
         public string ObfsPassword{ get; set; } = ""; // hysteria2 obfs (salamander) password
@@ -4433,8 +4228,8 @@ namespace ProxyCollector.Collector
         public string SourceRemark { get; set; } = "";
         public string EndpointPortKey =>
             ProxyCollector.BuildEndpointPortKey(Host, Port, BaseLink, Protocol);
-        public string ProfileKey =>
-            ProxyCollector.BuildProfileKey(Host, Port, BaseLink, Protocol);
+        public string ProfileKey => ProxyCollector.BuildProfileKey(this);
+        public string NekoBoxProfileKey => ProxyCollector.BuildNekoBoxProfileKey(this);
     }
 
     public class FinalProxy
@@ -4442,7 +4237,6 @@ namespace ProxyCollector.Collector
         public string  Link             { get; set; } = "";
         public string  NodeId           { get; set; } = "";
         public string  Credential       { get; set; } = "";
-        public string  PresharedKey     { get; set; } = "";
         public string  Proto            { get; set; } = "";
         public string  Host             { get; set; } = "";
         public string  Port             { get; set; } = "";

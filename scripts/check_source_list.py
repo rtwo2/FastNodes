@@ -62,7 +62,11 @@ def canonical_source_url(url: str) -> str:
     """
     parsed = urlsplit(url)
     host = (parsed.hostname or "").lower()
-    parts = [part for part in parsed.path.split("/") if part]
+    # Remove only the leading URL separator. Preserve repeated/trailing path
+    # separators because GitHub paths are case-sensitive and should not be
+    # compatibility-normalized beyond the known raw-route aliases.
+    raw_path = parsed.path[1:] if parsed.path.startswith("/") else parsed.path
+    parts = raw_path.split("/") if raw_path else []
 
     if host == "github.com" and len(parts) >= 4 and parts[2].lower() == "raw":
         parts = parts[:2] + parts[3:]
@@ -102,6 +106,11 @@ def self_test() -> None:
         (
             "https://raw.githubusercontent.com/owner/repo/main/File.txt",
             "https://raw.githubusercontent.com/owner/repo/main/file.txt",
+            False,
+        ),
+        (
+            "https://raw.githubusercontent.com/owner/repo/main/folder//file.txt",
+            "https://raw.githubusercontent.com/owner/repo/main/folder/file.txt",
             False,
         ),
         (

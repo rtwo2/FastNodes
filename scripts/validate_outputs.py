@@ -511,10 +511,176 @@ def _is_default_connection_parameter(scheme: str, key: str, value: str) -> bool:
     return False
 
 
+def _canonical_nekobox_vless_profile(line: str) -> str:
+    """Project a VLESS share link onto the bean fields imported by NekoBox+.
+
+    This deliberately ignores unrecognized top-level query metadata (including
+    Telegram page labels), just as StandardV2RayBean.parseDuckSoft() does.
+    """
+    try:
+        parsed = urlsplit(line.strip().split("#", 1)[0])
+        if not parsed.hostname:
+            return f"vless-opaque:{line}"
+        host = _normalize_identity_host(parsed.hostname)
+        port = parsed.port if parsed.port is not None else 443
+        username = _strict_unquote(parsed.username or "")
+
+        # OkHttp HttpUrl.queryParameter() is exact-case and first-value-wins.
+        params: dict[str, str] = {}
+        for key, item in parse_qsl(parsed.query, keep_blank_values=True):
+            params.setdefault(key, item)
+
+        def get(key: str) -> str | None:
+            return params.get(key)
+
+        node_type = get("type") if get("type") is not None else "tcp"
+        if node_type == "h2" or get("headerType") == "http":
+            node_type = "http"
+        if not node_type.strip():
+            node_type = "tcp"
+        node_type = node_type.lower()
+
+        security = get("security") or ""
+        if not security.strip():
+            security = "none"
+
+        sni = ""
+        alpn = ""
+        certificate = ""
+        reality_public_key = ""
+        reality_short_id = ""
+        reality_mldsa65_verify = ""
+        allow_insecure = False
+        if security in {"tls", "reality"}:
+            allow_insecure = get("allowInsecure") in {"1", "true"}
+            sni = get("sni") or ""
+            if not sni.strip():
+                sni = get("host") or ""
+            alpn_value = get("alpn")
+            if alpn_value is not None and alpn_value != "none":
+                alpn = alpn_value
+            certificate = get("cert") or ""
+            reality_public_key = get("pbk") or ""
+            reality_short_id = get("sid") or ""
+            reality_mldsa65_verify = get("pqv") or ""
+            security = "reality" if reality_public_key.strip() else "tls"
+
+        # NekoBox+ initializes path from decoded URL path segments (without the
+        # leading slash), then lets transport-specific path/serviceName override it.
+        path_segments = [_strict_unquote(part) for part in parsed.path.split("/")[1:]]
+        transport_path = (
+            "/".join(path_segments)
+            if len(path_segments) > 1 or (path_segments and path_segments[0])
+            else ""
+        )
+        transport_host = ""
+        if node_type in {"http", "ws", "httpupgrade", "xhttp"}:
+            transport_host = get("host") or ""
+            transport_path = get("path") if get("path") is not None else transport_path
+        elif node_type == "grpc":
+            transport_path = get("serviceName") if get("serviceName") is not None else transport_path
+
+        ws_max_early_data = 0
+        early_data_header_name = ""
+        if node_type == "ws" and get("ed") is not None:
+            try:
+                ws_max_early_data = int(get("ed") or "")
+            except ValueError:
+                return "vless-invalid-ed:" + json.dumps([line], ensure_ascii=False)
+            early_data_header_name = get("eh") or ""
+
+        kcp_seed = ""
+        kcp_header_type = "none"
+        kcp_mtu = 0
+        kcp_tti = 0
+        kcp_cwnd_multiplier = 0
+        kcp_max_sending_window = 0
+        if node_type == "kcp":
+            kcp_seed = get("seed") or ""
+            if get("headerType") and (get("headerType") or "").strip():
+                kcp_header_type = get("headerType") or ""
+            for key, target_name in (
+                ("mtu", "kcp_mtu"), ("tti", "kcp_tti"), ("cwnd", "kcp_cwnd_multiplier")
+            ):
+                try:
+                    parsed_number = int(get(key) or "")
+                except ValueError:
+                    parsed_number = 0
+                if target_name == "kcp_mtu":
+                    kcp_mtu = parsed_number
+                elif target_name == "kcp_tti":
+                    kcp_tti = parsed_number
+                else:
+                    kcp_cwnd_multiplier = parsed_number
+
+        xhttp_mode = "auto"
+        xhttp_extra = ""
+        if node_type == "xhttp":
+            if get("mode") and (get("mode") or "").strip():
+                xhttp_mode = get("mode") or "auto"
+            extra = get("extra")
+            if extra and extra.strip() and extra.strip().lower() != "null":
+                try:
+                    xhttp_extra = json.dumps(
+                        json.loads(extra), sort_keys=True, separators=(",", ":"), ensure_ascii=False
+                    )
+                except (ValueError, TypeError):
+                    xhttp_extra = extra
+
+        flow = (get("flow") or "")
+        if flow.endswith("-udp443"):
+            flow = flow[:-7]
+        encryption = get("encryption")
+        vless_encryption = encryption if encryption is not None and encryption != "none" else ""
+
+        packet_encoding = 3  # PACKET_ENCODING_NOT_SPECIFIED
+        packet_value = get("packetEncoding")
+        if packet_value is not None:
+            normalized = packet_value.strip().lower()
+            packet_encoding = {
+                "packet": 1, "packetaddr": 1, "xudp": 2,
+                "": 0, "none": 0, "0": 0, "false": 0, "off": 0, "disabled": 0,
+            }.get(normalized, 3)
+        elif get("xudp") is not None:
+            normalized = (get("xudp") or "").strip().lower()
+            packet_encoding = {
+                "1": 2, "true": 2, "on": 2, "yes": 2, "xudp": 2,
+                "": 0, "0": 0, "false": 0, "off": 0, "no": 0, "none": 0, "disabled": 0,
+            }.get(normalized, 3)
+
+        fingerprint = (get("fp") or "").strip().lower()
+        if fingerprint.startswith("hello"):
+            fingerprint = fingerprint[5:]
+
+        identity = [
+            host, port, username, flow, vless_encryption, node_type,
+            transport_host if node_type in {"http", "ws", "httpupgrade", "xhttp"} else "",
+            transport_path if node_type in {"ws", "http", "httpupgrade", "xhttp", "grpc"} else "",
+            ws_max_early_data if node_type == "ws" else 0,
+            early_data_header_name if node_type == "ws" else "",
+            security, sni, alpn, certificate, allow_insecure,
+            fingerprint, reality_public_key, reality_short_id, reality_mldsa65_verify,
+            packet_encoding,
+            kcp_seed if node_type == "kcp" else "",
+            kcp_header_type if node_type == "kcp" else "",
+            kcp_mtu if node_type == "kcp" else 0,
+            kcp_tti if node_type == "kcp" else 0,
+            kcp_cwnd_multiplier if node_type == "kcp" else 0,
+            kcp_max_sending_window if node_type == "kcp" else 0,
+            xhttp_mode if node_type == "xhttp" else "",
+            xhttp_extra if node_type == "xhttp" else "",
+        ]
+        return "nekobox-vless:" + json.dumps(identity, separators=(",", ":"), ensure_ascii=False)
+    except (ValueError, UnicodeError):
+        return "vless-opaque:" + line
+
+
 def _canonical_profile_token(line: str, scheme: str) -> str:
     """Canonical URI spelling; ignore local preferences/labels but retain dial settings."""
     value = line.strip().split("#", 1)[0]
     rest = value.split("://", 1)[1] if "://" in value else value
+    if scheme == "vless":
+        return _canonical_nekobox_vless_profile(value)
     if scheme == "vmess" and "@" not in rest:
         try:
             root = json.loads(_decode_strict_urlsafe_base64(rest))
@@ -1331,11 +1497,44 @@ def self_test() -> None:
     if semantic_subscription_identity(vless_a) == semantic_subscription_identity(vless_b):
         raise ValidationError("self-test collapsed different protocol variants at the same host+port")
     vless_local_preferences = (
-        "vless://same-secret@SAME.example.net.:443?path=%2Fedge&sni=FRONT.EXAMPLE.NET&"
-        "type=WS&security=TLS&fp=CHROME&dns=8.8.8.8&mtu=1420&name=source-b"
+        "vless://same-secret@SAME.example.net.:443?path=%2Fedge&sni=front.example.net&"
+        "type=WS&security=tls&fp=CHROME&dns=8.8.8.8&mtu=1420&name=source-b"
     )
-    if semantic_subscription_identity(vless_a) == semantic_subscription_identity(vless_local_preferences):
-        raise ValidationError("self-test collapsed VLESS DNS/MTU settings that may alter client behavior")
+    if semantic_subscription_identity(vless_a) != semantic_subscription_identity(vless_local_preferences):
+        raise ValidationError("self-test failed to match NekoBox+ handling of DNS/MTU and display-only VLESS query metadata")
+
+    vless_telegram_metadata = (
+        "vless://00112233-4455-6677-8899-aabbccddeeff@mlkem.example.net:443"
+        "?security=none&type=tcp&encryption=mlkem768x25519plus.native.0rtt.keyA"
+    )
+    vless_telegram_metadata_variant = (
+        "vless://00112233-4455-6677-8899-aabbccddeeff@MLKEM.EXAMPLE.NET:443"
+        "?encryption=mlkem768x25519plus.native.0rtt.keyA&Telegram=%40PublicChannel%2C%40PublicChannel"
+        "&security=none&type=tcp&headerType=none&spx=%2Ftelegram"
+    )
+    if semantic_subscription_identity(vless_telegram_metadata) != semantic_subscription_identity(vless_telegram_metadata_variant):
+        raise ValidationError("self-test failed to ignore Telegram/source metadata exactly as NekoBox+ does")
+
+    vless_same_tls_sni_with_ignored_host = (
+        "vless://same-secret@same.example.net:443?security=tls&type=tcp&"
+        "sni=front.example.net&host=unused-public-page-metadata"
+    )
+    vless_same_tls_sni = (
+        "vless://same-secret@same.example.net:443?security=tls&type=tcp&sni=front.example.net"
+    )
+    if semantic_subscription_identity(vless_same_tls_sni_with_ignored_host) != semantic_subscription_identity(vless_same_tls_sni):
+        raise ValidationError("self-test failed to ignore a TCP host field when explicit SNI is set")
+
+    vless_other_tcp_ignored_fields = (
+        "vless://same-secret@same.example.net:443?security=tls&type=grpc&"
+        "sni=front.example.net&serviceName=media.playback.v1&mode=gun&authority=ignored.example"
+    )
+    vless_same_grpc_bean = (
+        "vless://same-secret@same.example.net:443?security=tls&type=grpc&"
+        "sni=front.example.net&serviceName=media.playback.v1"
+    )
+    if semantic_subscription_identity(vless_other_tcp_ignored_fields) != semantic_subscription_identity(vless_same_grpc_bean):
+        raise ValidationError("self-test failed to ignore gRPC options not imported into the NekoBox+ bean")
     opaque_host_plain_link = (
         "vless://same-secret@profile-normalization.example.net:80?path=/vless/&security="
         "&encryption=none&host=---@FREEV2RNG&type=ws"

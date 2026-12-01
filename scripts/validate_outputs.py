@@ -45,7 +45,27 @@ def _normalize_identity_host(host: str) -> str:
             address = address.ipv4_mapped
         return address.compressed.lower()
     except ValueError:
-        return value.encode("idna").decode("ascii").lower()
+        try:
+            ascii_value = value.encode("idna").decode("ascii").lower()
+        except UnicodeError:
+            # Match NormalizeIdentityHost in the C# collector: values that cannot
+            # be represented as DNS hostnames stay opaque and are only lowercased.
+            return value.lower()
+
+        # Host/SNI parameters are normally DNS names, but public feeds sometimes
+        # put arbitrary display-like tokens in the HTTP Host field. IDNA libraries
+        # can compatibility-map mathematical/alphanumeric Unicode symbols even
+        # when the complete value is not a valid hostname (for example a leading
+        # hyphen run). .NET IdnMapping rejects those values and falls back to
+        # invariant lowercasing; keep this independent validator in lockstep.
+        labels = ascii_value.split(".")
+        if (len(ascii_value) <= 253 and all(
+            1 <= len(label) <= 63 and
+            re.fullmatch(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?", label) is not None
+            for label in labels
+        )):
+            return ascii_value
+        return value.lower()
 
 
 def _decode_urlsafe_base64(value: str) -> str:
@@ -1245,6 +1265,15 @@ def self_test() -> None:
         if not URI_RE.fullmatch(line):
             raise ValidationError(f"self-test rejected valid URI: {line}")
 
+    if _normalize_identity_host("BÜCHER.Example.") != _normalize_identity_host("xn--bcher-kva.example"):
+        raise ValidationError("self-test failed to normalize a valid Unicode DNS hostname")
+    opaque_host_plain = _normalize_identity_host("---@FREEV2RNG")
+    opaque_host_stylized = _normalize_identity_host("---@𝐅𝐑𝐄𝐄V𝟐RNG")
+    if opaque_host_plain == opaque_host_stylized:
+        raise ValidationError("self-test incorrectly applied IDNA compatibility mapping to an opaque non-DNS Host value")
+    if opaque_host_plain != _normalize_identity_host("---@freev2rng"):
+        raise ValidationError("self-test failed to case-normalize an opaque non-DNS Host value")
+
     wg_uri_a = "wireguard://private@wg.example.net:51820?pk=server&ip=10.0.0.2%2F32&dns=1.1.1.1&mtu=1280"
     wg_uri_b = "wireguard://private@wg.example.net:51820?mtu=1420&ip=10.0.0.3%2F32&pk=server&dns=8.8.8.8"
     if semantic_subscription_identity(wg_uri_a) != semantic_subscription_identity(wg_uri_b):
@@ -1276,6 +1305,16 @@ def self_test() -> None:
     )
     if semantic_subscription_identity(vless_a) == semantic_subscription_identity(vless_local_preferences):
         raise ValidationError("self-test collapsed VLESS DNS/MTU settings that may alter client behavior")
+    opaque_host_plain_link = (
+        "vless://same-secret@profile-normalization.example.net:80?path=/vless/&security="
+        "&encryption=none&host=---@FREEV2RNG&type=ws"
+    )
+    opaque_host_stylized_link = (
+        "vless://same-secret@profile-normalization.example.net:80?path=/vless/&security="
+        "&encryption=none&host=---@𝐅𝐑𝐄𝐄V𝟐RNG&type=ws"
+    )
+    if semantic_subscription_identity(opaque_host_plain_link) == semantic_subscription_identity(opaque_host_stylized_link):
+        raise ValidationError("self-test collapsed distinct opaque WebSocket Host header values")
     vless_display_only = vless_a.replace("name=source-a", "name=source-b")
     if semantic_subscription_identity(vless_a) != semantic_subscription_identity(vless_display_only):
         raise ValidationError("self-test failed to collapse a display-label-only VLESS variant")

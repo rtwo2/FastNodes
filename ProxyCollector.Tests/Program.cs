@@ -559,6 +559,33 @@ internal static class Program
             "stage 1 includes path");
         Checks.That(stage1VlessA.ProfileKey != stage1OtherRealityKey!.ProfileKey,
             "stage 1 includes REALITY public key and short ID");
+        var stage1OtherShortId = CollectorType.ParseProxyLine(
+            "vless://uuid-a@dedup.example.net:443?security=reality&type=ws&sni=front.example.net&path=%2Fedge&pbk=public-a&sid=bb&flow=xtls-rprx-vision");
+        var stage1OtherFlow = CollectorType.ParseProxyLine(
+            "vless://uuid-a@dedup.example.net:443?security=reality&type=ws&sni=front.example.net&path=%2Fedge&pbk=public-a&sid=aa&flow=xtls-rprx-direct");
+        var stage1OtherTransport = CollectorType.ParseProxyLine(
+            "vless://uuid-a@dedup.example.net:443?security=reality&type=grpc&sni=front.example.net&path=%2Fedge&pbk=public-a&sid=aa&flow=xtls-rprx-vision");
+        var stage1OtherSecurity = CollectorType.ParseProxyLine(
+            "vless://uuid-a@dedup.example.net:443?security=tls&type=ws&sni=front.example.net&path=%2Fedge&pbk=public-a&sid=aa&flow=xtls-rprx-vision");
+        Checks.That(stage1OtherShortId is not null && stage1OtherFlow is not null &&
+                    stage1OtherTransport is not null && stage1OtherSecurity is not null,
+            "Stage-1 short-ID, flow, transport and security fixtures parse");
+        Checks.That(stage1VlessA.ProfileKey != stage1OtherShortId!.ProfileKey,
+            "stage 1 includes REALITY short ID");
+        Checks.That(stage1VlessA.ProfileKey != stage1OtherFlow!.ProfileKey,
+            "stage 1 includes flow");
+        Checks.That(stage1VlessA.ProfileKey != stage1OtherTransport!.ProfileKey,
+            "stage 1 includes transport");
+        Checks.That(stage1VlessA.ProfileKey != stage1OtherSecurity!.ProfileKey,
+            "stage 1 includes security");
+
+        var obfsPasswordA = CollectorType.ParseProxyLine(
+            "hysteria2://user:pass@obfs-field.example.net:443?obfs=salamander&obfs-password=first");
+        var obfsPasswordB = CollectorType.ParseProxyLine(
+            "hysteria2://user:pass@obfs-field.example.net:443?obfs=salamander&obfs-password=second");
+        Checks.That(obfsPasswordA is not null && obfsPasswordB is not null &&
+                    obfsPasswordA.ProfileKey != obfsPasswordB.ProfileKey,
+            "stage 1 includes the Hysteria obfs-password field");
 
         var stage1IgnoredNoise = CollectorType.ParseProxyLine(
             "vless://uuid-a@dedup.example.net:443?security=reality&type=ws&sni=front.example.net&path=%2Fedge&pbk=public-a&sid=aa&flow=xtls-rprx-vision&fp=firefox&dns=8.8.8.8&mtu=1280&name=source-label");
@@ -789,8 +816,8 @@ internal static class Program
             $"vless://{validVlessUuid}@mlkem-ws.example.net:443?security=none&type=ws&path=%2Fws");
         Checks.Equal(sameEndpointNoEncryption!.EndpointPortKey, vlessWsMlkem.EndpointPortKey,
             "VLESS Encryption does not change coarse endpoint identity");
-        Checks.That(sameEndpointNoEncryption.ProfileKey != vlessWsMlkem.ProfileKey,
-            "VLESS ML-KEM Encryption remains a distinct connection profile");
+        Checks.That(sameEndpointNoEncryption.ProfileKey == vlessWsMlkem.ProfileKey,
+            "VLESS Encryption is outside the explicitly requested twelve Stage-1 identity fields");
         Checks.That(CollectorType.IsSupportedVlessEncryptionForXray(mlkemClientEncryption),
             "the documented ML-KEM-768 hybrid client setting is eligible for Xray validation");
         Checks.That(CollectorType.IsSupportedVlessEncryptionForXray(
@@ -1131,8 +1158,8 @@ internal static class Program
         var vmessExtraB = CollectorType.ParseProxyLine("vmess://" + Convert.ToBase64String(Encoding.UTF8.GetBytes(vmessWithDifferentCrypto)));
         Checks.That(vmessExtraA is not null && vmessExtraB is not null &&
                     vmessExtraA.EndpointPortKey == vmessExtraB.EndpointPortKey &&
-                    vmessExtraA.ProfileKey != vmessExtraB.ProfileKey,
-            "VMess options not modeled by the collector remain distinct profiles on one endpoint");
+                    vmessExtraA.ProfileKey == vmessExtraB.ProfileKey,
+            "VMess security-method metadata outside the twelve Stage-1 fields does not split profiles");
         var vmessDifferentRemark = """{"add":"vmess.example.com","port":"8443","id":"01234567-89ab-cdef-0123-456789abcdef","net":"ws","tls":"tls","host":"sni.example.com","path":"/ws","aid":0,"scy":"auto","fp":"chrome","ps":"name C"}""";
         var vmessRemarkVariant = CollectorType.ParseProxyLine("vmess://" + Convert.ToBase64String(Encoding.UTF8.GetBytes(vmessDifferentRemark)));
         Checks.That(vmessExtraA is not null && vmessRemarkVariant is not null &&
@@ -1495,7 +1522,7 @@ internal static class Program
         Checks.Equal(ss.ProfileKey, ssSchemeAlias.ProfileKey,
             "stage 1 normalizes the collector's ss:// and shadowsocks:// alias spelling");
         Checks.That(ss.NekoBoxProfileKey != ssSchemeAlias.NekoBoxProfileKey,
-            "stage 2 keeps shadowsocks:// separate because NekoBox+ does not import it as an ss:// bean");
+            "stage 2 keeps shadowsocks:// separate because NekoBox does not import it as an ss:// bean");
 
         const string mieruSimpleShare =
             "mierus://alice:Pass%40Word@mieru.example.net?handshake-mode=HANDSHAKE_NO_WAIT&mtu=1400&multiplexing=MULTIPLEXING_HIGH&port=6666&port=9998-9999&profile=default&protocol=TCP&protocol=UDP&traffic-pattern=GgQIARAK#Mieru%20edge";
@@ -1680,7 +1707,7 @@ internal static class Program
         Checks.Equal(mieruLocalA!.EndpointPortKey, mieruLocalB!.EndpointPortKey,
             "Mieru profiles share the same coarse endpoint identity");
         Checks.That(mieruLocalA.ProfileKey != mieruLocalB.ProfileKey,
-            "Mieru credentials and client preferences remain distinct profiles");
+            "Mieru credentials remain distinct Stage-1 profiles");
         var mieruRangeA = CollectorType.ParseProxyLine(
             "mierus://user:pass@mieru-range.example.net?profile=main&port=7000-7010&protocol=UDP");
         var mieruRangeB = CollectorType.ParseProxyLine(

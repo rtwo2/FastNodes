@@ -872,7 +872,7 @@ A stable profile is not necessarily reachable now. Stability means repeated pres
 
 History keys are hashes of the normalized complete connection profile, including protocol and connection settings.
 
-The prior published snapshot used the older endpoint-identity policy, and any intermediate profile-identity history may have been produced under a broader key that retained client-local variants. Neither history format maps one-to-one to the refined effective-profile key, so the collector deliberately does not guess which variant should inherit prior streaks. The nekobox-remove-duplicates-v1 marker activates the existing one-time migration allowance. Old records age out through the missed-run grace period, while new effective-profile histories rebuild. The first successful production collection under this policy can therefore legitimately report fewer stable nodes: each effective profile needs three consecutive appearances before entering `stable.txt`. Until stability rebuilds, `curated.txt` may rely more heavily on its trusted-source path.
+The prior published snapshot used older endpoint/profile identity policies. Neither history format maps one-to-one to the new twelve-field Stage 1 key and NekoBox Stage 2 key, so the collector deliberately does not guess which entry should inherit prior streaks. The `nekobox-remove-duplicates-v1` marker activates the existing one-time migration allowance. Old records age out through the missed-run grace period while the new NekoBox identity rebuilds. The first successful production collection under this policy can therefore legitimately report fewer stable nodes: each final NekoBox key needs three consecutive appearances before entering `stable.txt`. Until stability rebuilds, `curated.txt` may rely more heavily on its trusted-source path.
 
 ## 12.4. Verified snapshot rotation
 
@@ -1246,7 +1246,7 @@ If a target fails TCP before TLS, it is not tested by the TLS portion. If SNI co
 
 ## 17.9. A duplicate profile validator failure appears
 
-Compare the final imported profile identity after the strict FastNodes pass. Exact repeats should collapse even when display fragments or query ordering differ. Different protocols, transports, SNI values, passwords, UUIDs, encryption options, or other importer-preserved settings must remain separate.
+Compare Stage 1 against its exact twelve-field list, then compare Stage 2 against NekoBox's literal `serverAddress + serverPort + displayType` key. Same-host, same-port profiles with the same display type must collapse even when credentials, transport, SNI, path, security, or encryption options differ. Different ports or display types must remain separate.
 
 Check that the earliest valid occurrence in the workflow source list is the one retained. Add a shared parser/validator fixture for any URI spelling or opaque format that extracts the host or port incorrectly. Keep validation strict; diagnostics must never print credential-bearing links.
 

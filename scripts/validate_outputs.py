@@ -675,9 +675,16 @@ def semantic_subscription_identity(line: str) -> tuple | None:
         return None
 
     raw_scheme = value.split("://", 1)[0].lower()
+    # SSR remains strictly syntax/endpoint validated even though this share-link
+    # pipeline does not assign it a guessed NekoBox display type.
+    if raw_scheme == "ssr":
+        if _ssr_identity(value) is None:
+            return None
+        return (value.split("#", 1)[0],)
+
     # These source URI schemes are not represented by the bean importers used by
     # this repository's NekoBox share-link workflow. Avoid guessing a display type.
-    if raw_scheme in {"shadowsocks", "ssr", "brook", "naive", "mieru"}:
+    if raw_scheme in {"shadowsocks", "brook", "naive", "mieru"}:
         return (value.split("#", 1)[0],)
 
     scheme = {"hy2": "hysteria2", "mierus": "mieru"}.get(raw_scheme, raw_scheme)

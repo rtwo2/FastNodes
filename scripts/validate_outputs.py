@@ -478,7 +478,7 @@ def _canonical_profile_token(line: str, scheme: str) -> str:
                     raw_credential = unquote(raw_credential)
             else:
                 raw_credential = unquote(raw_credential)
-            userinfo = raw_credential + "@"
+            userinfo = quote(raw_credential, safe="") + "@"
         host = _normalize_identity_host(parsed.hostname)
         host_text = f"[{host}]" if ":" in host else host
         port_text = f":{parsed.port}" if parsed.port is not None else ""

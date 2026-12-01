@@ -750,7 +750,10 @@ internal static class Program
         var wgUnknownOptionB = CollectorType.ParseProxyLine(validWgLink + "&dns=8.8.8.8&mtu=1420&unused-client-note=beta");
         Checks.That(wgUnknownOptionA is not null && wgUnknownOptionB is not null,
             "WireGuard profiles with exporter-ignored query options parse");
-        Checks.That(wgUnknownOptionA!.ProfileKey != wgUnknownOptionB!.ProfileKey,
+        Checks.That(CollectorType.CanonicalizeWireguardUnknownOptions(wgUnknownOptionA!.BaseLink) !=
+                    CollectorType.CanonicalizeWireguardUnknownOptions(wgUnknownOptionB!.BaseLink),
+            "unknown WireGuard query parameters survive the identity normalizer");
+        Checks.That(wgUnknownOptionA.ProfileKey != wgUnknownOptionB.ProfileKey,
             "unknown future WireGuard query options remain distinct when their semantics are not understood");
 
         var wgTransportDecorations = CollectorType.ParseProxyLine(

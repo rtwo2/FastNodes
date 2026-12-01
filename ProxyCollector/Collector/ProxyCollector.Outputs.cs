@@ -186,8 +186,8 @@ namespace ProxyCollector.Collector
             // round-trip passes only. Lower-evidence candidates are published separately.
             var rankedCandidates = RankTopCandidates(catalogueProfiles);
             var topCandidates = rankedCandidates.Where(x => x.XrayVerified).ToList();
-            var top = SelectTopWithIpv6Diversity(topCandidates, ipv6Links, maxCount: 1000, ipv6SharePercent: 20);
-            var topSelectionDiagnostics = AnalyzeTopSelection(topCandidates, top, ipv6Links, 1000, 20);
+            var top = SelectTopWithIpv6Diversity(topCandidates, ipv6Links, maxCount: 1000, ipv6SharePercent: 20, sourceMaxSharePercent: SourceDiversityMaxSharePercent);
+            var topSelectionDiagnostics = AnalyzeTopSelection(topCandidates, top, ipv6Links, 1000, 20, SourceDiversityMaxSharePercent);
             await WriteSubscriptionPartsAsync(Path.Combine(sub, "top"), top.Select(x => x.Link));
             int topIpv6Count = top.Count(x => ipv6Links.Contains(x.Link));
             int topDistinctProfiles = top.Select(GetCanonicalProfileKey)
@@ -215,7 +215,8 @@ namespace ProxyCollector.Collector
             var topIpv6Candidates = RankTopIpv6Candidates(ipv6Proxies.Where(x => x.XrayVerified));
             var topIpv6 = SelectTopIpv6Profiles(topIpv6Candidates, ipv6Links, maxCount: 1000);
             var topIpv6SelectionDiagnostics = AnalyzeTopSelection(
-                topIpv6Candidates, topIpv6, ipv6Links, maxCount: 1000, ipv6SharePercent: 100);
+                topIpv6Candidates, topIpv6, ipv6Links, maxCount: 1000, ipv6SharePercent: 100,
+                sourceMaxSharePercent: SourceDiversityMaxSharePercent);
             await WriteSubscriptionPartsAsync(Path.Combine(sub, "top_ipv6"), topIpv6.Select(x => x.Link));
             LogSuccess($"Saved top_ipv6.txt ({topIpv6.Count}) — current-run full Xray passes only.");
             LogInfo(FormatTopSelectionDiagnostics("top_ipv6.txt", topIpv6SelectionDiagnostics));
@@ -854,6 +855,10 @@ namespace ProxyCollector.Collector
                 ? string.Join(".", labels[^3..]) : suffix2;
         }
 
+        // Allow a modest increase in concentration only for the source dimension.
+        // The effective cap remains bounded by the candidate-pool balance floor.
+        private const int SourceDiversityMaxSharePercent = 8;
+
         private static int DiversityCap(
             IReadOnlyList<FinalProxy> ranked, Func<FinalProxy, string> groupSelector,
             int outputCount, int maximumSharePercent)
@@ -871,6 +876,9 @@ namespace ProxyCollector.Collector
         {
             public int CandidateCount { get; set; }
             public int RequestedCount { get; set; }
+            public int SourceGroupCount { get; set; }
+            public int SelectedSourceGroupCount { get; set; }
+            public int MaxSelectedFromOneSourceGroup { get; set; }
             public int Ipv6Target { get; set; }
             public int SourceCap { get; set; }
             public int ProviderCap { get; set; }
@@ -908,6 +916,8 @@ namespace ProxyCollector.Collector
             => $"{feedName} diversity diagnostics: candidates={diagnostics.CandidateCount}, " +
                $"requested={diagnostics.RequestedCount}, selected={diagnostics.LaneSelected.Sum()}, " +
                $"blocked-by-any-cap={diagnostics.LaneCapBlockedCandidates.Sum()}; " +
+               $"source-groups={diagnostics.SourceGroupCount} (selected={diagnostics.SelectedSourceGroupCount}, " +
+               $"max-selected={diagnostics.MaxSelectedFromOneSourceGroup}); " +
                $"caps source={diagnostics.SourceCap}, provider={diagnostics.ProviderCap}, " +
                $"hostname={diagnostics.HostnameCap}, transport={diagnostics.TransportCap}, protocol={diagnostics.ProtocolCap}; " +
                $"cap-blocked source={diagnostics.SourceCapBlockedCandidates}, " +
@@ -929,10 +939,11 @@ namespace ProxyCollector.Collector
             IReadOnlyList<FinalProxy> selected,
             ISet<string> ipv6Links,
             int maxCount = 1000,
-            int ipv6SharePercent = 20)
+            int ipv6SharePercent = 20,
+            int sourceMaxSharePercent = 5)
         {
             var diagnostics = new TopSelectionDiagnostics();
-            if (maxCount <= 0 || ipv6SharePercent is < 0 or > 100)
+            if (maxCount <= 0 || ipv6SharePercent is < 0 or > 100 || sourceMaxSharePercent is < 1 or > 100)
                 return diagnostics;
 
             var ranked = rankedCandidates
@@ -942,6 +953,15 @@ namespace ProxyCollector.Collector
                 .ToList();
             int outputCount = Math.Min(maxCount, ranked.Count);
             diagnostics.CandidateCount = ranked.Count;
+            diagnostics.SourceGroupCount = ranked.Select(x => x.SourceGroup)
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Distinct(StringComparer.OrdinalIgnoreCase).Count();
+            var selectedSourceCounts = selected.Select(x => x.SourceGroup)
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .GroupBy(x => x, StringComparer.OrdinalIgnoreCase)
+                .Select(group => group.Count()).ToList();
+            diagnostics.SelectedSourceGroupCount = selectedSourceCounts.Count;
+            diagnostics.MaxSelectedFromOneSourceGroup = selectedSourceCounts.DefaultIfEmpty(0).Max();
             diagnostics.RequestedCount = outputCount;
             diagnostics.Ipv6Target = (int)Math.Ceiling(outputCount * ipv6SharePercent / 100.0);
             diagnostics.Ipv6CandidateCount = ranked.Count(x => ipv6Links.Contains(x.Link));
@@ -957,7 +977,7 @@ namespace ProxyCollector.Collector
                 .Select(lane => selected.Count(x => GetTopEvidenceLane(x) == lane))
                 .ToArray();
 
-            int sourceCap = DiversityCap(ranked, x => x.SourceGroup, outputCount, 5);
+            int sourceCap = DiversityCap(ranked, x => x.SourceGroup, outputCount, sourceMaxSharePercent);
             int providerCap = DiversityCap(ranked, x => x.ProviderGroup, outputCount, 8);
             int hostnameCap = DiversityCap(ranked, x => x.HostGroup, outputCount, 2);
             int transportCap = DiversityCap(ranked, x => x.TransportGroup, outputCount, 30);
@@ -1122,11 +1142,14 @@ namespace ProxyCollector.Collector
             IReadOnlyList<FinalProxy> rankedCandidates,
             ISet<string> ipv6Links,
             int maxCount = 1000,
-            int ipv6SharePercent = 20)
+            int ipv6SharePercent = 20,
+            int sourceMaxSharePercent = 5)
         {
             if (maxCount <= 0 || rankedCandidates.Count == 0) return new List<FinalProxy>();
             if (ipv6SharePercent is < 0 or > 100)
                 throw new ArgumentOutOfRangeException(nameof(ipv6SharePercent));
+            if (sourceMaxSharePercent is < 1 or > 100)
+                throw new ArgumentOutOfRangeException(nameof(sourceMaxSharePercent));
 
             var ranked = rankedCandidates
                 .Where(x => !string.IsNullOrWhiteSpace(x.Link))
@@ -1142,7 +1165,7 @@ namespace ProxyCollector.Collector
             int outputCount = Math.Min(maxCount, ranked.Count);
             if (outputCount == 0) return new List<FinalProxy>();
             int ipv6Target = (int)Math.Ceiling(outputCount * ipv6SharePercent / 100.0);
-            int sourceCap = DiversityCap(ranked, x => x.SourceGroup, outputCount, 5);
+            int sourceCap = DiversityCap(ranked, x => x.SourceGroup, outputCount, sourceMaxSharePercent);
             int providerCap = DiversityCap(ranked, x => x.ProviderGroup, outputCount, 8);
             int hostnameCap = DiversityCap(ranked, x => x.HostGroup, outputCount, 2);
             int transportCap = DiversityCap(ranked, x => x.TransportGroup, outputCount, 30);
@@ -1307,7 +1330,7 @@ namespace ProxyCollector.Collector
 
             // Hard caps apply to every pass. When the candidate pool cannot provide
             // 1,000 distinct, diverse profiles, publish fewer instead of duplicating.
-            int sourceCap = DiversityCap(ranked, x => x.SourceGroup, outputCount, 5);
+            int sourceCap = DiversityCap(ranked, x => x.SourceGroup, outputCount, SourceDiversityMaxSharePercent);
             int providerCap = DiversityCap(ranked, x => x.ProviderGroup, outputCount, 8);
             int hostnameCap = DiversityCap(ranked, x => x.HostGroup, outputCount, 2);
             int transportCap = DiversityCap(ranked, x => x.TransportGroup, outputCount, 30);

@@ -1711,6 +1711,29 @@ namespace ProxyCollector.Collector
             return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(material)));
         }
 
+        internal static string GetWireguardConfProfileKey(WgInfo info)
+        {
+            ArgumentNullException.ThrowIfNull(info);
+
+            // Standard WireGuard .conf cannot carry reserved bytes or the source
+            // link's unknown URI parameters. Deduplicate only settings expressible
+            // in the generated .conf; Clash/Mihomo retains the richer peer variants.
+            string allowedIps = string.Join(",",
+                (info.AllowedIPs ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)
+                    .Select(value => value.Trim())
+                    .Where(value => value.Length > 0)
+                    .OrderBy(value => value, StringComparer.Ordinal));
+            string material = JsonSerializer.Serialize(new[]
+            {
+                GetWireguardEndpointPortKey(info),
+                (info.PrivateKey ?? "").Trim(),
+                (info.PublicKey ?? "").Trim(),
+                (info.PresharedKey ?? "").Trim(),
+                allowedIps
+            });
+            return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(material)));
+        }
+
         internal static Dictionary<string, object?> BuildWireguardClashProxy(string name, WgInfo info)
         {
             ArgumentNullException.ThrowIfNull(info);

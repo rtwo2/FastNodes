@@ -1937,7 +1937,7 @@ internal static class Program
         var localNoiseA = CollectorType.ParseProxyLine(
             "vless://same-secret@profile-normalization.example.net:443?security=tls&type=ws&sni=front-one.example.net&path=%2Fedge&dns=1.1.1.1&mtu=1280&name=source-a");
         var localNoiseB = CollectorType.ParseProxyLine(
-            "VLESS://same-secret@PROFILE-NORMALIZATION.example.net.:0443?path=%2Fedge&type=WS&sni=FRONT-ONE.EXAMPLE.NET&mtu=1420&dns=8.8.8.8&name=source-b");
+            "VLESS://same-secret@PROFILE-NORMALIZATION.example.net.:0443?security=TLS&path=%2Fedge&type=WS&sni=FRONT-ONE.EXAMPLE.NET&mtu=1420&dns=8.8.8.8&name=source-b");
         Checks.That(localNoiseA is not null && localNoiseB is not null &&
                     localNoiseA.ProfileKey == localNoiseB.ProfileKey,
             "display labels, DNS, MTU, query order and equivalent URI casing do not split one VLESS profile");

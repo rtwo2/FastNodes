@@ -1999,12 +1999,17 @@ namespace ProxyCollector.Collector
 
                     info.PrivateKey = Uri.UnescapeDataString(uri.UserInfo ?? "");
                     if (string.IsNullOrEmpty(info.PrivateKey))
-                        info.PrivateKey = q.GetValueOrDefault("privatekey", q.GetValueOrDefault("private_key", ""));
+                        info.PrivateKey = q.GetValueOrDefault("private_key", q.GetValueOrDefault("privatekey", ""));
 
                     info.Host = uri.Host;
                     info.Port = uri.Port > 0 ? uri.Port : 51820;
-                    info.PublicKey = q.GetValueOrDefault("pk", q.GetValueOrDefault("publickey", q.GetValueOrDefault("server_publickey", "")));
-                    info.Address = q.GetValueOrDefault("ip", q.GetValueOrDefault("address", q.GetValueOrDefault("allowed_ip", "10.0.0.2/32")));
+                    info.PublicKey = q.GetValueOrDefault("peer_public_key",
+                        q.GetValueOrDefault("public_key",
+                        q.GetValueOrDefault("pk", q.GetValueOrDefault("publickey",
+                        q.GetValueOrDefault("server_publickey", "")))));
+                    info.Address = q.GetValueOrDefault("local_address",
+                        q.GetValueOrDefault("ip", q.GetValueOrDefault("address",
+                        q.GetValueOrDefault("allowed_ip", "10.0.0.2/32"))));
                     info.Dns = q.GetValueOrDefault("dns", "1.1.1.1");
                     info.AllowedIPs = q.GetValueOrDefault("allowedips", q.GetValueOrDefault("allowed_ips", "0.0.0.0/0, ::/0"));
                     string mtu = q.GetValueOrDefault("mtu", "");
@@ -2014,8 +2019,10 @@ namespace ProxyCollector.Collector
                             return null;
                         info.Mtu = parsedMtu;
                     }
-                    info.PresharedKey = q.GetValueOrDefault("psk", q.GetValueOrDefault("presharedkey", ""));
-                    string keepalive = q.GetValueOrDefault("persistentkeepalive", q.GetValueOrDefault("keepalive", ""));
+                    info.PresharedKey = q.GetValueOrDefault("pre_shared_key",
+                        q.GetValueOrDefault("psk", q.GetValueOrDefault("presharedkey", "")));
+                    string keepalive = q.GetValueOrDefault("persistent_keepalive_interval",
+                        q.GetValueOrDefault("persistentkeepalive", q.GetValueOrDefault("keepalive", "")));
                     if (!string.IsNullOrEmpty(keepalive))
                     {
                         if (!int.TryParse(keepalive, out int parsedKeepalive) ||

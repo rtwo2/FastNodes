@@ -97,7 +97,7 @@ We keep different kinds of evidence separate. A TLS handshake is useful, but it 
 | `top_ipv6_discovery.txt` | Wider IPv6-capable candidate pool without current Xray success. |
 | `stable.txt` | The selected complete connection profile has appeared in at least three consecutive collection runs. Any missing run resets its presence streak. Persistence is not a promise of reachability. |
 | `curated.txt` | Trusted-source candidates, or candidates that are both stable and TLS-verified. |
-| `everything.txt` | One first-source-priority representative per canonical advertised host/IP + port that survives parsing and safety filters. Many entries are not individually verified. |
+| `everything.txt` | One first-source-priority representative per effective connection profile that survives parsing and safety filters. Distinct protocols, credentials, SNI, transports, and meaningful settings can share an endpoint; cosmetic/local variants are collapsed according to the profile policy. Many entries are not individually verified. |
 
 ### How the ranking stays balanced
 

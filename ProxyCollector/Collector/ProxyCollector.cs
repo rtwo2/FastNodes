@@ -1382,12 +1382,12 @@ namespace ProxyCollector.Collector
 
                     string key = p.ProfileKey;
                     if (advertisedProfiles.Add(key)) sourceStats[url].AdvertisedUnique++;
-                    if (profileSources.TryGetValue(key, out var existingSources))
+                    if (!TryAddNekoBoxFirstWinner(byProfile, key, p))
                     {
                         duplicateProfiles++;
-                        // Corroboration applies only to the same complete profile. A different
-                        // protocol, credential, SNI, transport, security mode, path or URI option
-                        // is a separate candidate even when host and port are identical.
+                        // Later matches corroborate the original winner but can never
+                        // replace its link, source attribution, or first-source order.
+                        var existingSources = profileSources[key];
                         if (existingSources.Add(GetSourceDiversityGroup(url)))
                         {
                             byProfile[key].SourceCount = existingSources.Count;
@@ -1400,7 +1400,6 @@ namespace ProxyCollector.Collector
                         p.IranTested = IsIranTestedSource(url);
                         p.SourceCount = 1;
                         p.SourceGroup = sourceGroup;
-                        byProfile.Add(key, p);
                         profileSources[key] = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { sourceGroup };
                         uniqueProxies.Add(p);
                         sourceStats[url].Unique++;
@@ -1636,13 +1635,8 @@ namespace ProxyCollector.Collector
             if (finalCloudflareDropped > 0)
                 LogWarning($"Final-output Cloudflare/WARP safety filter dropped {finalCloudflareDropped} converted entries before any files were written.");
 
-            // Final safety guard uses the same canonical connection-profile identity and keeps
-            // the first candidate; it never reselects by protocol, evidence or score.
-            int finalDuplicateCount = finalProxies.Count;
-            finalProxies = DeduplicateFinalProxies(finalProxies);
-            if (finalDuplicateCount != finalProxies.Count)
-                LogSuccess($"Final profile audit: discarded {finalDuplicateCount - finalProxies.Count} repeated connection-profile entry(ies) before category generation.");
-
+            // Source-ordered ingestion already selected the sole NekoBox-equivalent
+            // winner for every key. Do not run a second global dedup pass here.
             await SaveAllCategories(finalProxies, sourceReportCsv);
             GroupEnd();
 

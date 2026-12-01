@@ -1231,6 +1231,9 @@ namespace ProxyCollector.Collector
                     string server = NormalizeIdentityHost(parts[0]);
                     int serverPort = NekoInt(parts[1]);
                     string protocol = parts[2], method = parts[3], obfs = parts[4];
+                    if (string.IsNullOrWhiteSpace(method)) method = "none";
+                    if (string.IsNullOrWhiteSpace(protocol)) protocol = "origin";
+                    if (string.IsNullOrWhiteSpace(obfs)) obfs = "plain";
                     string passwordSection = parts[5];
                     string encodedPassword = passwordSection.Split('/')[0];
                     string password = StrictShareEncoding.GetString(DecodeIdentityBase64(encodedPassword));
@@ -1361,8 +1364,7 @@ namespace ProxyCollector.Collector
                     return true;
                 }
 
-                static bool BoolTrue(string? value) =>
-                    value == "1" || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase);
+                static bool BoolTrue(string? value) => value == "1" || value == "true";
                 static bool SubscriptionBool(string? value) =>
                     string.Equals(value, "true", StringComparison.OrdinalIgnoreCase) ||
                     value == "1" ||
@@ -1466,7 +1468,7 @@ namespace ProxyCollector.Collector
                         method = NormalizeNekoBoxShadowsocksMethod(method);
                         plugin = GetOr("plugin", "");
                         if (plugin.StartsWith("simple-obfs", StringComparison.Ordinal))
-                            plugin = plugin.Replace("simple-obfs", "obfs-local", StringComparison.Ordinal);
+                            plugin = "obfs-local" + plugin["simple-obfs".Length..];
 
                         bool streamConfigured = !(string.IsNullOrWhiteSpace(Get("type")) &&
                                                   string.IsNullOrWhiteSpace(Get("security")));
@@ -1562,8 +1564,8 @@ namespace ProxyCollector.Collector
                         bool quicProxyMode = string.Equals(Get("quic-proxy-mode"), "true", StringComparison.OrdinalIgnoreCase);
                         identity = NekoKey("snell", new object?[]
                         {
-                            host, Port(443), psk, userKey, version, obfsMode, obfsHost,
-                            mode, quicProxyMode, reuse, network
+                            host, Port(443), psk, version, obfsMode, obfsHost,
+                            reuse, network, userKey, mode, quicProxyMode
                         });
                         return true;
                     }
@@ -1709,7 +1711,10 @@ namespace ProxyCollector.Collector
                         int explicitPort = NekoInt(explicitPortText, -1);
                         string privateKey = WgGet("private_key");
                         string peerKey = WgGet("peer_public_key");
-                        if (peerKey.Length == 0) peerKey = WgGet("public_key");
+                        if (!queryKeyExists("peer_public_key")) peerKey = WgGet("public_key");
+                        bool queryKeyExists(string key) =>
+                            uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)
+                                .Any(part => part.Split('=', 2)[0] == key);
                         if (explicitPort is < 1 or > 65535 ||
                             string.IsNullOrWhiteSpace(privateKey) ||
                             string.IsNullOrWhiteSpace(peerKey))
@@ -1719,9 +1724,11 @@ namespace ProxyCollector.Collector
                         string psk = WgGet("pre_shared_key");
                         int keepalive = IntOr(WgGet("persistent_keepalive_interval"));
                         string reserved = WgGet("reserved");
-                        int[] reservedNumbers = reserved.Split('-', StringSplitOptions.RemoveEmptyEntries)
-                            .Select(x => IntOr(x, -1)).ToArray();
-                        reserved = reservedNumbers.Length == 3 && reservedNumbers.All(x => x >= 0)
+                        int[] reservedNumbers = reserved.Split('-', StringSplitOptions.None)
+                            .Select(x => int.TryParse(x, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed)
+                                ? (int?)parsed : null)
+                            .Where(x => x.HasValue).Select(x => x!.Value).ToArray();
+                        reserved = reservedNumbers.Length == 3
                             ? string.Join(",", reservedNumbers)
                             : "";
                         identity = NekoKey("wireguard", new object?[]

@@ -771,7 +771,7 @@ top.txt and top_ipv6.txt are high-confidence feeds containing only current-run f
 | 2 — Partial connectivity | 30% | Current TLS or edge connectivity success, without Xray full-roundtrip success |
 | 3 — Source, stability, or probe-limited | 15% | Recognized source-tested signal, profile stability, independent source consensus, or a protocol outside current active probe coverage |
 
-Those lane percentages do not change the top-feed membership rule. Diversity caps guide the first selection pass for Xray-passed profiles; when they would leave verified profiles out despite remaining capacity, the selector relaxes the caps in rank order. Discovery candidates are never silently promoted into top.txt.
+Those lane percentages do not change the top-feed membership rule. The top selector receives only Xray-passed profiles. Diversity caps are calculated from both the configured share ceilings and the number of distinct groups available in the candidate pool; the resulting caps are enforced in every selection and backfill pass. Discovery candidates are never silently promoted into top.txt.
 
 ## 11.2 Base score
 
@@ -819,15 +819,13 @@ Native/QUIC profiles that do not have a current full Xray pass remain eligible f
 
 IPv6 preference is applied among current Xray-passed profiles for top.txt. Unverified IPv6 candidates remain in top_ipv6_discovery.txt.
 
-The high-confidence selector first applies the normal source/provider/hostname/transport/protocol diversity preferences to the Xray-passed candidates. If those preferences leave spare capacity, it relaxes them in rank order and fills the feed with additional distinct Xray-passed profiles. It never backfills top.txt with TLS-only, source-only, or untested candidates.
-
-The backfill never replaces an already-selected profile or bypasses profile deduplication. Diversity caps are a first-pass preference and relax only when verified profile capacity would otherwise be left unused.
+The high-confidence selector applies the effective source/provider/hostname/transport/protocol caps to the Xray-passed candidates in evidence order. Its backfill prefers remaining IPv6 candidates within the current lane, then considers other candidates from that same lane. It never bypasses a cap, replaces an already-selected profile, or backfills top.txt with TLS-only, source-only, or untested candidates. When too few diverse candidates remain, the feed can be smaller than its 1,000-entry maximum.
 
 ## 11.5 Independent Top IPv6 selection
 
 top_ipv6.txt is chosen from the IPv6-capable profiles with a current-run full Xray pass. The broader IPv6-capable population is available through top_ipv6_discovery.txt.
 
-It uses the same evidence lanes and diversity dimensions, with a maximum of 1,000 entries. The source/stability lane can reserve space for QUIC and native-tunnel protocols that are outside current TCP/TLS and Xray probe coverage.
+It applies the same source/provider/hostname/transport/protocol diversity dimensions, with a maximum of 1,000 entries, but its input is restricted to current-run full Xray passes. Probe-limited QUIC and native-tunnel protocols without an Xray round trip remain in the IPv6 discovery feed instead.
 
 ## 11.6 Probe-limited protocols
 
@@ -837,7 +835,7 @@ They can qualify through source consensus or stability and remain eligible for t
 
 ## 11.7 Why top feeds may contain fewer than 1,000 entries
 
-A high-confidence top feed can be smaller than its maximum because there may be fewer current-run full Xray passes. Diversity caps are relaxed for backfill, but the selector never substitutes unverified candidates. A discovery feed can be smaller because:
+A high-confidence top feed can be smaller than its maximum because there may be fewer current-run full Xray passes or because the effective diversity caps block the remaining candidates. Backfill never bypasses those caps and never substitutes unverified candidates. A discovery feed can be smaller because:
 
 - There are fewer eligible candidates in one or more evidence lanes.
 - Many exact configuration repeats collapse to the same profile identity.

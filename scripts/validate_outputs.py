@@ -150,7 +150,41 @@ def wireguard_uri_identity(line: str) -> tuple | None:
         if not parsed.hostname or not _is_valid_share_host(parsed.hostname):
             return None
         port = parsed.port or 51820
-        return (_normalize_identity_host(parsed.hostname), port, _canonical_profile_token(value, "wireguard"))
+        params = {
+            key.lower(): item
+            for key, item in parse_qsl(parsed.query, keep_blank_values=True)
+        }
+
+        private_key = unquote(parsed.username or "")
+        if not private_key:
+            private_key = params.get("privatekey", params.get("private_key", ""))
+        public_key = params.get("pk", params.get("publickey", params.get("server_publickey", "")))
+        preshared_key = params.get("psk", params.get("presharedkey", ""))
+        allowed_ips = params.get("allowedips", params.get("allowed_ips", "0.0.0.0/0, ::/0"))
+        allowed_identity = tuple(sorted(item.strip() for item in allowed_ips.split(",") if item.strip()))
+        reserved = tuple(item.strip() for item in params.get("reserved", "").split(",") if item.strip())
+
+        # Match the collector's effective WireGuard identity. Local interface
+        # preferences and ignored stream/TLS decorations do not split a peer;
+        # unknown query options stay in the identity until their semantics are known.
+        modeled = {
+            "privatekey", "private_key", "pk", "publickey", "server_publickey",
+            "ip", "address", "allowed_ip", "dns", "allowedips", "allowed_ips",
+            "mtu", "psk", "presharedkey", "reserved", "keepalive",
+            "persistentkeepalive", "persistent-keepalive",
+            "type", "network", "security", "sni", "path", "sid", "flow",
+            "fp", "alpn", "host",
+        }
+        unknown = tuple(sorted(
+            (key.lower(), item)
+            for key, item in parse_qsl(parsed.query, keep_blank_values=True)
+            if key.lower() not in modeled and key.lower() not in _NON_IDENTITY_QUERY_KEYS
+        ))
+        profile = (
+            private_key.strip(), public_key.strip(), preshared_key.strip(),
+            allowed_identity, reserved, unknown,
+        )
+        return (_normalize_identity_host(parsed.hostname), port, profile)
     except (ValueError, UnicodeError):
         return None
 

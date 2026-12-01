@@ -758,7 +758,7 @@ internal static class Program
         Checks.That(CollectorType.CanonicalizeWireguardUnknownOptions(wgUnknownRawA) !=
                     CollectorType.CanonicalizeWireguardUnknownOptions(wgUnknownRawB),
             "unknown WireGuard query parameters survive raw identity normalization");
-        Checks.That(wgUnknownOptionA.ProfileKey != wgUnknownOptionB.ProfileKey,
+        Checks.That(wgUnknownOptionA!.ProfileKey != wgUnknownOptionB!.ProfileKey,
             "unknown future WireGuard query options remain distinct when their semantics are not understood");
 
         var wgTransportDecorations = CollectorType.ParseProxyLine(
@@ -1957,12 +1957,12 @@ internal static class Program
         var localNoiseB = CollectorType.ParseProxyLine(
             "VLESS://same-secret@PROFILE-NORMALIZATION.example.net.:0443?security=TLS&path=%2Fedge&type=WS&sni=FRONT-ONE.EXAMPLE.NET&mtu=1280&dns=1.1.1.1&name=source-b");
         Checks.That(localNoiseA is not null && localNoiseB is not null &&
-                    localNoiseA.ProfileKey == localNoiseB.ProfileKey,
+                    localNoiseA!.ProfileKey == localNoiseB.ProfileKey,
             "display labels, query order and equivalent URI casing do not split one VLESS profile");
         var changedClientSettings = CollectorType.ParseProxyLine(
             "vless://same-secret@profile-normalization.example.net:443?security=tls&type=ws&sni=front-one.example.net&path=%2Fedge&dns=8.8.8.8&mtu=1420&name=source-a");
         Checks.That(changedClientSettings is not null &&
-                    localNoiseA.ProfileKey != changedClientSettings.ProfileKey,
+                    localNoiseA!.ProfileKey != changedClientSettings.ProfileKey,
             "generic proxy DNS/MTU options remain distinct when their connection semantics may vary");
         var omittedDefaultPort = CollectorType.ParseProxyLine(
             "vless://same-secret@profile-normalization.example.net?security=tls&type=ws&sni=front-one.example.net&path=%2Fedge&fp=chrome");

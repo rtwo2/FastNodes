@@ -1672,18 +1672,26 @@ namespace ProxyCollector.Collector
         internal static string GetWireguardProfileKey(WgInfo info)
         {
             ArgumentNullException.ThrowIfNull(info);
+
+            // Address, DNS, MTU and PersistentKeepalive tune the local client
+            // interface; they do not identify a different remote peer. Keep the
+            // authentication material, endpoint, routing scope and reserved bytes.
+            string allowedIps = string.Join(",",
+                (info.AllowedIPs ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)
+                    .Select(value => value.Trim())
+                    .Where(value => value.Length > 0)
+                    .OrderBy(value => value, StringComparer.Ordinal));
+            string reserved = string.Join(",",
+                (info.Reserved ?? Array.Empty<string>()).Select(value => value.Trim()));
+
             string material = JsonSerializer.Serialize(new[]
             {
                 GetWireguardEndpointPortKey(info),
-                info.PrivateKey ?? "",
-                info.PublicKey ?? "",
-                info.PresharedKey ?? "",
-                (info.Address ?? "").Trim(),
-                (info.Dns ?? "").Trim(),
-                (info.AllowedIPs ?? "").Trim(),
-                info.Mtu?.ToString(CultureInfo.InvariantCulture) ?? "",
-                info.PersistentKeepalive?.ToString(CultureInfo.InvariantCulture) ?? "",
-                string.Join(",", info.Reserved ?? Array.Empty<string>())
+                (info.PrivateKey ?? "").Trim(),
+                (info.PublicKey ?? "").Trim(),
+                (info.PresharedKey ?? "").Trim(),
+                allowedIps,
+                reserved
             });
             return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(material)));
         }

@@ -1011,6 +1011,13 @@ namespace ProxyCollector.Collector
             string scheme = NormalizeProto(string.IsNullOrWhiteSpace(protocol) ? value[..separator] : protocol!);
             string rest = value[(separator + 3)..];
 
+            // VLESS identity intentionally follows NekoBox+'s parsed bean hash: only
+            // fields its VLESS importer actually stores participate. Public-feed labels
+            // such as Telegram=..., unsupported query keys, and ignored per-transport
+            // options must not prevent the same effective NekoBox profile from collapsing.
+            if (scheme == "vless")
+                return CanonicalizeNekoBoxVlessProfileLink(value);
+
             // WireGuard exports are compared by their effective peer identity, not
             // client-local Address/DNS/MTU/keepalive preferences or display metadata.
             if (scheme == "wireguard")
@@ -1188,6 +1195,227 @@ namespace ProxyCollector.Collector
                 .Select(x => Uri.EscapeDataString(x.Key) + "=" + Uri.EscapeDataString(x.Value)));
             return scheme + "://" + userInfo + host + (portText.Length > 0 ? ":" + portText : "") +
                 path + (pairs.Count > 0 ? "?" + canonicalQuery : "");
+        }
+
+        private static string CanonicalizeNekoBoxVlessProfileLink(string link)
+        {
+            try
+            {
+                var uri = new Uri(link, UriKind.Absolute);
+                string host = NormalizeIdentityHost(uri.Host);
+                if (host.Length == 0) return "vless-opaque:" + link;
+
+                int port = uri.Port > 0 ? uri.Port : 443;
+                string username = Uri.UnescapeDataString(uri.UserInfo ?? "");
+                int usernamePasswordSeparator = username.IndexOf(':');
+                if (usernamePasswordSeparator >= 0)
+                    username = username[..usernamePasswordSeparator];
+
+                // OkHttp HttpUrl.queryParameter() uses exact, case-sensitive names and
+                // returns the first value when a key is repeated. Reproduce that instead
+                // of FastNodes' general query parser (which is intentionally last-wins).
+                var query = new Dictionary<string, string>(StringComparer.Ordinal);
+                foreach (string part in uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    int equals = part.IndexOf('=');
+                    string rawKey = equals < 0 ? part : part[..equals];
+                    string rawValue = equals < 0 ? "" : part[(equals + 1)..];
+                    string key = UnescapeQueryComponent(rawKey);
+                    string item = UnescapeQueryComponent(rawValue);
+                    query.TryAdd(key, item);
+                }
+
+                string? Get(string key) => query.TryGetValue(key, out string? item) ? item : null;
+
+                string type = Get("type") ?? "tcp";
+                if (type == "h2" || Get("headerType") == "http")
+                    type = "http";
+                type = type.ToLowerInvariant();
+
+                // This mirrors StandardV2RayBean.parseDuckSoft() and
+                // initializeDefaultValues() in NekoBox+: "reality" becomes TLS unless a
+                // public key is present, in which case the stored security is REALITY.
+                string security = Get("security") ?? "";
+                if (string.IsNullOrWhiteSpace(security))
+                    security = "none";
+
+                string sni = "";
+                string alpn = "";
+                string certificate = "";
+                string realityPublicKey = "";
+                string realityShortId = "";
+                string realityMldsa65Verify = "";
+                bool allowInsecure = false;
+                if (security is "tls" or "reality")
+                {
+                    allowInsecure = Get("allowInsecure") is string allowValue &&
+                        (allowValue == "1" || allowValue == "true");
+                    sni = Get("sni") ?? "";
+                    if (string.IsNullOrWhiteSpace(sni))
+                        sni = Get("host") ?? "";
+                    string? alpnValue = Get("alpn");
+                    if (alpnValue is not null && alpnValue != "none")
+                        alpn = alpnValue;
+                    certificate = Get("cert") ?? "";
+                    realityPublicKey = Get("pbk") ?? "";
+                    realityShortId = Get("sid") ?? "";
+                    realityMldsa65Verify = Get("pqv") ?? "";
+                    security = !string.IsNullOrWhiteSpace(realityPublicKey) ? "reality" : "tls";
+                }
+
+                // HttpUrl.pathSegments is decoded segment-by-segment and joined without
+                // the URI's leading slash. A root-only "/" path leaves the bean default.
+                string[] pathSegments = uri.AbsolutePath.Split('/')
+                    .Skip(1)
+                    .Select(Uri.UnescapeDataString)
+                    .ToArray();
+                string transportPath = pathSegments.Length > 1 ||
+                    (pathSegments.Length > 0 && pathSegments[0].Length > 0)
+                    ? string.Join("/", pathSegments)
+                    : "";
+                string transportHost = "";
+
+                switch (type)
+                {
+                    case "http":
+                    case "ws":
+                    case "httpupgrade":
+                    case "xhttp":
+                        transportHost = Get("host") ?? "";
+                        transportPath = Get("path") ?? transportPath;
+                        break;
+                    case "grpc":
+                        transportPath = Get("serviceName") ?? transportPath;
+                        break;
+                }
+
+                int wsMaxEarlyData = 0;
+                string earlyDataHeaderName = "";
+                if (type == "ws" && Get("ed") is string earlyData)
+                {
+                    if (!int.TryParse(earlyData, NumberStyles.Integer,
+                            CultureInfo.InvariantCulture, out wsMaxEarlyData))
+                        return "vless-invalid-ed:" + JsonSerializer.Serialize(new[] { link });
+                    earlyDataHeaderName = Get("eh") ?? "";
+                }
+
+                string kcpSeed = "";
+                string kcpHeaderType = "none";
+                int kcpMtu = 0;
+                int kcpTti = 0;
+                int kcpCwndMultiplier = 0;
+                int kcpMaxSendingWindow = 0;
+                if (type == "kcp")
+                {
+                    kcpSeed = Get("seed") ?? "";
+                    if (Get("headerType") is string headerType && !string.IsNullOrWhiteSpace(headerType))
+                        kcpHeaderType = headerType;
+                    if (!int.TryParse(Get("mtu"), NumberStyles.Integer, CultureInfo.InvariantCulture, out kcpMtu))
+                        kcpMtu = 0;
+                    if (!int.TryParse(Get("tti"), NumberStyles.Integer, CultureInfo.InvariantCulture, out kcpTti))
+                        kcpTti = 0;
+                    if (!int.TryParse(Get("cwnd"), NumberStyles.Integer, CultureInfo.InvariantCulture, out kcpCwndMultiplier))
+                        kcpCwndMultiplier = 0;
+                }
+
+                string xhttpMode = "auto";
+                string xhttpExtra = "";
+                if (type == "xhttp")
+                {
+                    if (Get("mode") is string mode && !string.IsNullOrWhiteSpace(mode))
+                        xhttpMode = mode;
+                    string? extra = Get("extra");
+                    if (!string.IsNullOrWhiteSpace(extra) &&
+                        !extra.Equals("null", StringComparison.OrdinalIgnoreCase))
+                        xhttpExtra = CanonicalizeNekoBoxJsonExtra(extra);
+                }
+
+                // VLESS flow and ML-KEM are separate bean fields in NekoBox+.
+                string flow = Get("flow") ?? "";
+                if (flow.EndsWith("-udp443", StringComparison.Ordinal))
+                    flow = flow[..^7];
+                string vlessEncryption = Get("encryption") is string encryption &&
+                    encryption != "none" ? encryption : "";
+
+                // Packet encoding has a three-state default: a missing/unknown value is
+                // NOT_SPECIFIED, while explicit "none" maps to PACKET_ENCODING_NONE.
+                int packetEncoding = 3;
+                string? packetEncodingValue = Get("packetEncoding");
+                if (packetEncodingValue is not null)
+                {
+                    string normalized = packetEncodingValue.Trim().ToLowerInvariant();
+                    packetEncoding = normalized switch
+                    {
+                        "packet" or "packetaddr" => 1,
+                        "xudp" => 2,
+                        "" or "none" or "0" or "false" or "off" or "disabled" => 0,
+                        _ => 3
+                    };
+                }
+                else if (Get("xudp") is string xudpValue)
+                {
+                    string normalized = xudpValue.Trim().ToLowerInvariant();
+                    packetEncoding = normalized switch
+                    {
+                        "1" or "true" or "on" or "yes" or "xudp" => 2,
+                        "" or "0" or "false" or "off" or "no" or "none" or "disabled" => 0,
+                        _ => 3
+                    };
+                }
+
+                string fingerprint = Get("fp") is string fp
+                    ? fp.Trim().ToLowerInvariant()
+                    : "";
+                if (fingerprint.StartsWith("hello", StringComparison.Ordinal))
+                    fingerprint = fingerprint["hello".Length..];
+
+                // These are the fields written by the current StandardV2RayBean serializer
+                // for a VLESS import. Fixed bean defaults are included where useful; fields
+                // for other transports are deliberately absent just as in its switch.
+                var identity = new object?[]
+                {
+                    host, port, username,
+                    flow, vlessEncryption, type,
+                    transportHost, transportPath,
+                    type == "ws" ? wsMaxEarlyData : 0,
+                    type == "ws" ? earlyDataHeaderName : "",
+                    security, sni, alpn, certificate, allowInsecure,
+                    fingerprint, realityPublicKey, realityShortId, realityMldsa65Verify,
+                    packetEncoding,
+                    type == "kcp" ? kcpSeed : "",
+                    type == "kcp" ? kcpHeaderType : "",
+                    type == "kcp" ? kcpMtu : 0,
+                    type == "kcp" ? kcpTti : 0,
+                    type == "kcp" ? kcpCwndMultiplier : 0,
+                    type == "kcp" ? kcpMaxSendingWindow : 0,
+                    type == "xhttp" ? xhttpMode : "",
+                    type == "xhttp" ? xhttpExtra : ""
+                };
+                return "nekobox-vless:" + JsonSerializer.Serialize(identity);
+            }
+            catch
+            {
+                // Be conservative for malformed links. Do not silently coalesce them
+                // with a valid profile whose parsed bean cannot be reconstructed.
+                return "vless-opaque:" + link;
+            }
+        }
+
+        private static string CanonicalizeNekoBoxJsonExtra(string value)
+        {
+            try
+            {
+                using var document = JsonDocument.Parse(value);
+                using var stream = new MemoryStream();
+                using (var writer = new Utf8JsonWriter(stream))
+                    WriteCanonicalIdentityJson(document.RootElement, writer);
+                return Encoding.UTF8.GetString(stream.ToArray());
+            }
+            catch
+            {
+                // NekoBox+ keeps unparseable XHTTP extra text opaque.
+                return value;
+            }
         }
 
         internal static string CanonicalizeWireguardUnknownOptions(string link)

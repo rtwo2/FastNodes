@@ -649,6 +649,14 @@ internal static class Program
         Checks.That(nekoTelegramMetadata.ProfileKey != nekoDifferentTransport!.ProfileKey,
             "NekoBox identity preserves a different VLESS transport");
 
+        var nekoUppercaseTransport = CollectorType.ParseProxyLine(
+            "vless://00112233-4455-6677-8899-aabbccddeeff@mlkem.example.net:443?security=none&type=WS&path=%2Fws");
+        var nekoLowercaseTransport = CollectorType.ParseProxyLine(
+            "vless://00112233-4455-6677-8899-aabbccddeeff@mlkem.example.net:443?security=none&type=ws&path=%2Fws");
+        Checks.That(nekoUppercaseTransport is not null && nekoLowercaseTransport is not null &&
+                    nekoUppercaseTransport.ProfileKey != nekoLowercaseTransport.ProfileKey,
+            "NekoBox parses transport-specific settings before lowercasing the stored transport name");
+
         var nekoXhttpA = CollectorType.ParseProxyLine(
             "vless://00112233-4455-6677-8899-aabbccddeeff@mlkem.example.net:443?type=xhttp&security=tls&sni=front.example.net&mode=auto&extra=%7B%22xPaddingBytes%22%3A%225-70%22%2C%22xmux%22%3A%7B%22maxConcurrency%22%3A%2212-24%22%7D%7D");
         var nekoXhttpB = CollectorType.ParseProxyLine(

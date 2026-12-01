@@ -92,21 +92,17 @@ namespace ProxyCollector.Collector
                        "vless_encryption", "vless_encryption/authentication", "profiles" })
                 Directory.CreateDirectory(Path.Combine(sub, d));
 
-            // Keep one canonical representative per complete connection profile. Different
-            // credentials, protocols, SNI, transports, security, encryption, and unknown
-            // URI settings remain independently selectable even when host/port match.
-            var catalogueProfiles = SelectBestEndpointProfiles(proxies);
+            // This list already contains the sole NekoBox-equivalent winner selected
+            // during source-ordered ingestion. Category generation is a projection only.
+            var catalogueProfiles = proxies;
 
-            // Classify the complete profile catalogue into both address
-            // families in one pass. Dual-stack hostnames can appear in both feeds, but
-            // credential alternatives cannot silently replace the master-list link.
+            // Classify the selected catalogue into both address families in one pass.
+            // Dual-stack hostnames can appear in both feeds.
             var (ipv4Proxies, ipv6Proxies) = await FilterByFamiliesAsync(catalogueProfiles);
             var ipv6Links = new HashSet<string>(ipv6Proxies.Select(x => x.Link), StringComparer.Ordinal);
-            int collapsedCatalogueVariants = proxies.Count - catalogueProfiles.Count;
             int everythingPartCount = await WriteSubscriptionPartsAsync(
                 Path.Combine(sub, "everything"), catalogueProfiles.Select(x => x.Link));
-            LogSuccess($"Saved everything.txt ({catalogueProfiles.Count} distinct connection profiles; " +
-                       $"{collapsedCatalogueVariants} exact-profile repeats collapsed)" +
+            LogSuccess($"Saved everything.txt ({catalogueProfiles.Count} NekoBox-equivalent first winners)" +
                        (everythingPartCount > 1 ? $" across {everythingPartCount} parts (≤50 MiB each)" : ""));
 
             // All derived categories are projections of the profile-complete catalogue; only exact repeats collapse.
@@ -946,10 +942,10 @@ namespace ProxyCollector.Collector
             if (maxCount <= 0 || ipv6SharePercent is < 0 or > 100 || sourceMaxSharePercent is < 1 or > 100)
                 return diagnostics;
 
+            // Candidates originate from the single source-order ingestion pass;
+            // this analysis must not apply another profile deduplication layer.
             var ranked = rankedCandidates
                 .Where(x => !string.IsNullOrWhiteSpace(x.Link))
-                .GroupBy(GetCanonicalProfileKey, StringComparer.Ordinal)
-                .Select(group => group.First())
                 .ToList();
             int outputCount = Math.Min(maxCount, ranked.Count);
             diagnostics.CandidateCount = ranked.Count;
@@ -1002,7 +998,6 @@ namespace ProxyCollector.Collector
                 return counts;
             }
 
-            var selectedKeys = selected.Select(GetCanonicalProfileKey).ToHashSet(StringComparer.Ordinal);
             var sourceCounts = Counts(selected, x => x.SourceGroup);
             var providerCounts = Counts(selected, x => x.ProviderGroup);
             var hostnameCounts = Counts(selected, x => x.HostGroup);
@@ -1014,7 +1009,6 @@ namespace ProxyCollector.Collector
 
             foreach (var candidate in ranked)
             {
-                if (selectedKeys.Contains(GetCanonicalProfileKey(candidate))) continue;
                 int lane = GetTopEvidenceLane(candidate);
                 bool ipv6Candidate = ipv6Links.Contains(candidate.Link);
                 bool sourceBlocked = OverCap(sourceCounts, candidate.SourceGroup, sourceCap);
@@ -1065,47 +1059,14 @@ namespace ProxyCollector.Collector
             return diagnostics;
         }
 
-        internal static List<FinalProxy> DeduplicateFinalProxies(IEnumerable<FinalProxy> proxies)
-        {
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            var result = new List<FinalProxy>();
-            foreach (var proxy in proxies)
-            {
-                if (string.IsNullOrWhiteSpace(proxy.Link)) continue;
-                // Preserve enumeration order. The first entry already reflects workflow
-                // source priority; evidence scores and protocol/auth fields never replace it.
-                if (seen.Add(GetCanonicalProfileKey(proxy))) result.Add(proxy);
-            }
-
-            return result
-                .OrderBy(x => x.Host, StringComparer.OrdinalIgnoreCase)
-                .ThenBy(x => int.TryParse(x.Port, out int port) ? port : 0)
-                .ThenBy(x => x.Link, StringComparer.Ordinal)
-                .ToList();
-        }
-
-        // Apply first-source-wins dedup before the verified filter. A later duplicate
-        // must never replace a source-priority winner merely because it tested better.
+        // The global profile winner has already been chosen during source-ordered
+        // ingestion. This method only applies the current-run verification predicate.
         internal static List<FinalProxy> SelectCurrentVerifiedProfiles(IEnumerable<FinalProxy> candidates)
-            // Filter successes first so a failed sibling profile cannot hide a working
-            // configuration on the same endpoint.
-            => SelectBestEndpointProfiles(candidates.Where(x => x.XrayVerified));
-
-        internal static List<FinalProxy> SelectBestEndpointProfiles(IEnumerable<FinalProxy> candidates)
-        {
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            var selected = new List<FinalProxy>();
-            foreach (var candidate in candidates)
-            {
-                if (string.IsNullOrWhiteSpace(candidate.Link)) continue;
-                if (seen.Add(GetCanonicalProfileKey(candidate))) selected.Add(candidate);
-            }
-            return selected
+            => candidates.Where(x => x.XrayVerified)
                 .OrderBy(x => x.Host, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(x => int.TryParse(x.Port, out int port) ? port : 0)
                 .ThenBy(x => x.Link, StringComparer.Ordinal)
                 .ToList();
-        }
 
         // Secondary URI categories are projections of the master catalogue, not
         // independent re-selections from the credential-complete candidate pool.
@@ -1153,8 +1114,6 @@ namespace ProxyCollector.Collector
 
             var ranked = rankedCandidates
                 .Where(x => !string.IsNullOrWhiteSpace(x.Link))
-                .GroupBy(GetCanonicalProfileKey, StringComparer.Ordinal)
-                .Select(group => group.First())
                 .OrderBy(GetTopEvidenceLane)
                 .ThenByDescending(CalculateTopSelectionScore)
                 .ThenByDescending(x => x.SourceCount)
@@ -1172,7 +1131,6 @@ namespace ProxyCollector.Collector
             int protocolCap = DiversityCap(ranked, x => NormalizeProto(x.Proto), outputCount, 60);
 
             var selected = new List<FinalProxy>(outputCount);
-            var profiles = new HashSet<string>(StringComparer.Ordinal);
             var sourceCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             var providerCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             var hostnameCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -1185,8 +1143,7 @@ namespace ProxyCollector.Collector
 
             bool TryAdd(FinalProxy candidate)
             {
-                string profile = GetCanonicalProfileKey(candidate);
-                if (selected.Count >= outputCount || profiles.Contains(profile)) return false;
+                if (selected.Count >= outputCount) return false;
                 string hostname = candidate.HostGroup;
                 string protocol = NormalizeProto(candidate.Proto);
                 if (!WithinCap(sourceCounts, candidate.SourceGroup, sourceCap) ||
@@ -1196,7 +1153,6 @@ namespace ProxyCollector.Collector
                     !WithinCap(protocolCounts, protocol, protocolCap))
                     return false;
 
-                profiles.Add(profile);
                 selected.Add(candidate);
                 static void Bump(Dictionary<string, int> counts, string group)
                 {
@@ -1316,8 +1272,6 @@ namespace ProxyCollector.Collector
 
             var ranked = rankedCandidates
                 .Where(x => !string.IsNullOrWhiteSpace(x.Link) && ipv6Links.Contains(x.Link))
-                .GroupBy(GetCanonicalProfileKey, StringComparer.Ordinal)
-                .Select(group => group.First())
                 .OrderBy(GetTopEvidenceLane)
                 .ThenByDescending(CalculateTopSelectionScore)
                 .ThenByDescending(x => x.SourceCount)
@@ -1337,7 +1291,6 @@ namespace ProxyCollector.Collector
             int protocolCap = DiversityCap(ranked, x => NormalizeProto(x.Proto), outputCount, 60);
 
             var selected = new List<FinalProxy>(outputCount);
-            var selectedProfiles = new HashSet<string>(StringComparer.Ordinal);
             var sourceCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             var providerCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             var hostnameCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -1351,8 +1304,6 @@ namespace ProxyCollector.Collector
             bool TryAdd(FinalProxy candidate)
             {
                 if (selected.Count >= outputCount) return false;
-                string profile = GetCanonicalProfileKey(candidate);
-                if (selectedProfiles.Contains(profile)) return false;
 
                 string protocol = NormalizeProto(candidate.Proto);
                 if (!WithinCap(sourceCounts, candidate.SourceGroup, sourceCap) ||
@@ -1362,7 +1313,6 @@ namespace ProxyCollector.Collector
                     !WithinCap(protocolCounts, protocol, protocolCap))
                     return false;
 
-                selectedProfiles.Add(profile);
                 selected.Add(candidate);
 
                 static void Bump(Dictionary<string, int> counts, string group)

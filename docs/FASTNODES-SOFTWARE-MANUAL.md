@@ -71,7 +71,7 @@ FastNodes is an automated public proxy-configuration aggregator. It collects con
 The project is designed around four principles:
 
 1. **Coverage:** gather useful configurations from many independent public sources and supported formats.
-2. **Connection-profile identity:** publish one profile for each complete normalized configuration, keeping the first exact occurrence in configured workflow source-list order. Endpoint-level DNS/TCP safety remains host/port based.
+2. **Connection-profile identity:** publish one entry for each effective connection profile, keeping the first equivalent occurrence in configured workflow source-list order. Known client-local preferences and display metadata do not create extra profiles. Endpoint-level DNS/TCP safety remains host/port based.
 3. **Evidence honesty:** distinguish a complete proxy round-trip from a TCP connection, TLS handshake, source reputation, or historical presence.
 4. **Safe publication:** validate generated files and run final safety checks before replacing the public output snapshot.
 
@@ -381,7 +381,7 @@ At a high level, a full run follows this sequence:
 2. **Prepare the runtime.** Set up .NET 10 and install the pinned Xray binary used by the verification stages.
 3. **Run regression checks.** Execute output-validator self-tests, parser/IP-family regression tests, and network/Xray integration tests.
 4. **Fetch sources.** Retrieve configured source feeds concurrently, retry transient failures, expand supported nested providers, and spool extracted lines to disk.
-5. **Parse and deduplicate.** Convert input records into structured proxy profiles, reject invalid/placeholder entries, and keep the first valid occurrence of each complete normalized connection profile in workflow source-list order. Endpoint-level safety remains host/port based.
+5. **Parse and deduplicate.** Convert input records into structured proxy profiles, reject invalid/placeholder entries, and keep the first valid occurrence of each effective connection profile in workflow source-list order. Known local preferences and display labels are ignored for identity; endpoint-level safety remains host/port based.
 6. **Apply DNS and endpoint safety rules.** Check DNS resolver health, remove confirmed-dead names, reject detected Cloudflare/WARP and non-public destinations, and filter unsafe resolved addresses.
 7. **Resolve location.** Obtain address-family and GeoIP data for filtering and classification. DNS results do not merge hostnames with IP literals or change either advertised identity.
 8. **Run active connectivity stages.** Apply TCP refusal checks, TLS handshakes, Xray full round-trip probes, and optional Cloudflare edge probes.
@@ -542,7 +542,7 @@ A profile that requires an optional proxy dialer is skipped rather than silently
 FastNodes deliberately maintains two different identities because they answer different questions.
 
 - **Endpoint identity:** normalized advertised host/IP + port. It is used for DNS resolution, private/bogon/Cloudflare checks, TCP refusal filtering, and endpoint-level grouping. These checks apply to the network destination.
-- **Connection-profile identity:** endpoint identity + canonical protocol + the complete normalized share-link configuration. It is used for source deduplication, history, the master catalogue, subscription categories, verification results, and published WireGuard exports.
+- **Connection-profile identity:** endpoint identity + canonical protocol + normalized connection-affecting settings. It is used for source deduplication, history, the master catalogue, subscription categories, verification results, and published WireGuard exports. A small explicit allowlist of client-local preferences and presentation fields is excluded.
 
 This distinction matters because one endpoint can advertise several configurations, and those configurations can behave differently even when host and port are identical.
 
@@ -564,10 +564,10 @@ A profile key includes the endpoint, normalized protocol, and canonicalized orig
 - Protocol family and aliases after safe protocol normalization.
 - User IDs, passwords, credentials, ciphers, plugins, and WireGuard keys.
 - Explicit SNI, WebSocket Host, transport, service name, path, flow, fingerprint, ALPN, TLS/REALITY settings, and VLESS Encryption/ML-KEM parameters.
-- WireGuard interface addresses, peer keys, preshared keys, AllowedIPs, DNS, MTU, keepalive, and reserved bytes.
+- WireGuard private/public/preshared keys, AllowedIPs, and reserved bytes. Client-local Interface Address, DNS, MTU, and PersistentKeepalive values are retained in the chosen export but do not create additional peer identities.
 - URI options not yet modeled by the collector, so an unknown option cannot silently be discarded as a duplicate.
 
-Query ordering, scheme and hostname spelling, numeric port formatting, Base64 padding/URL-safe spelling, and display-only link fragments are normalized where their semantics are known. VMess display remarks do not split otherwise identical profiles. Credential values and unknown options remain significant.
+Known client-local query settings (`dns`, `mtu`) and display metadata (`name`, `remark`, `tag`, `comment`, and equivalent label fields) do not split a profile. WireGuard also ignores local `ip`/`address` and keepalive preferences for identity. Query ordering, scheme and hostname spelling, numeric port formatting, Base64 padding/URL-safe spelling, omitted-versus-explicit default ports, and display-only link fragments are normalized where their semantics are known. VMess display remarks do not split otherwise identical profiles. Credential values and unknown options remain significant unless explicitly classified as local/presentation-only.
 
 Exact repeats of a profile collapse. Different profiles on the same host/port remain separately available. Different ports remain separate endpoints as before.
 
@@ -575,7 +575,7 @@ Exact repeats of a profile collapse. Different profiles on the same host/port re
 
 The configured Sources list defines priority. Fetching is concurrent for performance, but the collector replays results in exact source-list order and preserves line order within each source.
 
-The first valid occurrence of each complete profile is retained. Later copies of that same profile can increase its distinct-source corroboration count, but cannot replace its original link or source attribution. A different credential, protocol, SNI, transport, or other configuration is not a duplicate and is not discarded merely because another profile appeared first at that endpoint.
+The first valid occurrence of each effective profile is retained. Later copies of that same profile can increase its distinct-source corroboration count, but cannot replace its original link or source attribution. A different credential, protocol, SNI, transport, or other connection-affecting configuration is not a duplicate and is not discarded merely because another profile appeared first at that endpoint. Differences limited to known client-local preferences or labels are collapsed.
 
 This keeps first-source ordering deterministic without treating all configurations at one server as interchangeable.
 
@@ -591,11 +591,11 @@ DNS remains active for address safety, GeoIP, and IPv4/IPv6 classification. It d
 
 ## 8.5 History migration
 
-Presence, TLS, and Xray streaks are now keyed by complete connection profile. The previous canonical-host-port-v1 history key cannot be mapped one-to-one to profile keys: one prior endpoint record may correspond to several newly preserved profiles. The collector does not guess which profile should inherit the old streak. The connection-profile-v2 marker triggers the existing one-time identity migration allowance. Old records age out through the missed-run grace period, while new profile histories rebuild. A profile still needs three consecutive appearances to enter stable.txt.
+Presence, TLS, and Xray streaks are keyed by effective connection profile. The previous connection-profile-v2 policy treated some client-local preference variants as separate records; those can now coalesce into one profile, so there is no safe one-to-one history mapping. The collector does not guess which variant should inherit prior streaks. The connection-profile-v3 marker triggers the existing one-time identity migration allowance. Old records age out through the missed-run grace period, while new effective-profile histories rebuild. A profile still needs three consecutive appearances to enter stable.txt.
 
 ## 8.6 Independent validation
 
-The Python output validator independently reconstructs profile identity from generated share links. It rejects exact or semantic duplicates of the same configuration, but accepts distinct profiles on the same endpoint. Opaque formats are decoded when necessary. WireGuard YAML and .conf validation includes the complete effective configuration rather than only host and port.
+The Python output validator independently reconstructs effective profile identity from generated share links. It rejects exact or semantic duplicates of the same effective configuration, but accepts distinct profiles on the same endpoint. Opaque formats are decoded when necessary. WireGuard YAML and .conf validation excludes known client-local settings from duplicate identity while still validating and retaining those settings in the exported files.
 
 Keep the validator aligned with the C# profile canonicalizer. Add regression fixtures whenever a new share-link format or connection-affecting option is introduced. Never weaken endpoint safety checks as part of profile deduplication.
 ---
@@ -914,7 +914,7 @@ The .conf files are suitable for compatible WireGuard applications. The YAML out
 
 ## 13.2 WireGuard deduplication and validation
 
-WireGuard exports use full profile identity. Different private keys, peer public keys, preshared keys, interface addresses, AllowedIPs, DNS, MTU, keepalive, and reserved bytes are distinct configurations and can produce separate .conf and Clash/Mihomo YAML entries on the same host/port. Exact repeats collapse.
+WireGuard exports use effective peer identity. Different private keys, peer public keys, preshared keys, AllowedIPs, and reserved bytes remain distinct configurations and can produce separate .conf and Clash/Mihomo YAML entries on the same host/port. Differences limited to Interface Address, DNS, MTU, or PersistentKeepalive do not create another peer entry; the first selected profile's local settings are retained in its export. Exact effective repeats collapse.
 
 Each export retains the complete settings from its own profile. The exporter still validates IP lists, DNS values, endpoint syntax, MTU range, keys, and the expected Interface/Peer structure. Deduplication does not relax structural or key validation.
 
@@ -962,9 +962,9 @@ Current hard checks include:
 - `top.txt` must exist and meet its 100-line minimum.
 - Every individual file must remain below the configured 90 MiB ceiling.
 - Under the same identity policy, Everything must retain at least 65% of its prior line count.
-- When the persisted identity marker changes from `canonical-host-port-v1` to `connection-profile-v2`, the first transition run uses a migration-only 35% retention floor instead of 65%. The absolute 10,000-line minimum, top-feed minimum, file-size ceiling, generated-subscription validation, and final Cloudflare/WARP audit remain active.
+- When the persisted identity marker changes to `connection-profile-v3`, the first transition run uses a migration-only 35% retention floor instead of 65%. This covers the dedup refinement that coalesces known client-local variants previously counted as separate connection profiles. The absolute 10,000-line minimum, top-feed minimum, file-size ceiling, generated-subscription validation, and final Cloudflare/WARP audit remain active.
 
-The workflow writes the current identity marker before the health check but publishes it only with a fully validated output snapshot. If the run fails before publication, the previous marker on `outputs` is unchanged and the migration allowance remains pending. After a successful publication under `connection-profile-v2`, the normal 65% floor applies to every subsequent same-policy run.
+The workflow writes the current identity marker before the health check but publishes it only with a fully validated output snapshot. If the run fails before publication, the previous marker on `outputs` is unchanged and the migration allowance remains pending. After a successful publication under `connection-profile-v3`, the normal 65% floor applies to every subsequent same-policy run.
 
 Large reductions in secondary categories such as stable, curated, IPv4, IPv6, and top IPv6 remain warnings rather than automatic failures. They still require review: the first profile-history run can legitimately have no stable nodes, and the curated feed can contract until history rebuilds. See [the production review for 29 November 2026](PRODUCTION-REVIEW-2026-11-29.md) for the first post-migration collection data.
 
@@ -1350,7 +1350,8 @@ The manual is part of the repository documentation and should evolve with the im
 
 - Confirm every parser exposes both the coarse advertised endpoint and the complete connection profile.
 - Confirm the exact workflow source-list order and original line order determine the first valid winner.
-- Confirm protocol, credentials, SNI, transport, path, encryption, unknown options, and keys remain part of the complete profile key.
+- Confirm protocol, credentials, SNI, transport, path, encryption, meaningful unknown options, and keys remain part of the effective profile key.
+- Confirm known client-local settings (DNS/MTU/display labels; WireGuard Interface Address and PersistentKeepalive) do not create extra profiles.
 - Confirm different ports remain distinct and DNS answers do not merge hostnames with IP literals.
 - Check URI-authority and opaque Base64 endpoint extraction, including WireGuard YAML and .conf exports.
 - Add shared C#/Python regression fixtures for the affected format and cross-protocol duplicates.

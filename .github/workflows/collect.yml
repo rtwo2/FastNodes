@@ -1450,8 +1450,8 @@ jobs:
           # Compare the generated tree and published documentation with the exact
           # output snapshot restored at the start of this run.
           git add -f -A -- sub state
-          git add README.md DATA-TERMS.md LICENSE docs/EDGE-WORKER-CONTRACT.md docs/REPOSITORY-OPERATIONS.md docs/FASTNODES-SOFTWARE-MANUAL.md docs/PRODUCTION-REVIEW-2026-11-29.md
-          if git diff --cached --quiet refs/remotes/origin/outputs -- sub state README.md DATA-TERMS.md LICENSE docs/EDGE-WORKER-CONTRACT.md docs/REPOSITORY-OPERATIONS.md docs/FASTNODES-SOFTWARE-MANUAL.md docs/PRODUCTION-REVIEW-2026-11-29.md; then
+          git add README.md DATA-TERMS.md LICENSE docs/EDGE-WORKER-CONTRACT.md docs/REPOSITORY-OPERATIONS.md docs/FASTNODES-SOFTWARE-MANUAL.md docs/PRODUCTION-REVIEW-2026-11-29.md docs/SOURCE-LIST-MAINTENANCE.md
+          if git diff --cached --quiet refs/remotes/origin/outputs -- sub state README.md DATA-TERMS.md LICENSE docs/EDGE-WORKER-CONTRACT.md docs/REPOSITORY-OPERATIONS.md docs/FASTNODES-SOFTWARE-MANUAL.md docs/PRODUCTION-REVIEW-2026-11-29.md docs/SOURCE-LIST-MAINTENANCE.md; then
             echo "No output changes — skipping publication"
             exit 0
           fi
@@ -1466,7 +1466,7 @@ jobs:
           git checkout --orphan fastnodes-output
           git rm -rf --cached -q . || true
           git add -f -A -- sub state
-          git add README.md DATA-TERMS.md LICENSE docs/EDGE-WORKER-CONTRACT.md docs/REPOSITORY-OPERATIONS.md docs/FASTNODES-SOFTWARE-MANUAL.md docs/PRODUCTION-REVIEW-2026-11-29.md
+          git add README.md DATA-TERMS.md LICENSE docs/EDGE-WORKER-CONTRACT.md docs/REPOSITORY-OPERATIONS.md docs/FASTNODES-SOFTWARE-MANUAL.md docs/PRODUCTION-REVIEW-2026-11-29.md docs/SOURCE-LIST-MAINTENANCE.md
           git commit -m "FastNodes output update $(date +'%Y-%m-%d %H:%M UTC') — ${PROXY_COUNT} profiles"
 
           git fetch origin outputs

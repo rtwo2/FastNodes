@@ -8,6 +8,8 @@ The Sources environment block in .github/workflows/collect.yml is a
 maintenance-managed priority snapshot. It is intentionally not rewritten
 automatically by production runs.
 
+> **Historical snapshot:** The figures and per-feed endpoint terminology below describe run #1216, before the later source-alias cleanup and the `connection-profile-v3` identity migration. Treat them as a record of that review, not as current source counts or directly comparable values for the current profile-based source-health reports.
+
 This review compared:
 
 - the 1,206 configured source URLs;

@@ -2525,6 +2525,12 @@ internal static class Program
                     capDiagnostics.LaneSourceCapBlockedCandidates[1] > 0 &&
                     capDiagnostics.LaneCapBlockedCandidates[1] > 0,
             "ranking diagnostics attribute saturated source-cap pressure to the affected evidence lane");
+        Checks.That(capDiagnostics.SourceCap > 0 && capDiagnostics.ProviderCap > 0 &&
+                    capDiagnostics.HostnameCap > 0 && capDiagnostics.TransportCap > 0 &&
+                    capDiagnostics.ProtocolCap > 0,
+            "top diagnostics expose the effective cap for every diversity dimension");
+        Checks.Equal(diverseTop.Count, capDiagnostics.LaneSelected.Sum(),
+            "top diagnostics report the final selected count across all evidence lanes");
         Checks.Equal(4, diverseTop.Select(x => x.SourceGroup).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
             "top shortlist preserves choice across source groups instead of one feed dominating");
         Checks.That(diverseTop.GroupBy(x => x.SourceGroup, StringComparer.OrdinalIgnoreCase).All(g => g.Count() <= 10),

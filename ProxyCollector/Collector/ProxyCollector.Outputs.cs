@@ -195,7 +195,8 @@ namespace ProxyCollector.Collector
             LogSuccess($"Saved top.txt ({top.Count}) — current-run full Xray round-trips only; " +
                        $"IPv6 {topIpv6Count}, unique connection profiles {topDistinctProfiles}.");
             LogInfo($"top.txt: current Xray passes={topCandidates.Count}, selected={top.Count}, " +
-                    $"IPv6={topIpv6Count}/{topSelectionDiagnostics.Ipv6Target}; diversity-aware backfill filled remaining capacity.");
+                    $"IPv6={topIpv6Count}/{topSelectionDiagnostics.Ipv6Target}.");
+            LogInfo(FormatTopSelectionDiagnostics("top.txt", topSelectionDiagnostics));
 
             var topDiscoveryCandidates = rankedCandidates.Where(x => !x.XrayVerified).ToList();
             var topDiscovery = SelectTopWithIpv6Diversity(
@@ -213,8 +214,11 @@ namespace ProxyCollector.Collector
             // High-confidence IPv6 shortlist: current-run full Xray passes only.
             var topIpv6Candidates = RankTopIpv6Candidates(ipv6Proxies.Where(x => x.XrayVerified));
             var topIpv6 = SelectTopIpv6Profiles(topIpv6Candidates, ipv6Links, maxCount: 1000);
+            var topIpv6SelectionDiagnostics = AnalyzeTopSelection(
+                topIpv6Candidates, topIpv6, ipv6Links, maxCount: 1000, ipv6SharePercent: 100);
             await WriteSubscriptionPartsAsync(Path.Combine(sub, "top_ipv6"), topIpv6.Select(x => x.Link));
             LogSuccess($"Saved top_ipv6.txt ({topIpv6.Count}) — current-run full Xray passes only.");
+            LogInfo(FormatTopSelectionDiagnostics("top_ipv6.txt", topIpv6SelectionDiagnostics));
 
             var topIpv6DiscoveryCandidates = RankTopIpv6Candidates(ipv6Proxies.Where(x => !x.XrayVerified));
             var topIpv6Discovery = SelectTopIpv6Profiles(topIpv6DiscoveryCandidates, ipv6Links, maxCount: 1000);
@@ -868,6 +872,11 @@ namespace ProxyCollector.Collector
             public int CandidateCount { get; set; }
             public int RequestedCount { get; set; }
             public int Ipv6Target { get; set; }
+            public int SourceCap { get; set; }
+            public int ProviderCap { get; set; }
+            public int HostnameCap { get; set; }
+            public int TransportCap { get; set; }
+            public int ProtocolCap { get; set; }
             public int Ipv6CandidateCount { get; set; }
             public int Ipv6Selected { get; set; }
             public int Ipv6EligibleUnselectedCandidates { get; set; }
@@ -893,6 +902,24 @@ namespace ProxyCollector.Collector
             public int TransportCapBlockedCandidates { get; set; }
             public int ProtocolCapBlockedCandidates { get; set; }
         }
+
+        private static string FormatTopSelectionDiagnostics(
+            string feedName, TopSelectionDiagnostics diagnostics)
+            => $"{feedName} diversity diagnostics: candidates={diagnostics.CandidateCount}, " +
+               $"requested={diagnostics.RequestedCount}, selected={diagnostics.LaneSelected.Sum()}, " +
+               $"blocked-by-any-cap={diagnostics.LaneCapBlockedCandidates.Sum()}; " +
+               $"caps source={diagnostics.SourceCap}, provider={diagnostics.ProviderCap}, " +
+               $"hostname={diagnostics.HostnameCap}, transport={diagnostics.TransportCap}, protocol={diagnostics.ProtocolCap}; " +
+               $"cap-blocked source={diagnostics.SourceCapBlockedCandidates}, " +
+               $"provider={diagnostics.ProviderCapBlockedCandidates}, hostname={diagnostics.HostnameCapBlockedCandidates}, " +
+               $"transport={diagnostics.TransportCapBlockedCandidates}, protocol={diagnostics.ProtocolCapBlockedCandidates}; " +
+               $"IPv6={diagnostics.Ipv6Selected}/{diagnostics.Ipv6Target}, " +
+               $"IPv6 cap-blocked={diagnostics.Ipv6CapBlockedCandidates} " +
+               $"(source={diagnostics.Ipv6SourceCapBlockedCandidates}, provider={diagnostics.Ipv6ProviderCapBlockedCandidates}, " +
+               $"hostname={diagnostics.Ipv6HostnameCapBlockedCandidates}, transport={diagnostics.Ipv6TransportCapBlockedCandidates}, " +
+               $"protocol={diagnostics.Ipv6ProtocolCapBlockedCandidates}), " +
+               $"IPv6 eligible but unselected={diagnostics.Ipv6EligibleUnselectedCandidates}; " +
+               "per-dimension blocked counts overlap.";
 
         // Explain diversity pressure after selection without changing shortlist ordering,
         // lane quotas, IPv6 reservation, or cap behavior. Counts are candidates that are
@@ -935,6 +962,11 @@ namespace ProxyCollector.Collector
             int hostnameCap = DiversityCap(ranked, x => x.HostGroup, outputCount, 2);
             int transportCap = DiversityCap(ranked, x => x.TransportGroup, outputCount, 30);
             int protocolCap = DiversityCap(ranked, x => NormalizeProto(x.Proto), outputCount, 60);
+            diagnostics.SourceCap = sourceCap;
+            diagnostics.ProviderCap = providerCap;
+            diagnostics.HostnameCap = hostnameCap;
+            diagnostics.TransportCap = transportCap;
+            diagnostics.ProtocolCap = protocolCap;
 
             static Dictionary<string, int> Counts(
                 IReadOnlyList<FinalProxy> rows, Func<FinalProxy, string> keySelector)

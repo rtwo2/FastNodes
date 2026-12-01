@@ -28,6 +28,7 @@ OUTPUT_FIELDS = (
     "average_parsed", "average_unique", "average_advertised_unique", "advertised_unique_observed_runs",
     "average_corroborated", "latest_fetch_elapsed_ms", "max_fetch_elapsed_ms",
     "latest_parse_elapsed_ms", "classification", "last_seen_utc", "present_in_latest_run",
+    "identity_version",
 )
 
 
@@ -147,6 +148,7 @@ def render_trends(snapshots: list[dict]) -> str:
         )
         rows.append({
             "url": url,
+            "identity_version": latest_snapshot.get("identity_version", ""),
             "snapshots_seen": len(values),
             "fetch_success_runs": fetch_successes,
             "fetch_failed_runs": fetch_failures,
@@ -208,20 +210,38 @@ def write_atomic(path: pathlib.Path, content: str) -> None:
 
 
 def process(input_csv: pathlib.Path, history_path: pathlib.Path, output_csv: pathlib.Path,
-            max_snapshots: int = 14, captured_at: str | None = None) -> dict:
+            max_snapshots: int = 14, captured_at: str | None = None,
+            identity_version: str | None = None) -> dict:
     if max_snapshots < 1:
         raise TrendError("max-snapshots must be at least 1")
+    if identity_version is not None and not identity_version.strip():
+        raise TrendError("identity version must not be empty")
     sources = read_source_csv(input_csv)
-    history = load_history(history_path)
-    snapshots = list(history["snapshots"])
-    snapshots.append({"captured_at_utc": captured_at or now_utc(), "sources": sources})
+    previous_history = load_history(history_path)
+    previous_version = previous_history.get("identity_version")
+    snapshots = list(previous_history["snapshots"])
+    identity_reset = False
+    if identity_version is not None and previous_version != identity_version:
+        # Endpoint-key and effective-profile counts are not comparable. Also reset
+        # legacy history that predates the explicit identity-version marker.
+        snapshots = []
+        identity_reset = True
+    snapshot = {"captured_at_utc": captured_at or now_utc(), "sources": sources}
+    if identity_version is not None:
+        snapshot["identity_version"] = identity_version
+    snapshots.append(snapshot)
     snapshots = snapshots[-max_snapshots:]
     history = {"schema_version": SCHEMA_VERSION, "snapshots": snapshots}
+    if identity_version is not None:
+        history["identity_version"] = identity_version
     # Write the bounded history first, then the derived report. Both are replaced
     # atomically so interrupted runs never leave truncated JSON/CSV.
     write_atomic(history_path, json.dumps(history, ensure_ascii=False, indent=2) + "\n")
     write_atomic(output_csv, render_trends(snapshots))
-    return {"snapshot_count": len(snapshots), "source_count": len(sources)}
+    return {
+        "snapshot_count": len(snapshots), "source_count": len(sources),
+        "identity_reset": identity_reset,
+    }
 
 
 def self_test() -> None:
@@ -291,7 +311,26 @@ def self_test() -> None:
         assert rows[removed_feed]["last_seen_utc"] == "2026-01-02T00:00:00Z", rows[removed_feed]
         persisted = json.loads(history.read_text(encoding="utf-8"))
         assert len(persisted["snapshots"]) == 3
-        print("Source-health trend self-tests passed: legacy history compatibility, removed feeds, unparsed/rejected content, provider failures, corroborating-only and overlap-only feeds, repeated zero contribution and useful sources.")
+
+        # Identity-policy changes invalidate comparisons across host+port and
+        # complete-profile counts. Legacy history without a marker must reset too.
+        migrated = process(source_csv, history, output, captured_at="2026-01-04T00:00:00Z",
+                           identity_version="connection-profile-v3")
+        assert migrated["identity_reset"] and migrated["snapshot_count"] == 1, migrated
+        migrated_history = json.loads(history.read_text(encoding="utf-8"))
+        assert migrated_history["identity_version"] == "connection-profile-v3"
+        assert migrated_history["snapshots"][0]["identity_version"] == "connection-profile-v3"
+        with output.open("r", encoding="utf-8", newline="") as stream:
+            migrated_rows = list(csv.DictReader(stream))
+        assert migrated_rows and {row["identity_version"] for row in migrated_rows} == {"connection-profile-v3"}
+
+        same_policy = process(source_csv, history, output, captured_at="2026-01-05T00:00:00Z",
+                              identity_version="connection-profile-v3")
+        assert not same_policy["identity_reset"] and same_policy["snapshot_count"] == 2, same_policy
+        changed_policy = process(source_csv, history, output, captured_at="2026-01-06T00:00:00Z",
+                                  identity_version="connection-profile-v4")
+        assert changed_policy["identity_reset"] and changed_policy["snapshot_count"] == 1, changed_policy
+        print("Source-health trend self-tests passed: legacy compatibility, identity-version resets, removed feeds, unparsed/rejected content, provider failures, corroborating-only and overlap-only feeds, repeated zero contribution and useful sources.")
 
 
 def main() -> int:
@@ -300,14 +339,24 @@ def main() -> int:
     parser.add_argument("--history", default="state/source-health-history.json")
     parser.add_argument("--output", default="sub/diagnostics/source-health-trends.csv")
     parser.add_argument("--max-snapshots", type=int, default=14)
+    parser.add_argument("--identity-version-file", type=pathlib.Path,
+                        help="reset trend history when this identity-policy marker changes")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
         self_test()
         return 0
     try:
+        identity_version = None
+        if args.identity_version_file:
+            identity_version = args.identity_version_file.read_text(encoding="utf-8").strip()
+            if not identity_version:
+                raise TrendError(f"identity version file is empty: {args.identity_version_file}")
         stats = process(pathlib.Path(args.input), pathlib.Path(args.history),
-                        pathlib.Path(args.output), args.max_snapshots)
+                        pathlib.Path(args.output), args.max_snapshots,
+                        identity_version=identity_version)
+        if stats["identity_reset"]:
+            print(f"Identity policy changed to {identity_version}; reset incompatible source-health trend history.")
         print(f"Tracked {stats['source_count']} sources across {stats['snapshot_count']} recent runs; wrote {args.output}.")
         print("Trend classifications are review hints only; no sources are automatically removed.")
         return 0

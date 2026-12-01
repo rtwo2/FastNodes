@@ -16,7 +16,7 @@ initialized before removing the checked-in snapshot from `main`.
 
 FastNodes uses two related identities for different jobs:
 
-- **Endpoint identity:** normalized advertised host/IP + port. It drives DNS, reserved-address and TCP safety checks, endpoint reachability grouping, and source-health coverage metrics. DNS hostnames are lowercased/IDNA-normalized and trailing dots are removed; IP literals are canonicalized, including IPv4-mapped IPv6. A hostname is not merged with an IP literal merely because DNS currently resolves it there. Mieru retains its full port binding.
+- **Endpoint identity:** normalized advertised host/IP + port. It drives DNS, reserved-address and TCP safety checks, and endpoint reachability grouping. DNS hostnames are lowercased/IDNA-normalized and trailing dots are removed; IP literals are canonicalized, including IPv4-mapped IPv6. A hostname is not merged with an IP literal merely because DNS currently resolves it there. Mieru retains its full port binding.
 - **Effective connection-profile identity:** endpoint identity + canonical protocol + connection-affecting settings. It drives master-catalogue deduplication, profile history, verification history, category outputs, fallback feeds, and subscription validation.
 
 Different ports, protocols, credentials, SNI, transports, paths, TLS/REALITY settings, VLESS Encryption, plugins, and other meaningful connection options remain separate profiles on one endpoint. Display-only labels do not create extra nodes. Generic DNS and MTU options remain significant because client behavior may vary. WireGuard specifically treats Interface Address, DNS, MTU and PersistentKeepalive as local-only, while private/public/preshared keys, AllowedIPs and reserved bytes remain identity-bearing. Unknown URI options stay significant unless explicitly classified as local/presentation-only.
@@ -30,27 +30,26 @@ priority snapshot. A production collection updates source-health history, but do
 not automatically rewrite the URL order. Fetches run in parallel; parsing/replay is
 serial in configured URL order and source line order.
 
-The source-health report keeps three distinct signals:
+The source-health report keeps three distinct signals, all measured using the complete effective connection-profile key:
 
-- `advertised_unique`: distinct valid canonical host+port identities within one
-  feed. This remains an endpoint-coverage metric, independent of source-list order.
-  Summing it across feeds counts feed/endpoint associations, so the same endpoint
-  may be present in several feeds.
-- `unique`: first-winner endpoint contributions after replay ordering. This is
-  intentionally order-dependent attribution, not a count of effective profiles or
-  an intrinsic measure of feed quality.
-- `corroborated`: endpoint/source-group associations where a later, distinct
-  upstream group confirms an endpoint. Multiple URLs from one upstream repository
-  remain one group.
+- `advertised_unique`: distinct valid canonical connection profiles within one
+  feed. This is independent of source-list order. Summing it across feeds counts
+  feed/profile associations, so the same profile may be present in several feeds.
+- `unique`: first-winner connection-profile contributions after replay ordering.
+  This is intentionally order-dependent attribution, not an intrinsic measure of
+  feed quality.
+- `corroborated`: connection-profile/source-group associations where a later,
+  distinct upstream group confirms the same effective profile. Multiple URLs from
+  one upstream repository remain one group.
 
 Use per-feed advertised coverage, cross-group corroboration, fetch/parse reliability,
 and multiple snapshots when reviewing the source list. Never remove a feed merely
 because it has zero first-winner contribution: it may be a useful overlap or
-independent corroborator. The 14-run trend report leaves historical snapshots that
-predate `advertised_unique` out of that metric's average rather than treating missing
-legacy values as zero.
+independent corroborator. Trend history is scoped to an explicit identity-policy
+version. When identity changes, incompatible prior snapshots are reset rather than
+mixed; wait for fresh same-policy runs before using long-term averages/classifications.
 
-DNS remains active for safety, GeoIP and address-family classification; it does not merge advertised hostnames with resolved IP literals. Source-health metrics continue to report endpoint coverage, while catalogue and output dedup use effective connection-profile identity. Presence/TLS/Xray history and the independent Python output validator must use the same effective-profile policy. When the identity version changes, do not guess a mapping from old endpoint/profile hashes to the new key; let old records age out and rebuild streaks.
+DNS remains active for safety, GeoIP and address-family classification; it does not merge advertised hostnames with resolved IP literals. Source-health metrics and catalogue/output dedup use effective connection-profile identity, while network-safety checks remain endpoint-based. Presence/TLS/Xray history and the independent Python output validator must use the same effective-profile policy. When the identity version changes, do not guess a mapping from old endpoint/profile hashes to the new key; let old records age out and rebuild streaks.
 
 ## Recommended GitHub settings
 
@@ -113,8 +112,8 @@ corroboration alongside fetch/parse reliability. First-winner contribution is
 order-dependent attribution and must not be used alone to remove a feed.
 A source that recovers in the latest run should not be removed solely because
 older snapshots classified it as unreliable. Also account for protocol and
-profile variants: source-health endpoint counters are host/port diagnostics,
-not a complete measurement of distinct connection profiles.
+profile variants: source-health coverage and contribution counters now measure
+complete connection profiles; endpoint-level safety remains a separate host/port concern.
 
 Exact GitHub raw-URL aliases (for example, /main/ versus /refs/heads/main/,
 or two URLs differing only by #fragment) point to the same resource and repeat

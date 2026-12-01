@@ -2536,6 +2536,66 @@ internal static class Program
         Checks.That(diverseTop.GroupBy(x => x.SourceGroup, StringComparer.OrdinalIgnoreCase).All(g => g.Count() <= 10),
             "source-group caps prevent one feed family from taking over an otherwise diverse top shortlist");
 
+        // Reproduce Run #1222's source-concentrated verified pool: 590 full-Xray
+        // candidates from 15 first-contributor repositories, with six repositories
+        // supplying most candidates and nine small contributors supplying the rest.
+        var skewedVerifiedCandidates = new List<ProxyCollector.Collector.FinalProxy>();
+        int skewedCandidateIndex = 0;
+        for (int source = 0; source < 6; source++)
+        {
+            for (int i = 0; i < 90; i++)
+            {
+                int id = skewedCandidateIndex++;
+                skewedVerifiedCandidates.Add(new ProxyCollector.Collector.FinalProxy
+                {
+                    Link = $"vless://auth-{id}@node-{id}.example.net:443",
+                    Host = $"node-{id}.example.net", Port = "443", Proto = "vless",
+                    SourceGroup = $"verified-source-{source}",
+                    ProviderGroup = $"provider-{id}", HostGroup = $"node-{id}.example.net",
+                    XrayVerified = true, Score = 2000 - id, SourceCount = 1
+                });
+            }
+        }
+        for (int source = 6; source < 15; source++)
+        {
+            int sourceCount = source < 11 ? 6 : 5;
+            for (int i = 0; i < sourceCount; i++)
+            {
+                int id = skewedCandidateIndex++;
+                skewedVerifiedCandidates.Add(new ProxyCollector.Collector.FinalProxy
+                {
+                    Link = $"vless://auth-{id}@node-{id}.example.net:443",
+                    Host = $"node-{id}.example.net", Port = "443", Proto = "vless",
+                    SourceGroup = $"verified-source-{source}",
+                    ProviderGroup = $"provider-{id}", HostGroup = $"node-{id}.example.net",
+                    XrayVerified = true, Score = 2000 - id, SourceCount = 1
+                });
+            }
+        }
+        Checks.Equal(590, skewedVerifiedCandidates.Count,
+            "source-cap regression fixture matches the latest full-Xray candidate count");
+        var skewedVerifiedTop = CollectorType.SelectTopWithIpv6Diversity(
+            skewedVerifiedCandidates, new HashSet<string>(StringComparer.Ordinal),
+            maxCount: 1000, ipv6SharePercent: 0);
+        var skewedVerifiedDiagnostics = CollectorType.AnalyzeTopSelection(
+            skewedVerifiedCandidates, skewedVerifiedTop,
+            new HashSet<string>(StringComparer.Ordinal), maxCount: 1000, ipv6SharePercent: 0);
+        Checks.Equal(15, skewedVerifiedDiagnostics.SourceGroupCount,
+            "top diagnostics expose the number of independent first-contributor source groups");
+        Checks.Equal(48, skewedVerifiedDiagnostics.SourceCap,
+            "the 8% source ceiling raises the 590-candidate pool's effective cap from 40 to 48");
+        Checks.Equal(338, skewedVerifiedTop.Count,
+            "a modest source-cap increase recovers otherwise blocked verified candidates without bypassing other caps");
+        Checks.Equal(15, skewedVerifiedDiagnostics.SelectedSourceGroupCount,
+            "the expanded verified shortlist continues to represent all available source groups");
+        Checks.Equal(48, skewedVerifiedDiagnostics.MaxSelectedFromOneSourceGroup,
+            "the expanded shortlist still enforces the hard per-source cap");
+        Checks.Equal(252, skewedVerifiedDiagnostics.SourceCapBlockedCandidates,
+            "remaining candidates from saturated sources stay excluded after the controlled increase");
+        Checks.Equal(skewedVerifiedTop.Count,
+            skewedVerifiedTop.Select(x => x.SourceGroup).Count(),
+            "source-cap expansion does not create duplicate shortlist entries");
+
         var duplicateProfiles = new[]
         {
             new ProxyCollector.Collector.FinalProxy

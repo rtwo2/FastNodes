@@ -115,18 +115,21 @@ def _wireguard_conf_identity(decoded: str) -> tuple | None:
     port = int(port_text)
     if not 1 <= port <= 65535:
         return None
-    # Client-local interface preferences are not a second remote peer.
-    local_only = {
-        ("interface", "address"), ("interface", "dns"), ("interface", "mtu"),
-        ("peer", "persistentkeepalive"),
-    }
-    profile_fields = tuple(
-        (section_name, key, value)
-        for section_name in sorted(directives)
-        for key, value in sorted(directives[section_name].items())
-        if (section_name, key) not in local_only
-    )
-    return _normalize_identity_host(host), port, profile_fields
+    interface = directives.get("interface", {})
+    peer = directives.get("peer", {})
+    private_key = interface.get("privatekey", "").strip()
+    public_key = peer.get("publickey", "").strip()
+    preshared_key = peer.get("presharedkey", "").strip()
+    allowed_identity = tuple(sorted(
+        item.strip() for item in peer.get("allowedips", "").split(",") if item.strip()
+    ))
+
+    # Match the fields TryParseWireguardInfo actually retains from a Base64 .conf.
+    # Interface Address/DNS/MTU and Peer PersistentKeepalive are local preferences;
+    # the standard .conf parser does not understand/export reserved bytes or unknown
+    # directives, so those are not part of this source-link profile representation.
+    profile = (private_key, public_key, preshared_key, allowed_identity, (), ())
+    return _normalize_identity_host(host), port, profile
 
 
 def wireguard_uri_identity(line: str) -> tuple | None:

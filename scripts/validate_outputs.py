@@ -462,7 +462,10 @@ def _canonical_profile_token(line: str, scheme: str) -> str:
         parsed = urlsplit(value)
         if not parsed.hostname:
             return f"{scheme}://{rest}"
-        userinfo = parsed.netloc.rsplit("@", 1)[0] + "@" if "@" in parsed.netloc else ""
+        userinfo = ""
+        if "@" in parsed.netloc:
+            raw_userinfo = parsed.netloc.rsplit("@", 1)[0]
+            userinfo = quote(unquote(raw_userinfo), safe="") + "@"
         if scheme == "ss" and userinfo:
             raw_credential = userinfo[:-1]
             if ":" not in raw_credential:
@@ -484,7 +487,12 @@ def _canonical_profile_token(line: str, scheme: str) -> str:
             raw_key, separator, raw_value = raw_pair.partition("=")
             key = unquote(raw_key).lower()
             item = unquote(raw_value) if separator else ""
-            if key in _NON_IDENTITY_QUERY_KEYS or _is_default_connection_parameter(scheme, key, item):
+            wireguard_local = {
+                "ip", "address", "keepalive", "persistentkeepalive", "persistent-keepalive"
+            }
+            if (key in _NON_IDENTITY_QUERY_KEYS or
+                    (scheme == "wireguard" and key in wireguard_local) or
+                    _is_default_connection_parameter(scheme, key, item)):
                 continue
             if key in {"type", "network", "security", "flow", "fp", "alpn", "protocol"}:
                 item = item.lower()

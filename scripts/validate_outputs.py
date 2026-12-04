@@ -1307,7 +1307,7 @@ def self_test() -> None:
     with tempfile.TemporaryDirectory() as duplicate_tmp:
         duplicate_path = pathlib.Path(duplicate_tmp) / "duplicate.txt"
         duplicate_path.write_text(
-            vless_a + "\\n" + vless_same_auth + "\\n",
+            vless_a + "\n" + vless_same_auth + "\n",
             encoding="utf-8",
         )
         examples = duplicate_examples(duplicate_path)

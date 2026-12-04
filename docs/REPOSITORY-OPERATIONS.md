@@ -12,16 +12,16 @@ The collector restores `sub/` and `state/` from `outputs` before a full run. It
 validates the newly generated tree before publishing. The output branch should be
 initialized before removing the checked-in snapshot from `main`.
 
-## Effective connection-profile deduplication and endpoint safety
+## Endpoint-auth node identity and endpoint safety
 
 FastNodes uses two related identities for different jobs:
 
-- **Endpoint identity:** normalized advertised host/IP + port. It drives DNS, reserved-address and TCP safety checks, and endpoint reachability grouping. DNS hostnames are lowercased/IDNA-normalized and trailing dots are removed; IP literals are canonicalized, including IPv4-mapped IPv6. A hostname is not merged with an IP literal merely because DNS currently resolves it there. Mieru retains its full port binding.
-- **Effective connection-profile identity:** endpoint identity + canonical protocol + connection-affecting settings. It drives master-catalogue deduplication, profile history, verification history, category outputs, fallback feeds, and subscription validation.
+- **Endpoint identity:** normalized advertised host/IP + remote port. It drives DNS, reserved-address and TCP safety checks, and endpoint reachability grouping. DNS hostnames are lowercased/IDNA-normalized and trailing dots are removed; IP literals are canonicalized, including IPv4-mapped IPv6. A hostname is not merged with an IP literal merely because DNS currently resolves it there. Mieru retains its full remote-port binding.
+- **Node identity:** endpoint identity + secure authentication material. It drives ingestion deduplication, source corroboration, history, verification, category selection, fallback feeds, and subscription validation. Authentication material includes credentials, cipher/password combinations, WireGuard keys, REALITY key/short-ID fields, VLESS Encryption server-auth keys, nonzero VMess alter-ID, and protocol-specific obfuscation passwords.
 
-Different ports, protocols, credentials, SNI, transports, paths, TLS/REALITY settings, VLESS Encryption, plugins, and other meaningful connection options remain separate profiles on one endpoint. Display-only labels do not create extra nodes. Generic DNS and MTU options remain significant because client behavior may vary. WireGuard specifically treats Interface Address, DNS, MTU and PersistentKeepalive as local-only, while private/public/preshared keys, AllowedIPs and reserved bytes remain identity-bearing. Unknown URI options stay significant unless explicitly classified as local/presentation-only.
+Protocol spelling, transport, SNI/TLS mode, paths, flow, fingerprints, display labels, client-local DNS/MTU options and unknown non-authentication settings do not split a node. Protocol aliases and different protocol families can therefore collapse when the endpoint and secure authentication match. Different endpoint, remote port, or authentication values remain distinct. WireGuard Interface Address, DNS, MTU, keepalive, AllowedIPs and reserved bytes do not split a peer; the private/public/preshared keys do.
 
-The first valid candidate for each effective profile in configured source-list order wins. Fetching remains concurrent, but results are replayed in source-list order and original line order. Later equivalent copies may increase distinct-source corroboration, but cannot replace the winning link or transfer verification/source-tested evidence. Different effective profiles at the same endpoint are independently eligible for verification/export.
+The first valid node in configured source-list order wins. Fetching remains concurrent, but results are replayed in source-list order and original line order. Later equivalent entries may increase distinct-source corroboration, but cannot replace the winning link or transfer verification/source-tested evidence. A later transport/SNI variant with the same authentication is not independently promoted or exported.
 
 ## Source order and source-quality metrics
 
@@ -30,16 +30,16 @@ priority snapshot. A production collection updates source-health history, but do
 not automatically rewrite the URL order. Fetches run in parallel; parsing/replay is
 serial in configured URL order and source line order.
 
-The source-health report keeps three distinct signals, all measured using the complete effective connection-profile key:
+The source-health report keeps three distinct signals, all measured using the endpoint-auth node key:
 
 - `advertised_unique`: distinct valid canonical connection profiles within one
   feed. This is independent of source-list order. Summing it across feeds counts
-  feed/profile associations, so the same profile may be present in several feeds.
-- `unique`: first-winner connection-profile contributions after replay ordering.
+  feed/node associations, so the same profile may be present in several feeds.
+- `unique`: first-winner node contributions after replay ordering.
   This is intentionally order-dependent attribution, not an intrinsic measure of
   feed quality.
-- `corroborated`: connection-profile/source-group associations where a later,
-  distinct upstream group confirms the same effective profile. Multiple URLs from
+- `corroborated`: node/source-group associations where a later,
+  distinct upstream group confirms the same endpoint-auth node. Multiple URLs from
   one upstream repository remain one group.
 
 Use per-feed advertised coverage, cross-group corroboration, fetch/parse reliability,
@@ -49,7 +49,7 @@ independent corroborator. Trend history is scoped to an explicit identity-policy
 version. When identity changes, incompatible prior snapshots are reset rather than
 mixed; wait for fresh same-policy runs before using long-term averages/classifications.
 
-DNS remains active for safety, GeoIP and address-family classification; it does not merge advertised hostnames with resolved IP literals. Source-health metrics and catalogue/output dedup use effective connection-profile identity, while network-safety checks remain endpoint-based. Presence/TLS/Xray history and the independent Python output validator must use the same effective-profile policy. When the identity version changes, do not guess a mapping from old endpoint/profile hashes to the new key; let old records age out and rebuild streaks.
+DNS remains active for safety, GeoIP and address-family classification; it does not merge advertised hostnames with resolved IP literals. Source-health metrics and catalogue/output dedup use endpoint-auth node identity, while network-safety checks remain endpoint-based. Presence/TLS/Xray history and the independent Python output validator must use the same effective-profile policy. When the identity version changes, do not guess a mapping from old endpoint/node hashes to the new key; let old records age out and rebuild streaks.
 
 ## Recommended GitHub settings
 
@@ -97,7 +97,7 @@ generated-subscription validation, and final Cloudflare/WARP audit are not bypas
 After a validated snapshot containing `endpoint-auth-v1` is published,
 the normal 65% retention floor applies again. If the run fails before publication,
 the old marker remains on `outputs` and the migration allowance remains pending.
-The currently published snapshot is still the old `canonical-host-port-v1`
+The currently published snapshot is still `connection-profile-v3`
 baseline until a full run passes every validation and publication gate.
 
 Do not delete the baseline, reset history, or lower the normal threshold merely to
@@ -116,7 +116,7 @@ order-dependent attribution and must not be used alone to remove a feed.
 A source that recovers in the latest run should not be removed solely because
 older snapshots classified it as unreliable. Also account for protocol and
 profile variants: source-health coverage and contribution counters now measure
-complete connection profiles; endpoint-level safety remains a separate host/port concern.
+endpoint-auth nodes; endpoint-level safety remains a separate host/port concern.
 
 Exact GitHub raw-URL aliases (for example, /main/ versus /refs/heads/main/,
 or two URLs differing only by #fragment) point to the same resource and repeat

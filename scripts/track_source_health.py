@@ -312,8 +312,8 @@ def self_test() -> None:
         persisted = json.loads(history.read_text(encoding="utf-8"))
         assert len(persisted["snapshots"]) == 3
 
-        # Identity-policy changes invalidate comparisons across host+port and
-        # complete-profile counts. Legacy history without a marker must reset too.
+        # Identity-policy changes invalidate comparisons across old endpoint/profile
+        # counts and the new endpoint-auth node counts. Legacy history without a marker resets too.
         migrated = process(source_csv, history, output, captured_at="2026-01-04T00:00:00Z",
                            identity_version="endpoint-auth-v1")
         assert migrated["identity_reset"] and migrated["snapshot_count"] == 1, migrated

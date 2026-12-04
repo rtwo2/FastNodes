@@ -95,7 +95,7 @@ We keep different kinds of evidence separate. A TLS handshake is useful, but it 
 | `top_discovery.txt` | Wider candidate pool without a current-run full Xray round-trip pass. |
 | `top_ipv6.txt` | Current-run full Xray round-trip passes from the IPv6-capable pool. |
 | `top_ipv6_discovery.txt` | Wider IPv6-capable candidate pool without current Xray success. |
-| `stable.txt` | The selected complete connection profile has appeared in at least three consecutive collection runs. Any missing run resets its presence streak. Persistence is not a promise of reachability. |
+| `stable.txt` | The selected endpoint-auth node identity has appeared in at least three consecutive collection runs. Any missing run resets its presence streak. Persistence is not a promise of reachability. |
 | `curated.txt` | Trusted-source candidates, or candidates that are both stable and TLS-verified. |
 | `everything.txt` | One first-source-priority representative per endpoint + secure-authentication node identity that survives parsing and safety filters. Transport, protocol spelling, SNI, paths, display metadata, and client-local settings do not create extra copies. Many entries are not individually verified. |
 
@@ -105,7 +105,7 @@ The selector uses evidence tiers when it is given a mixed candidate pool, but th
 
 Diversity limits are applied to source, provider, hostname, transport, and protocol groups. They are not bypassed to pad a shortlist, so Top can contain fewer than 1,000 entries when the verified candidates cannot satisfy those limits. The run diagnostics report which limits constrained the selection.
 
-### Connection-profile identity and endpoint safety
+### Node identity and endpoint safety
 
 FastNodes keeps one published entry for each **node identity**: normalized server/IP + remote port + secure authentication material. It is not keyed by every connection variant or cosmetic share-link difference. The first valid occurrence in the configured Sources list wins; later equivalent copies add corroboration but never replace that winner.
 
@@ -113,7 +113,7 @@ Authentication material includes protocol user IDs/passwords, Shadowsocks cipher
 
 Endpoint-level safety checks use the same normalized host/port destination. DNS and TCP refusal results apply to the shared network destination. Because source-order selection keeps one authentication-equivalent winner, a later transport/SNI variant does not replace it. TLS and Cloudflare edge handshake results are coalesced by endpoint plus effective SNI because SNI changes the handshake request.
 
-The everything catalogue and its protocol, country, continent, transport, security, VLESS Encryption, and combined-profile categories are projections of the profile-complete catalogue. This applies to all supported protocol families, not just VLESS.
+The everything catalogue and its protocol, country, continent, transport, security, VLESS Encryption, and combined-profile categories are projections of the node catalogue. Transport/security folders describe the retained first-source representation; they do not preserve another configuration that has the same endpoint and authentication. This applies to all supported protocol families, not just VLESS.
 
 **Top-feed evidence is intentionally stricter than discovery.** top.txt and top_ipv6.txt contain only profiles with a full Xray proxy round-trip pass in the current run. The same source, provider, hostname, transport, and protocol diversity caps apply during selection and backfill; insufficient eligible candidates can leave a feed below its target rather than bypassing those caps. top_discovery.txt and top_ipv6_discovery.txt hold candidates without current Xray success; TLS-only or source/stability evidence is never presented as a full round-trip pass.
 

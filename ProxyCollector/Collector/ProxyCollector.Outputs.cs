@@ -96,7 +96,7 @@ namespace ProxyCollector.Collector
             // Transport, SNI, paths, display metadata and local preferences do not split nodes.
             var catalogueProfiles = SelectBestEndpointProfiles(proxies);
 
-            // Classify the complete profile catalogue into both address
+            // Classify the complete node catalogue into both address
             // families in one pass. Dual-stack hostnames can appear in both feeds, but
             // credential alternatives cannot silently replace the master-list link.
             var (ipv4Proxies, ipv6Proxies) = await FilterByFamiliesAsync(catalogueProfiles);
@@ -108,7 +108,7 @@ namespace ProxyCollector.Collector
                        $"{collapsedCatalogueVariants} duplicate node entries collapsed)" +
                        (everythingPartCount > 1 ? $" across {everythingPartCount} parts (≤50 MiB each)" : ""));
 
-            // All derived categories are projections of the profile-complete catalogue; only exact repeats collapse.
+            // All derived categories are projections of the endpoint-auth node catalogue; only duplicate nodes collapse.
             var stable = SelectCatalogueProfilesForCategory(catalogueProfiles, x => x.IsStable);
             int stablePartCount = await WriteSubscriptionPartsAsync(
                 Path.Combine(sub, "stable"), stable.Select(x => x.Link));

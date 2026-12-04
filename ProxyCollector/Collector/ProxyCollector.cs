@@ -439,9 +439,9 @@ namespace ProxyCollector.Collector
             return 8;
         }
 		
-        // Per-source yield accounting. Unique counts are first-winner endpoint-auth nodes
-        // entries; Corroborated counts endpoint/source-group associations where this feed
-        // added a genuinely distinct upstream group to an already selected endpoint.
+        // Per-source yield accounting. Unique counts are first-winner endpoint-auth nodes;
+        // corroborated counts are endpoint/source-group associations where this feed
+        // added a genuinely distinct upstream group to an already selected node.
         // These are separate signals: a source can add no new winner but still corroborate.
         // ====================== LOGGING ======================
         private static void Log(string msg, ConsoleColor color = ConsoleColor.White)

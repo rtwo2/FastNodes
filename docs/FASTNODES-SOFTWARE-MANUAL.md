@@ -16,7 +16,7 @@ Collector source version: v6.24 · Cloudflare Worker source: v3.4
 ---
 
 > **Document status**  
-> This manual describes the implemented complete connection-profile identity, endpoint-level safety checks, verification evidence, and production safeguards. The README remains the quick-start page; this manual is the deeper reference. When code or workflow behavior changes, update the corresponding section here in the same pull request.
+> This manual describes the implemented endpoint-auth node identity, source-priority selection, endpoint-level safety checks, verification evidence, and production safeguards. The README remains the quick-start page; this manual is the deeper reference. When code or workflow behavior changes, update the corresponding section here in the same pull request.
 
 ## Document control
 
@@ -71,7 +71,7 @@ FastNodes is an automated public proxy-configuration aggregator. It collects con
 The project is designed around four principles:
 
 1. **Coverage:** gather useful configurations from many independent public sources and supported formats.
-2. **Connection-profile identity:** publish one entry for each effective connection profile, keeping the first equivalent occurrence in configured workflow source-list order. Known client-local preferences and display metadata do not create extra profiles. Endpoint-level DNS/TCP safety remains host/port based.
+2. **Node identity:** publish one entry for each normalized server/IP + remote port + secure authentication identity. The first valid occurrence in configured source-list order wins. Protocol, transport, TLS/SNI, paths, flow, display metadata and client-local settings do not split a node. Endpoint-level DNS/TCP safety remains host/port based.
 3. **Evidence honesty:** distinguish a complete proxy round-trip from a TCP connection, TLS handshake, source reputation, or historical presence.
 4. **Safe publication:** validate generated files and run final safety checks before replacing the public output snapshot.
 
@@ -230,7 +230,7 @@ https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/
 |---|---|
 | top.txt | Current-run full Xray round-trip successes only; ranked with IPv6 preference and diversity-aware backfill |
 | top_ipv6.txt | Current-run full Xray passes from the IPv6-capable candidate pool |
-| everything.txt | Broad filtered catalogue, one first-source-priority representative per complete connection profile |
+| everything.txt | Broad filtered catalogue, one first-source-priority representative per endpoint-auth node |
 | stable.txt | Selected representatives present in at least three consecutive collection runs |
 | curated.txt | Profiles marked by the configured source-tested signal, or profiles that are both stable and TLS-verified |
 | verified.txt | Current-run full Xray proxy round-trip successes only |
@@ -239,7 +239,7 @@ https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/
 
 ### Important distinctions
 
-**everything.txt is not an all-input dump.** It contains parsed and safety-filtered connection profiles. Exact repeats collapse; distinct protocols, credentials, SNI, transport, encryption, paths, and unknown options survive even when host and port match.
+**everything.txt is not an all-input dump.** It contains parsed and safety-filtered endpoint-auth nodes. The first configured source winner is kept. Entries with the same server/IP, remote port and secure authentication collapse even when protocol, transport, SNI, path, flow, labels or local client settings differ; different authentication material remains separate.
 
 **verified.txt is current-run only.** An old success is never copied into this file merely because it worked in a previous run.
 
@@ -381,12 +381,12 @@ At a high level, a full run follows this sequence:
 2. **Prepare the runtime.** Set up .NET 10 and install the pinned Xray binary used by the verification stages.
 3. **Run regression checks.** Execute output-validator self-tests, parser/IP-family regression tests, and network/Xray integration tests.
 4. **Fetch sources.** Retrieve configured source feeds concurrently, retry transient failures, expand supported nested providers, and spool extracted lines to disk.
-5. **Parse and deduplicate.** Convert input records into structured proxy profiles, reject invalid/placeholder entries, and keep the first valid occurrence of each effective connection profile in workflow source-list order. Known local preferences and display labels are ignored for identity; endpoint-level safety remains host/port based.
+5. **Parse and deduplicate.** Convert input records into structured proxy records, reject invalid/placeholder entries, and keep the first valid occurrence of each endpoint-auth node in workflow source-list order. Transport, TLS/SNI, path, flow, display metadata and client-local settings are ignored for identity; endpoint-level safety remains host/port based.
 6. **Apply DNS and endpoint safety rules.** Check DNS resolver health, remove confirmed-dead names, reject detected Cloudflare/WARP and non-public destinations, and filter unsafe resolved addresses.
 7. **Resolve location.** Obtain address-family and GeoIP data for filtering and classification. DNS results do not merge hostnames with IP literals or change either advertised identity.
 8. **Run active connectivity stages.** Apply TCP refusal checks, TLS handshakes, Xray full round-trip probes, and optional Cloudflare edge probes.
 9. **Update history.** Maintain presence and verification streaks in state/history.json.
-10. **Generate outputs.** Keep one winner per complete connection profile, separate full Xray passes from discovery candidates, write profile categories and diagnostics, and stage the output directory.
+10. **Generate outputs.** Keep one winner per endpoint-auth node, separate full Xray passes from discovery candidates, write protocol/transport/security/country categories and diagnostics, and stage the output directory.
 11. **Validate the snapshot.** Run collection-health checks, structural subscription validation, and the final Cloudflare/WARP audit.
 12. **Publish.** Only after the preceding gates succeed, replace the outputs branch snapshot using force-with-lease.
 
@@ -456,7 +456,7 @@ The per-source provider and line limits prevent a single large source from expan
 
 ## 6.5 Source order and attribution
 
-Extracted lines are replayed in exact source-list order and original line order. After syntax and safety checks, the first valid occurrence of each complete connection profile is retained. Other profiles on the same endpoint remain separate candidates.
+Extracted lines are replayed in exact source-list order and original line order. After syntax and safety checks, the first valid occurrence of each normalized server/IP + remote port + secure-authentication node is retained. A later transport/SNI/path variant with the same authentication is not a separate candidate.
 
 A later duplicate may increase the selected node's distinct-source corroboration count, but it never replaces the selected link or transfers source-tested or verification evidence. Multiple files from the same upstream repository are treated as one source-diversity group for corroboration; ten files from one repository should not count as ten independent operators.
 
@@ -476,9 +476,9 @@ A source that returns zero usable nodes is not necessarily a network failure. It
 
 The known recurring nested-provider HTTP 404 is handled narrowly: the exact Delta-Kronecker child URL is skipped, while the Kobabi parent configuration and its other nested providers remain enabled. The skip is logged as a known unavailable child, not counted as a failed whole source.
 
-The report also separates **first-winner unique connection profiles** from **distinct-source profile corroboration associations**. A feed can add no first-winner profiles yet still independently corroborate existing profiles when it belongs to a different upstream repository/provider group. Multiple mirrors from the same repository are one group, not multiple independent sources. The trend report includes a `corroborating` classification for sources with zero latest unique winners but positive current corroboration. Do not remove a feed based only on zero unique contribution.
+The report also separates **first-winner unique nodes** from **distinct-source node corroboration associations**. A feed can add no first-winner profiles yet still independently corroborate existing profiles when it belongs to a different upstream repository/provider group. Multiple mirrors from the same repository are one group, not multiple independent sources. The trend report includes a `corroborating` classification for sources with zero latest unique winners but positive current corroboration. Do not remove a feed based only on zero unique contribution.
 
-The report also shows repository/host concentration. A single group above 25% or the top three above 55% is flagged for review, not automatic removal. First-contributor attribution is affected by source ordering and upstream overlap; use same-identity-version source-health history and compare multiple collections before removing a feed. The trend tracker resets its window when the connection-profile identity marker changes, so pre-migration endpoint counts are never averaged with profile counts. Intermittent HTTP 429 responses are throttling evidence, not proof that a feed is permanently gone; preserve historically useful feeds until sustained failure and replacement evidence justify removal. The output-health JSON records prior/current counts and retention fractions for `stable.txt`, `curated.txt`, and other key feeds. Large stable/curated contractions require checking streak-history migration, identity changes, TLS qualification, and trusted-source evidence before changing selection policy.
+The report also shows repository/host concentration. A single group above 25% or the top three above 55% is flagged for review, not automatic removal. First-contributor attribution is affected by source ordering and upstream overlap; use same-identity-version source-health history and compare multiple collections before removing a feed. The trend tracker resets its window when the endpoint-auth identity marker changes, so pre-migration profile counts are never averaged with node counts. Intermittent HTTP 429 responses are throttling evidence, not proof that a feed is permanently gone; preserve historically useful feeds until sustained failure and replacement evidence justify removal. The output-health JSON records prior/current counts and retention fractions for `stable.txt`, `curated.txt`, and other key feeds. Large stable/curated contractions require checking streak-history migration, identity changes, TLS qualification, and trusted-source evidence before changing selection policy.
 
 ---
 
@@ -537,14 +537,18 @@ A profile that requires an optional proxy dialer is skipped rather than silently
 
 ---
 
-# 8. Parsing, normalization, and connection-profile identity
+# 8. Parsing, normalization, and endpoint-auth node identity
 
-FastNodes deliberately maintains two different identities because they answer different questions.
+FastNodes has one public deduplication identity and a separate endpoint-safety grouping key.
 
-- **Endpoint identity:** normalized advertised host/IP + port. It is used for DNS resolution, private/bogon/Cloudflare checks, TCP refusal filtering, and endpoint-level grouping. These checks apply to the network destination.
-- **Connection-profile identity:** endpoint identity + canonical protocol + normalized connection-affecting settings. It is used for source deduplication, history, the master catalogue, subscription categories, verification results, and published WireGuard exports. A small explicit allowlist of client-local preferences and presentation fields is excluded.
+- **Endpoint identity:** normalized advertised host/IP + remote port. It is used for DNS resolution, private/bogon/Cloudflare checks, TCP refusal filtering, and endpoint-level grouping.
+- **Node identity:** endpoint identity + secure authentication material. It is used for source deduplication, source corroboration, history, the master catalogue, verified/fallback feeds, category selection, and subscription validation.
 
-This distinction matters because one endpoint can advertise several configurations, and those configurations can behave differently even when host and port are identical.
+Node authentication material includes user IDs/passwords, cipher-plus-password combinations, WireGuard private/public/preshared keys, REALITY public key and short ID, VLESS Encryption server-auth keys, nonzero VMess alter-ID, and protocol-specific obfuscation passwords.
+
+Protocol spelling, transport, TLS/SNI, paths, flow, fingerprints, display names, DNS/MTU options and other client-local or non-authentication settings do not split a node. The same endpoint and authentication collapse even when the links use different protocol spellings. Different servers/IPs, remote ports or authentication values remain distinct.
+
+The first valid entry in configured source-list order is the winner. Fetching remains concurrent, but spooled source lines are replayed in source-list order and original line order. Later equivalent records can add distinct-source corroboration, but cannot replace the winning link or transfer verification evidence. This deliberately means a later transport/SNI variant with the same authentication is not independently selected or tested.
 
 ## 8.1 Endpoint identity
 
@@ -555,29 +559,31 @@ This distinction matters because one endpoint can advertise several configuratio
 - Mieru port bindings retain their full range.
 - Opaque formats such as VMess JSON, SSR, legacy Shadowsocks, and WireGuard are decoded to extract the actual endpoint.
 
-Endpoint identity remains deliberately coarse. If every profile at one endpoint fails TCP, the collector can reject the endpoint candidates safely. But one endpoint-level result must not erase different client configurations before they can be tested or exported.
+Endpoint identity remains deliberately coarse. Network-safety results apply to the shared destination. Different authentication identities at the same endpoint remain separate nodes, but transport/SNI/path-only variations with matching authentication are already collapsed by node selection.
 
-## 8.2 Connection-profile identity
+## 8.2 Authentication material
 
-A profile key includes the endpoint, normalized protocol, and canonicalized original link. It preserves connection-affecting values, including:
+The node key contains only the authentication material actually extracted for the protocol:
 
-- Protocol family and aliases after safe protocol normalization.
-- User IDs, passwords, credentials, ciphers, plugins, and WireGuard keys.
-- Explicit SNI, WebSocket Host, transport, service name, path, flow, fingerprint, ALPN, TLS/REALITY settings, and VLESS Encryption/ML-KEM parameters.
-- WireGuard private/public/preshared keys, AllowedIPs, and reserved bytes. Client-local Interface Address, DNS, MTU, and PersistentKeepalive values are retained in the chosen export but do not create additional peer identities.
-- URI options not yet modeled by the collector, so an unknown option cannot silently be discarded as a duplicate.
+- User IDs, passwords and tokens.
+- Shadowsocks/SSR cipher-plus-password credentials.
+- WireGuard private/public/preshared keys.
+- REALITY public key and short ID.
+- VLESS Encryption server-authentication material.
+- Nonzero VMess alter-ID.
+- Hysteria/Hysteria2 obfuscation passwords.
 
-Display metadata (`name`, `remark`, `tag`, `comment`, and equivalent label fields) does not split a profile. Generic DNS and MTU options remain significant because client behavior may vary. WireGuard specifically ignores local `ip`/`address`, DNS, MTU, and keepalive preferences for identity. Query ordering, scheme and hostname spelling, numeric port formatting, Base64 padding/URL-safe spelling, omitted-versus-explicit default ports, and display-only link fragments are normalized where their semantics are known. VMess display remarks do not split otherwise identical profiles. Credential values and unknown options remain significant unless explicitly classified as local/presentation-only.
+All other URI settings are excluded from node identity. This includes protocol spelling, transport, security mode, SNI, WebSocket Host, path, flow, fingerprint, ALPN, plugins and display metadata. DNS, MTU, WireGuard Address, AllowedIPs, reserved bytes and keepalive do not split a node.
 
-Exact repeats of a profile collapse. Different profiles on the same host/port remain separately available. Different ports remain separate endpoints as before.
+The exact selected link remains the first valid source-list occurrence, so the protocol/transport/security shown in generated categories describes that winning link. Categories are projections of the selected node catalogue; they are not another deduplication layer.
 
 ## 8.3 Source priority and corroboration
 
-The configured Sources list defines priority. Fetching is concurrent for performance, but the collector replays results in exact source-list order and preserves line order within each source.
+The configured Sources list defines priority. Fetching is concurrent for performance, but the collector replays results in exact source-list order and original line order.
 
-The first valid occurrence of each effective profile is retained. Later copies of that same profile can increase its distinct-source corroboration count, but cannot replace its original link or source attribution. A different credential, protocol, SNI, transport, or other connection-affecting configuration is not a duplicate and is not discarded merely because another profile appeared first at that endpoint. Differences limited to known client-local preferences or labels are collapsed.
+The first valid occurrence of each endpoint-auth node is retained. Later equivalent copies can increase its distinct-source corroboration count, but cannot replace its original link or source attribution. A different credential, public key, preshared key, short ID, server-authentication key, or remote endpoint is a different node. A different protocol spelling or transport with the same endpoint and authentication is not.
 
-This keeps first-source ordering deterministic without treating all configurations at one server as interchangeable.
+This keeps source-list priority deterministic. Verification and ranking never promote a later duplicate over the original winner.
 
 ## 8.4 Where each identity is used
 
@@ -693,7 +699,7 @@ FastNodes deliberately keeps the different types of verification separate. A pro
 
 | Evidence | What it establishes | What it does not establish |
 |---|---|---|
-| Source-tested signal | A profile came from an upstream source classified by the collector as tested/trusted | Current endpoint reachability |
+| Source-tested signal | A node came from an upstream source classified by the collector as tested/trusted | Current endpoint reachability |
 | DNS resolved | Hostname returned an address | Open port or working proxy |
 | TCP connected | A TCP socket connected to the endpoint | TLS, protocol, authentication, or tunneled traffic |
 | TLS handshake | A TLS handshake was completed using the intended SNI | Validated server identity in the dedicated partial TLS stage, proxy authentication, or an end-to-end tunnel |
@@ -706,7 +712,7 @@ A negative result from a remote runner is often inconclusive for the subscriber.
 
 The TLS stage selects TCP/TLS-capable candidates and attempts a handshake using the effective SNI. UDP/QUIC profiles are not eligible for this stage.
 
-The current implementation uses a bounded stage budget and per-probe timeout. The selected catalogue retains distinct complete connection profiles before TLS probing. TLS probe requests are coalesced only when resolved IP, port and SNI all match: SNI remains part of the handshake request, not the node identity, because a different SNI must be tested separately.
+The current implementation uses a bounded stage budget and per-probe timeout. The selected catalogue retains distinct endpoint-auth nodes before TLS probing. TLS probe requests are coalesced only when resolved IP, port and SNI all match: SNI remains part of the handshake request, not the node identity, because a different SNI must be tested separately.
 
 The dedicated partial TLS probe intentionally does not validate certificate identity. A successful handshake is useful connectivity evidence, but it is not the same as a fully authenticated TLS connection or a working proxy.
 
@@ -1132,7 +1138,7 @@ From the repository root:
 
     dotnet run --configuration Release --project ProxyCollector.Tests
 
-This executable test harness covers parser behavior and regression cases such as full connection-profile deduplication, same-endpoint configuration preservation, first-source-wins exact-profile selection, SNI-specific TLS checks, protocol handling, and output-selection rules.
+This executable test harness covers parser behavior and regression cases such as endpoint-auth node deduplication, same-endpoint different-credential preservation, first-source-wins selection, SNI-specific TLS checks, protocol handling, and output-selection rules.
 
 ## 17.4 Run network/Xray integration tests
 
@@ -1352,13 +1358,13 @@ The manual is part of the repository documentation and should evolve with the im
 
 ## 21.1 Before changing deduplication
 
-- Confirm every parser exposes both the coarse advertised endpoint and the complete connection profile.
+- Confirm every parser exposes the normalized advertised endpoint and protocol-specific secure authentication material.
 - Confirm the exact workflow source-list order and original line order determine the first valid winner.
-- Confirm protocol, credentials, SNI, transport, path, encryption, meaningful unknown options, and keys remain part of the effective profile key.
-- Confirm known client-local settings (DNS/MTU/display labels; WireGuard Interface Address and PersistentKeepalive) do not create extra profiles.
-- Confirm different ports remain distinct and DNS answers do not merge hostnames with IP literals.
+- Confirm only secure authentication material (user IDs/passwords, cipher/password, keys, REALITY IDs, VLESS Encryption, VMess alter-ID and obfuscation passwords) is added to endpoint + remote port.
+- Confirm protocol spelling, transport, SNI, TLS mode, paths, flow, fingerprints, display labels, DNS/MTU and WireGuard local settings do not split a node.
+- Confirm different servers, ports or authentication material remain distinct and DNS answers do not merge hostnames with IP literals.
 - Check URI-authority and opaque Base64 endpoint extraction, including WireGuard YAML and .conf exports.
-- Add shared C#/Python regression fixtures for the affected format and cross-protocol duplicates.
+- Add shared C#/Python regression fixtures for the affected authentication format and cross-protocol equal-auth duplicates.
 - Keep the independent output validator aligned and strict.
 
 ## 21.2 Before changing ranking

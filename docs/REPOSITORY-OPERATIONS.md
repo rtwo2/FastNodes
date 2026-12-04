@@ -92,13 +92,21 @@ authentication material. It deliberately ignores protocol spelling, transport,
 TLS/SNI, path, flow, display metadata, and client-local preferences. The first
 valid source-list occurrence is the winner; later equivalent entries only add
 corroboration and cannot replace it.
+
+Top-feed source-diversity accounting may credit one of the corroborating
+repository/provider groups when the winner's own group has reached its quota.
+This is selection metadata only: it does not rewrite the winning link, change its
+first-source provenance, or create another node. Keep source-order winner selection
+and endpoint-auth identity separate from shortlist diversity attribution.
+
 The absolute 10,000-line Everything minimum, top-feed minimum, per-file size ceiling,
 generated-subscription validation, and final Cloudflare/WARP audit are not bypassed.
 After a validated snapshot containing `endpoint-auth-v1` is published,
 the normal 65% retention floor applies again. If the run fails before publication,
 the old marker remains on `outputs` and the migration allowance remains pending.
-The currently published snapshot is still `connection-profile-v3`
-baseline until a full run passes every validation and publication gate.
+Run #1228 published the `endpoint-auth-v1` marker. Subsequent runs with the
+same identity policy use the normal 65% retention floor; check the published marker
+and output-health report before assuming a migration allowance remains pending.
 
 Do not delete the baseline, reset history, or lower the normal threshold merely to
 silence a failed collection. Review the saved output-health report and identity

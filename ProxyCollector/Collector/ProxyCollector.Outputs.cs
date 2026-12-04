@@ -836,6 +836,57 @@ namespace ProxyCollector.Collector
             return Math.Min(outputCount, Math.Max(shareCap, balancedCap));
         }
 
+        // Source diversity may credit any repository/provider group that independently
+        // corroborated this exact node. The node's original SourceGroup and Link remain
+        // immutable first-winner provenance; this metadata affects only quota accounting.
+        private static string[] GetSourceDiversityGroups(FinalProxy proxy)
+        {
+            string[] groups = proxy.SourceGroups
+                .Where(group => !string.IsNullOrWhiteSpace(group))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            if (groups.Length > 0) return groups;
+            return string.IsNullOrWhiteSpace(proxy.SourceGroup)
+                ? Array.Empty<string>()
+                : new[] { proxy.SourceGroup };
+        }
+
+        private static string GetSelectedSourceGroup(FinalProxy proxy) =>
+            !string.IsNullOrWhiteSpace(proxy.SelectionSourceGroup)
+                ? proxy.SelectionSourceGroup
+                : proxy.SourceGroup;
+
+        private static int SourceDiversityCap(
+            IReadOnlyList<FinalProxy> ranked, int outputCount, int maximumSharePercent)
+        {
+            int groups = ranked.SelectMany(GetSourceDiversityGroups)
+                .Distinct(StringComparer.OrdinalIgnoreCase).Count();
+            if (groups == 0) return outputCount;
+            int shareCap = Math.Max(1, (int)Math.Ceiling(outputCount * maximumSharePercent / 100.0));
+            int balancedCap = Math.Max(1, (int)Math.Ceiling(outputCount / (double)groups));
+            return Math.Min(outputCount, Math.Max(shareCap, balancedCap));
+        }
+
+        private static bool TryChooseAvailableSourceGroup(
+            FinalProxy candidate, Dictionary<string, int> counts, int cap, out string selectedGroup)
+        {
+            string[] groups = GetSourceDiversityGroups(candidate);
+            if (groups.Length == 0)
+            {
+                selectedGroup = "";
+                return true;
+            }
+
+            string? available = groups
+                .Where(group => !counts.TryGetValue(group, out int count) || count < cap)
+                .OrderBy(group => counts.TryGetValue(group, out int count) ? count : 0)
+                .ThenBy(group => string.Equals(group, candidate.SourceGroup, StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+                .ThenBy(group => group, StringComparer.OrdinalIgnoreCase)
+                .FirstOrDefault();
+            selectedGroup = available ?? "";
+            return available is not null;
+        }
+
         internal sealed class TopSelectionDiagnostics
         {
             public int CandidateCount { get; set; }
@@ -917,10 +968,9 @@ namespace ProxyCollector.Collector
                 .ToList();
             int outputCount = Math.Min(maxCount, ranked.Count);
             diagnostics.CandidateCount = ranked.Count;
-            diagnostics.SourceGroupCount = ranked.Select(x => x.SourceGroup)
-                .Where(x => !string.IsNullOrWhiteSpace(x))
+            diagnostics.SourceGroupCount = ranked.SelectMany(GetSourceDiversityGroups)
                 .Distinct(StringComparer.OrdinalIgnoreCase).Count();
-            var selectedSourceCounts = selected.Select(x => x.SourceGroup)
+            var selectedSourceCounts = selected.Select(GetSelectedSourceGroup)
                 .Where(x => !string.IsNullOrWhiteSpace(x))
                 .GroupBy(x => x, StringComparer.OrdinalIgnoreCase)
                 .Select(group => group.Count()).ToList();
@@ -941,7 +991,7 @@ namespace ProxyCollector.Collector
                 .Select(lane => selected.Count(x => GetTopEvidenceLane(x) == lane))
                 .ToArray();
 
-            int sourceCap = DiversityCap(ranked, x => x.SourceGroup, outputCount, sourceMaxSharePercent);
+            int sourceCap = SourceDiversityCap(ranked, outputCount, sourceMaxSharePercent);
             int providerCap = DiversityCap(ranked, x => x.ProviderGroup, outputCount, 8);
             int hostnameCap = DiversityCap(ranked, x => x.HostGroup, outputCount, 2);
             int transportCap = DiversityCap(ranked, x => x.TransportGroup, outputCount, 30);
@@ -967,7 +1017,7 @@ namespace ProxyCollector.Collector
             }
 
             var selectedKeys = selected.Select(GetCanonicalNodeIdentityKey).ToHashSet(StringComparer.Ordinal);
-            var sourceCounts = Counts(selected, x => x.SourceGroup);
+            var sourceCounts = Counts(selected, GetSelectedSourceGroup);
             var providerCounts = Counts(selected, x => x.ProviderGroup);
             var hostnameCounts = Counts(selected, x => x.HostGroup);
             var transportCounts = Counts(selected, x => x.TransportGroup);
@@ -981,7 +1031,9 @@ namespace ProxyCollector.Collector
                 if (selectedKeys.Contains(GetCanonicalNodeIdentityKey(candidate))) continue;
                 int lane = GetTopEvidenceLane(candidate);
                 bool ipv6Candidate = ipv6Links.Contains(candidate.Link);
-                bool sourceBlocked = OverCap(sourceCounts, candidate.SourceGroup, sourceCap);
+                string[] candidateSourceGroups = GetSourceDiversityGroups(candidate);
+                bool sourceBlocked = candidateSourceGroups.Length > 0 &&
+                    candidateSourceGroups.All(group => OverCap(sourceCounts, group, sourceCap));
                 bool providerBlocked = OverCap(providerCounts, candidate.ProviderGroup, providerCap);
                 bool hostnameBlocked = OverCap(hostnameCounts, candidate.HostGroup, hostnameCap);
                 bool transportBlocked = OverCap(transportCounts, candidate.TransportGroup, transportCap);
@@ -1118,7 +1170,7 @@ namespace ProxyCollector.Collector
             int outputCount = Math.Min(maxCount, ranked.Count);
             if (outputCount == 0) return new List<FinalProxy>();
             int ipv6Target = (int)Math.Ceiling(outputCount * ipv6SharePercent / 100.0);
-            int sourceCap = DiversityCap(ranked, x => x.SourceGroup, outputCount, sourceMaxSharePercent);
+            int sourceCap = SourceDiversityCap(ranked, outputCount, sourceMaxSharePercent);
             int providerCap = DiversityCap(ranked, x => x.ProviderGroup, outputCount, 8);
             int hostnameCap = DiversityCap(ranked, x => x.HostGroup, outputCount, 2);
             int transportCap = DiversityCap(ranked, x => x.TransportGroup, outputCount, 30);
@@ -1142,22 +1194,23 @@ namespace ProxyCollector.Collector
                 if (selected.Count >= outputCount || nodes.Contains(nodeIdentity)) return false;
                 string hostname = candidate.HostGroup;
                 string protocol = NormalizeProto(candidate.Proto);
-                if (!WithinCap(sourceCounts, candidate.SourceGroup, sourceCap) ||
+                if (!TryChooseAvailableSourceGroup(candidate, sourceCounts, sourceCap,
+                        out string selectedSourceGroup) ||
                     !WithinCap(providerCounts, candidate.ProviderGroup, providerCap) ||
-                    !WithinCap(hostnameCounts, hostname, hostnameCap) ||
+                    !WithinCap(hostnameCounts, candidate.HostGroup, hostnameCap) ||
                     !WithinCap(transportCounts, candidate.TransportGroup, transportCap) ||
                     !WithinCap(protocolCounts, protocol, protocolCap))
                     return false;
 
                 nodes.Add(nodeIdentity);
-                selected.Add(candidate);
+                selected.Add(candidate.CloneForTopSelection(selectedSourceGroup));
                 static void Bump(Dictionary<string, int> counts, string group)
                 {
                     if (string.IsNullOrWhiteSpace(group)) return;
                     counts.TryGetValue(group, out int count);
                     counts[group] = count + 1;
                 }
-                Bump(sourceCounts, candidate.SourceGroup);
+                Bump(sourceCounts, selectedSourceGroup);
                 Bump(providerCounts, candidate.ProviderGroup);
                 Bump(hostnameCounts, hostname);
                 Bump(transportCounts, candidate.TransportGroup);
@@ -1283,7 +1336,7 @@ namespace ProxyCollector.Collector
 
             // Hard caps apply to every pass. When the candidate pool cannot provide
             // 1,000 distinct, diverse profiles, publish fewer instead of duplicating.
-            int sourceCap = DiversityCap(ranked, x => x.SourceGroup, outputCount, SourceDiversityMaxSharePercent);
+            int sourceCap = SourceDiversityCap(ranked, outputCount, SourceDiversityMaxSharePercent);
             int providerCap = DiversityCap(ranked, x => x.ProviderGroup, outputCount, 8);
             int hostnameCap = DiversityCap(ranked, x => x.HostGroup, outputCount, 2);
             int transportCap = DiversityCap(ranked, x => x.TransportGroup, outputCount, 30);
@@ -1308,7 +1361,8 @@ namespace ProxyCollector.Collector
                 if (selectedProfiles.Contains(profile)) return false;
 
                 string protocol = NormalizeProto(candidate.Proto);
-                if (!WithinCap(sourceCounts, candidate.SourceGroup, sourceCap) ||
+                if (!TryChooseAvailableSourceGroup(candidate, sourceCounts, sourceCap,
+                        out string selectedSourceGroup) ||
                     !WithinCap(providerCounts, candidate.ProviderGroup, providerCap) ||
                     !WithinCap(hostnameCounts, candidate.HostGroup, hostnameCap) ||
                     !WithinCap(transportCounts, candidate.TransportGroup, transportCap) ||
@@ -1316,7 +1370,7 @@ namespace ProxyCollector.Collector
                     return false;
 
                 selectedProfiles.Add(profile);
-                selected.Add(candidate);
+                selected.Add(candidate.CloneForTopSelection(selectedSourceGroup));
 
                 static void Bump(Dictionary<string, int> counts, string group)
                 {
@@ -1324,7 +1378,7 @@ namespace ProxyCollector.Collector
                     counts.TryGetValue(group, out int current);
                     counts[group] = current + 1;
                 }
-                Bump(sourceCounts, candidate.SourceGroup);
+                Bump(sourceCounts, selectedSourceGroup);
                 Bump(providerCounts, candidate.ProviderGroup);
                 Bump(hostnameCounts, candidate.HostGroup);
                 Bump(transportCounts, candidate.TransportGroup);

@@ -189,7 +189,7 @@ namespace ProxyCollector.Collector
             var topSelectionDiagnostics = AnalyzeTopSelection(topCandidates, top, ipv6Links, 1000, 20, SourceDiversityMaxSharePercent);
             await WriteSubscriptionPartsAsync(Path.Combine(sub, "top"), top.Select(x => x.Link));
             int topIpv6Count = top.Count(x => ipv6Links.Contains(x.Link));
-            int topDistinctNodes = top.Select(GetCanonicalProfileKey)
+            int topDistinctNodes = top.Select(GetCanonicalNodeIdentityKey)
                 .Distinct(StringComparer.Ordinal).Count();
             LogSuccess($"Saved top.txt ({top.Count}) — current-run full Xray round-trips only; " +
                        $"IPv6 {topIpv6Count}, unique node identities {topDistinctNodes}.");
@@ -311,8 +311,8 @@ namespace ProxyCollector.Collector
             // NekoBox's JSON parser has a bug with WireGuard outbounds, so we output
             // Clash YAML which NekoBox parses perfectly. The official WireGuard app
             // imports .conf files. We output BOTH so either client can use the data.
-            // WireGuard export identity is the complete effective client configuration.
-            // Endpoint/port remains the coarse reachability identity.
+            // WireGuard export identity is inherited from the master endpoint-auth node.
+            // This block only projects the selected winner into Clash YAML and .conf.
             var wgNodes = SelectCatalogueProfilesForCategory(catalogueProfiles, x => x.Proto == "wireguard");
             if (wgNodes.Count > 0)
             {
@@ -485,7 +485,7 @@ namespace ProxyCollector.Collector
             {
                 if (!item.HasValue) continue;
                 var entry = item.Value;
-                if (seenProfiles.Add(entry.Parsed.ProfileKey))
+                if (seenProfiles.Add(entry.Parsed.NodeIdentityKey))
                     filtered.Add(entry.Link);
             }
 
@@ -912,7 +912,7 @@ namespace ProxyCollector.Collector
 
             var ranked = rankedCandidates
                 .Where(x => !string.IsNullOrWhiteSpace(x.Link))
-                .GroupBy(GetCanonicalProfileKey, StringComparer.Ordinal)
+                .GroupBy(GetCanonicalNodeIdentityKey, StringComparer.Ordinal)
                 .Select(group => group.OrderBy(x => x.SourceOrder).First())
                 .ToList();
             int outputCount = Math.Min(maxCount, ranked.Count);
@@ -966,7 +966,7 @@ namespace ProxyCollector.Collector
                 return counts;
             }
 
-            var selectedKeys = selected.Select(GetCanonicalProfileKey).ToHashSet(StringComparer.Ordinal);
+            var selectedKeys = selected.Select(GetCanonicalNodeIdentityKey).ToHashSet(StringComparer.Ordinal);
             var sourceCounts = Counts(selected, x => x.SourceGroup);
             var providerCounts = Counts(selected, x => x.ProviderGroup);
             var hostnameCounts = Counts(selected, x => x.HostGroup);
@@ -978,7 +978,7 @@ namespace ProxyCollector.Collector
 
             foreach (var candidate in ranked)
             {
-                if (selectedKeys.Contains(GetCanonicalProfileKey(candidate))) continue;
+                if (selectedKeys.Contains(GetCanonicalNodeIdentityKey(candidate))) continue;
                 int lane = GetTopEvidenceLane(candidate);
                 bool ipv6Candidate = ipv6Links.Contains(candidate.Link);
                 bool sourceBlocked = OverCap(sourceCounts, candidate.SourceGroup, sourceCap);
@@ -1038,7 +1038,7 @@ namespace ProxyCollector.Collector
                 if (string.IsNullOrWhiteSpace(proxy.Link)) continue;
                 // Preserve enumeration order. The first entry already reflects workflow
                 // source priority; evidence scores and protocol/auth fields never replace it.
-                if (seen.Add(GetCanonicalProfileKey(proxy))) result.Add(proxy);
+                if (seen.Add(GetCanonicalNodeIdentityKey(proxy))) result.Add(proxy);
             }
 
             return result;
@@ -1056,7 +1056,7 @@ namespace ProxyCollector.Collector
             foreach (var candidate in candidates.OrderBy(x => x.SourceOrder))
             {
                 if (string.IsNullOrWhiteSpace(candidate.Link)) continue;
-                if (seen.Add(GetCanonicalProfileKey(candidate))) selected.Add(candidate);
+                if (seen.Add(GetCanonicalNodeIdentityKey(candidate))) selected.Add(candidate);
             }
             return selected;
         }
@@ -1077,8 +1077,8 @@ namespace ProxyCollector.Collector
                 BuildEndpointPortKey(proxy.Host, proxy.Port, proxy.Link, proxy.Proto);
         }
 
-        internal static string GetCanonicalProfileKey(FinalProxy proxy)
-            => BuildProfileKey(
+        internal static string GetCanonicalNodeIdentityKey(FinalProxy proxy)
+            => BuildNodeIdentityKey(
                 proxy.Host, proxy.Port, proxy.Link, proxy.Proto,
                 proxy.Credential, proxy.PresharedKey, proxy.Pbk, proxy.Sid,
                 proxy.VlessEncryption, proxy.Aid, proxy.ObfsPassword);
@@ -1106,7 +1106,7 @@ namespace ProxyCollector.Collector
 
             var ranked = rankedCandidates
                 .Where(x => !string.IsNullOrWhiteSpace(x.Link))
-                .GroupBy(GetCanonicalProfileKey, StringComparer.Ordinal)
+                .GroupBy(GetCanonicalNodeIdentityKey, StringComparer.Ordinal)
                 .Select(group => group.First())
                 .OrderBy(GetTopEvidenceLane)
                 .ThenByDescending(CalculateTopSelectionScore)
@@ -1138,7 +1138,7 @@ namespace ProxyCollector.Collector
 
             bool TryAdd(FinalProxy candidate)
             {
-                string profile = GetCanonicalProfileKey(candidate);
+                string profile = GetCanonicalNodeIdentityKey(candidate);
                 if (selected.Count >= outputCount || profiles.Contains(profile)) return false;
                 string hostname = candidate.HostGroup;
                 string protocol = NormalizeProto(candidate.Proto);
@@ -1269,7 +1269,7 @@ namespace ProxyCollector.Collector
 
             var ranked = rankedCandidates
                 .Where(x => !string.IsNullOrWhiteSpace(x.Link) && ipv6Links.Contains(x.Link))
-                .GroupBy(GetCanonicalProfileKey, StringComparer.Ordinal)
+                .GroupBy(GetCanonicalNodeIdentityKey, StringComparer.Ordinal)
                 .Select(group => group.First())
                 .OrderBy(GetTopEvidenceLane)
                 .ThenByDescending(CalculateTopSelectionScore)
@@ -1304,7 +1304,7 @@ namespace ProxyCollector.Collector
             bool TryAdd(FinalProxy candidate)
             {
                 if (selected.Count >= outputCount) return false;
-                string profile = GetCanonicalProfileKey(candidate);
+                string profile = GetCanonicalNodeIdentityKey(candidate);
                 if (selectedProfiles.Contains(profile)) return false;
 
                 string protocol = NormalizeProto(candidate.Proto);
@@ -1783,7 +1783,7 @@ namespace ProxyCollector.Collector
                 if (parsed is null) continue;
                 // Last-good snapshots are stored in evidence order. Preserve the first
                 // viable representative instead of alphabetizing away that ranking.
-                if (seen.Add(parsed.ProfileKey)) result.Add(link);
+                if (seen.Add(parsed.NodeIdentityKey)) result.Add(link);
             }
             return result;
         }

@@ -439,7 +439,7 @@ namespace ProxyCollector.Collector
             return 8;
         }
 		
-        // Per-source yield accounting. Unique counts first-winner connection profiles
+        // Per-source yield accounting. Unique counts are first-winner endpoint-auth nodes
         // entries; Corroborated counts endpoint/source-group associations where this feed
         // added a genuinely distinct upstream group to an already selected endpoint.
         // These are separate signals: a source can add no new winner but still corroborate.
@@ -1342,11 +1342,11 @@ namespace ProxyCollector.Collector
             LogInfo("🧹 Parsing & smart dedup...");
             // One node per normalized remote endpoint + authentication material.
             // EndpointPortKey remains available for endpoint-only DNS/TCP safety checks.
-            var byProfile = new Dictionary<string, ParsedProxy>(StringComparer.Ordinal);
-            var profileSources = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-            var uniqueProxies = new List<ParsedProxy>();
+            var byNodeIdentity = new Dictionary<string, ParsedProxy>(StringComparer.Ordinal);
+            var nodeSources = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            var uniqueNodes = new List<ParsedProxy>();
             int processed = 0, badHostFiltered = 0, placeholderFiltered = 0,
-                emptyCredFiltered = 0, invalidWireguardFiltered = 0, duplicateProfiles = 0;
+                emptyCredFiltered = 0, invalidWireguardFiltered = 0, duplicateNodes = 0;
 
             foreach (var url in urls)
             {
@@ -1383,17 +1383,16 @@ namespace ProxyCollector.Collector
                         continue;
                     }
 
-                    string key = p.ProfileKey;
+                    string key = p.NodeIdentityKey;
                     if (advertisedProfiles.Add(key)) sourceStats[url].AdvertisedUnique++;
-                    if (profileSources.TryGetValue(key, out var existingSources))
+                    if (nodeSources.TryGetValue(key, out var existingSources))
                     {
-                        duplicateProfiles++;
-                        // Corroboration applies only to the same complete profile. A different
-                        // protocol, credential, SNI, transport, security mode, path or URI option
-                        // is a separate candidate even when host and port are identical.
+                        duplicateNodes++;
+                        // Corroborate only an identical endpoint-auth node. The first
+                        // valid source-list occurrence remains the winner and its link.
                         if (existingSources.Add(GetSourceDiversityGroup(url)))
                         {
-                            byProfile[key].SourceCount = existingSources.Count;
+                            byNodeIdentity[key].SourceCount = existingSources.Count;
                             sourceStats[url].Corroborated++;
                         }
                     }
@@ -1403,9 +1402,9 @@ namespace ProxyCollector.Collector
                         p.IranTested = IsIranTestedSource(url);
                         p.SourceCount = 1;
                         p.SourceGroup = sourceGroup;
-                        byProfile.Add(key, p);
-                        profileSources[key] = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { sourceGroup };
-                        uniqueProxies.Add(p);
+                        byNodeIdentity.Add(key, p);
+                        nodeSources[key] = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { sourceGroup };
+                        uniqueNodes.Add(p);
                         sourceStats[url].Unique++;
                     }
                 }
@@ -1414,8 +1413,8 @@ namespace ProxyCollector.Collector
             }
 
             sourceSpool.Dispose();
-            LogInfo($"After endpoint-auth dedup: {uniqueProxies.Count} unique nodes " +
-                    $"({duplicateProfiles} exact-profile repeats collapsed; " +
+            LogInfo($"After endpoint-auth dedup: {uniqueNodes.Count} unique nodes " +
+                    $"({duplicateNodes} duplicate node entries collapsed; " +
                     $"{badHostFiltered} bad host/port, {placeholderFiltered} placeholder credential, " +
                     $"{emptyCredFiltered} empty credential, {invalidWireguardFiltered} invalid WireGuard filtered)");
             GroupEnd();
@@ -1504,7 +1503,7 @@ namespace ProxyCollector.Collector
             // suffixes (#1, #2, ...) would get reassigned to different physical servers on
             // every run even when the underlying node set hadn't changed at all. The
             // filters below preserve this order (Where() keeps list order).
-            var alive = uniqueProxies
+            var alive = uniqueNodes
                 .OrderBy(p => p.Host, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(p => int.TryParse(p.Port, out var pn) ? pn : 0)
                 .ToList();
@@ -1611,7 +1610,7 @@ namespace ProxyCollector.Collector
                 {
                     Link = cleanLink, Proto = proto, CountryCode = cc,
                     Continent = continent, Remark = remark, Host = p.Host,
-                    Port = p.Port, NodeId = HistKey(p.ProfileKey), SourceOrder = p.SourceOrder,
+                    Port = p.Port, NodeId = HistKey(p.NodeIdentityKey), SourceOrder = p.SourceOrder,
                     Credential = p.Credential, PresharedKey = p.PresharedKey,
                     Sni = p.Sni, Network = p.Network, Security = p.Security,
                     VlessEncryption = NormalizeVlessEncryption(p.VlessEncryption),
@@ -3051,7 +3050,7 @@ namespace ProxyCollector.Collector
             var seenNow = new HashSet<string>(StringComparer.Ordinal);
             foreach (var p in alive)
             {
-                string key = HistKey(p.ProfileKey);
+                string key = HistKey(p.NodeIdentityKey);
                 // Defensive first-wins handling for direct callers with repeated entries.
                 // A later duplicate does not own presence/stability state for this run.
                 if (!seenNow.Add(key))
@@ -4437,8 +4436,8 @@ namespace ProxyCollector.Collector
         public string EndpointPortKey =>
             ProxyCollector.BuildEndpointPortKey(Host, Port, BaseLink, Protocol);
         public long SourceOrder { get; set; }
-        public string ProfileKey =>
-            ProxyCollector.BuildProfileKey(Host, Port, BaseLink, Protocol,
+        public string NodeIdentityKey =>
+            ProxyCollector.BuildNodeIdentityKey(Host, Port, BaseLink, Protocol,
                 Credential, PresharedKey, Pbk, Sid, VlessEncryption, Aid, ObfsPassword);
     }
 

@@ -432,7 +432,7 @@ def _ssr_identity(line: str) -> tuple | None:
         return None
 
 
-def semantic_subscription_identity(line: str) -> tuple | None:
+def semantic_node_identity(line: str) -> tuple | None:
     """The one public identity: normalized server + remote port + auth material."""
     value = line.strip()
     if not URI_RE.fullmatch(value):
@@ -606,7 +606,7 @@ def duplicate_examples(path: pathlib.Path, limit: int = 3) -> list[str]:
         else:
             exact_seen.add(line)
 
-        identity = semantic_subscription_identity(line)
+        identity = semantic_node_identity(line)
         if identity is None:
             continue
         previous = semantic_seen.get(identity)
@@ -783,7 +783,7 @@ def validate_lines(path: pathlib.Path) -> tuple[int, int]:
     semantic_seen: dict[tuple, str] = {}
     semantic_duplicates = 0
     for line in dict.fromkeys(lines):
-        identity = semantic_subscription_identity(line)
+        identity = semantic_node_identity(line)
         if identity is None:
             continue
         if identity in semantic_seen and semantic_seen[identity] != line:
@@ -966,7 +966,7 @@ def validate_wireguard_confs(root: pathlib.Path) -> int:
         )
         if duplicate is not None:
             raise ValidationError(
-                f"{path}: duplicate WireGuard profile already emitted as {duplicate[0]}"
+                f"{path}: duplicate WireGuard node identity already emitted as {duplicate[0]}"
             )
         seen.append((identity, path))
     return len(paths)
@@ -1067,7 +1067,7 @@ def validate_tree(root: pathlib.Path, allow_legacy_oversized: bool = False) -> l
                 for line in part_path.read_text(encoding="utf-8-sig").splitlines()
                 if line.strip()
             ):
-                identity = semantic_subscription_identity(line)
+                identity = semantic_node_identity(line)
                 if identity is None:
                     continue
                 if identity in seen_profiles and seen_profiles[identity] != line:
@@ -1174,7 +1174,7 @@ def self_test() -> None:
     fixture_path = pathlib.Path(__file__).resolve().parents[1] / "tests" / "share-link-fixtures.json"
     fixtures = json.loads(fixture_path.read_text(encoding="utf-8"))
     for fixture in fixtures:
-        actual = semantic_subscription_identity(fixture["uri"]) is not None
+        actual = semantic_node_identity(fixture["uri"]) is not None
         if actual != bool(fixture["valid"]):
             raise ValidationError(
                 f"shared fixture {fixture['name']}: expected valid={fixture['valid']}, got {actual}"
@@ -1219,37 +1219,37 @@ def self_test() -> None:
     node_id = "123e4567-e89b-12d3-a456-426614174000"
     vless_a = f"vless://{node_id}@same.example.net:443?security=tls&type=ws&sni=front-one.example.net&path=%2Fa&fp=chrome"
     vless_same_auth = f"vless://{node_id}@SAME.example.net.:443?security=reality&type=tcp&sni=front-two.example.net&path=%2Fb&flow=vision&dns=8.8.8.8&mtu=1400&name=other"
-    if semantic_subscription_identity(vless_a) != semantic_subscription_identity(vless_same_auth):
+    if semantic_node_identity(vless_a) != semantic_node_identity(vless_same_auth):
         raise ValidationError("identity must ignore transport, TLS/SNI, path, flow, display names and local preferences")
     vless_other_auth = vless_a.replace(node_id, "different-user-id")
-    if semantic_subscription_identity(vless_a) == semantic_subscription_identity(vless_other_auth):
+    if semantic_node_identity(vless_a) == semantic_node_identity(vless_other_auth):
         raise ValidationError("different authentication IDs at one endpoint must remain distinct")
     vless_other_port = vless_a.replace(":443", ":8443")
-    if semantic_subscription_identity(vless_a) == semantic_subscription_identity(vless_other_port):
+    if semantic_node_identity(vless_a) == semantic_node_identity(vless_other_port):
         raise ValidationError("different remote ports must remain distinct")
     vless_other_host = vless_a.replace("same.example.net", "other.example.net")
-    if semantic_subscription_identity(vless_a) == semantic_subscription_identity(vless_other_host):
+    if semantic_node_identity(vless_a) == semantic_node_identity(vless_other_host):
         raise ValidationError("different server hosts must remain distinct")
 
     # Protocol spelling is not an identity field when endpoint and authentication match.
     same_trojan_password = f"trojan://{node_id}@same.example.net:443?sni=another-front.example.net"
-    if semantic_subscription_identity(vless_a) != semantic_subscription_identity(same_trojan_password):
+    if semantic_node_identity(vless_a) != semantic_node_identity(same_trojan_password):
         raise ValidationError("matching endpoint and authentication must collapse across protocol spellings")
 
     encrypted_vless = vless_a + "&encryption=mlkem768x25519plus.test-key&pbk=server-public-key&sid=1234"
     alternate_encryption = encrypted_vless.replace("test-key", "other-key")
-    if semantic_subscription_identity(encrypted_vless) == semantic_subscription_identity(alternate_encryption):
+    if semantic_node_identity(encrypted_vless) == semantic_node_identity(alternate_encryption):
         raise ValidationError("VLESS server authentication key changes must remain distinct")
 
     ss_secret = "aes-256-gcm:shared-password"
     ss_link = "ss://" + base64.b64encode(ss_secret.encode()).decode("ascii") + "@same.example.net:8388"
     ss_plain = "ss://aes-256-gcm:shared-password@same.example.net:8388"
-    if semantic_subscription_identity(ss_link) != semantic_subscription_identity(ss_plain):
+    if semantic_node_identity(ss_link) != semantic_node_identity(ss_plain):
         raise ValidationError("SIP002 Base64 and cleartext spellings must share authentication identity")
     ssr_password = base64.urlsafe_b64encode(b"shared-password").decode("ascii").rstrip("=")
     ssr_payload = f"same.example.net:8388:origin:aes-256-gcm:plain:{ssr_password}"
     ssr_link = "ssr://" + base64.urlsafe_b64encode(ssr_payload.encode()).decode("ascii").rstrip("=")
-    if semantic_subscription_identity(ss_link) != semantic_subscription_identity(ssr_link):
+    if semantic_node_identity(ss_link) != semantic_node_identity(ssr_link):
         raise ValidationError("same endpoint and method/password must share an identity across SS/SSR")
 
     vmess_json = json.dumps({
@@ -1257,42 +1257,42 @@ def self_test() -> None:
         "net": "ws", "tls": "tls", "sni": "vmess-front.example.net", "path": "/different"
     }, separators=(",", ":"))
     vmess_link = "vmess://" + base64.urlsafe_b64encode(vmess_json.encode()).decode().rstrip("=")
-    if semantic_subscription_identity(vless_a) != semantic_subscription_identity(vmess_link):
+    if semantic_node_identity(vless_a) != semantic_node_identity(vmess_link):
         raise ValidationError("VMess and VLESS links with the same endpoint and user ID must collapse")
     vmess_other_aid_json = vmess_json.replace('"aid":0', '"aid":1')
     vmess_other_aid = "vmess://" + base64.urlsafe_b64encode(vmess_other_aid_json.encode()).decode().rstrip("=")
-    if semantic_subscription_identity(vmess_link) == semantic_subscription_identity(vmess_other_aid):
+    if semantic_node_identity(vmess_link) == semantic_node_identity(vmess_other_aid):
         raise ValidationError("nonzero VMess alterId must remain part of authentication identity")
 
     wg_private = base64.b64encode(bytes(range(1, 33))).decode()
     wg_public = base64.b64encode(bytes(range(33, 65))).decode()
     wg_a = f"wireguard://{quote(wg_private, safe='')}@wg.example.net:51820?pk={quote(wg_public, safe='')}&ip=10.0.0.2%2F32&dns=1.1.1.1&mtu=1280"
     wg_b = f"wireguard://{quote(wg_private, safe='')}@WG.example.net:51820?pk={quote(wg_public, safe='')}&ip=10.0.0.3%2F32&dns=8.8.8.8&mtu=1420&reserved=1%2C2%2C3&future-option=ignored"
-    if semantic_subscription_identity(wg_a) != semantic_subscription_identity(wg_b):
+    if semantic_node_identity(wg_a) != semantic_node_identity(wg_b):
         raise ValidationError("WireGuard local settings and non-authentication options must not split a peer")
     wg_other_private = base64.b64encode(bytes([7] * 32)).decode()
     wg_other = wg_a.replace(quote(wg_private, safe=""), quote(wg_other_private, safe=""))
-    if semantic_subscription_identity(wg_a) == semantic_subscription_identity(wg_other):
+    if semantic_node_identity(wg_a) == semantic_node_identity(wg_other):
         raise ValidationError("different WireGuard private keys must remain distinct")
     wg_other_psk = wg_a + "&psk=" + quote(base64.b64encode(bytes([9] * 32)).decode(), safe="")
-    if semantic_subscription_identity(wg_a) == semantic_subscription_identity(wg_other_psk):
+    if semantic_node_identity(wg_a) == semantic_node_identity(wg_other_psk):
         raise ValidationError("different WireGuard preshared keys must remain distinct")
 
     h2_a = "hysteria2://secret@same.example.net:443?obfs=salamander&obfs-password=alpha"
     h2_b = "hysteria2://secret@same.example.net:443?obfs=salamander&obfs-password=beta"
-    if semantic_subscription_identity(h2_a) == semantic_subscription_identity(h2_b):
+    if semantic_node_identity(h2_a) == semantic_node_identity(h2_b):
         raise ValidationError("Hysteria2 obfuscation passwords must remain part of secure identity")
 
     mieru_a = "mierus://user:pass@same.example.net?profile=home&port=6666&protocol=UDP&mtu=1280"
     mieru_b = "mierus://user:pass@same.example.net?profile=travel&port=6666&protocol=udp&mtu=1400"
-    if semantic_subscription_identity(mieru_a) != semantic_subscription_identity(mieru_b):
+    if semantic_node_identity(mieru_a) != semantic_node_identity(mieru_b):
         raise ValidationError("Mieru profile labels and local options must not split an authenticated node")
     mieru_other_password = "mierus://user:other@same.example.net?profile=home&port=6666&protocol=UDP"
-    if semantic_subscription_identity(mieru_a) == semantic_subscription_identity(mieru_other_password):
+    if semantic_node_identity(mieru_a) == semantic_node_identity(mieru_other_password):
         raise ValidationError("different Mieru credentials must remain distinct")
     mieru_range_a = "mierus://user:pass@same.example.net?port=7000-7010&protocol=UDP"
     mieru_range_b = "mierus://user:pass@same.example.net?port=7000-7020&protocol=UDP"
-    if semantic_subscription_identity(mieru_range_a) == semantic_subscription_identity(mieru_range_b):
+    if semantic_node_identity(mieru_range_a) == semantic_node_identity(mieru_range_b):
         raise ValidationError("different Mieru remote port ranges must remain distinct")
 
     ssr_tls_a = "ssr://" + base64.urlsafe_b64encode(
@@ -1301,7 +1301,7 @@ def self_test() -> None:
     ssr_tls_b = "ssr://" + base64.urlsafe_b64encode(
         f"same.example.net:8388:origin:aes-128-gcm:tls1.2_ticket_auth:{base64.urlsafe_b64encode(b'secret').decode().rstrip('=')}/?obfsparam=other-front.example.net".encode()
     ).decode().rstrip("=")
-    if semantic_subscription_identity(ssr_tls_a) != semantic_subscription_identity(ssr_tls_b):
+    if semantic_node_identity(ssr_tls_a) != semantic_node_identity(ssr_tls_b):
         raise ValidationError("SSR SNI/obfsparam must not split the same authenticated remote node")
 
     with tempfile.TemporaryDirectory() as duplicate_tmp:
@@ -1362,7 +1362,7 @@ def self_test() -> None:
         "ss://" + base64.b64encode(json_payload.encode()).decode("ascii")
         + "@www.gptcloudai.com:8388"
     )
-    if _ss_identity(json_as_ss) is not None or semantic_subscription_identity(json_as_ss) is not None:
+    if _ss_identity(json_as_ss) is not None or semantic_node_identity(json_as_ss) is not None:
         raise ValidationError("self-test accepted a JSON payload as a Shadowsocks credential")
     legacy_ss_for_syntax = (
         "ss://" + base64.b64encode("aes-256-cfb:legacy-secret".encode()).decode("ascii")
@@ -1381,7 +1381,7 @@ def self_test() -> None:
         else:
             raise ValidationError("self-test allowed malformed JSON-as-Shadowsocks into a generated feed")
 
-    # Different protocol families at one endpoint are separate connection profiles.
+    # Equal endpoint/auth material collapses across protocol families.
     cross_password = "QozzuzLs2W32"
     cross_ss = (
         "ss://"
@@ -1393,7 +1393,7 @@ def self_test() -> None:
     cross_ssr = "ssr://" + base64.urlsafe_b64encode(
         cross_ssr_payload.encode()
     ).decode("ascii").rstrip("=")
-    if semantic_subscription_identity(cross_ss) != semantic_subscription_identity(cross_ssr):
+    if semantic_node_identity(cross_ss) != semantic_node_identity(cross_ssr):
         raise ValidationError("self-test failed to unify equal endpoint and authentication across SS/SSR")
     with tempfile.TemporaryDirectory() as cross_tmp:
         cross_path = pathlib.Path(cross_tmp) / "cross-protocol-duplicate.txt"
@@ -1404,10 +1404,10 @@ def self_test() -> None:
 
     mieru_a = "mierus://user:pass@same.example.net?profile=home&port=6666&protocol=UDP&mtu=1280&dns=1.1.1.1"
     mieru_b = "mierus://user:pass@same.example.net?profile=travel&port=6666&protocol=udp&mtu=1400&dns=8.8.8.8"
-    if semantic_subscription_identity(mieru_a) != semantic_subscription_identity(mieru_b):
+    if semantic_node_identity(mieru_a) != semantic_node_identity(mieru_b):
         raise ValidationError("self-test failed to ignore Mieru profile labels and client-local settings")
     mieru_other_password = "mierus://user:other@same.example.net?profile=home&port=6666&protocol=UDP"
-    if semantic_subscription_identity(mieru_a) == semantic_subscription_identity(mieru_other_password):
+    if semantic_node_identity(mieru_a) == semantic_node_identity(mieru_other_password):
         raise ValidationError("self-test collapsed different Mieru credentials at the same endpoint and port")
 
     ssr_password = base64.urlsafe_b64encode(b"secret").decode("ascii").rstrip("=")
@@ -1417,7 +1417,7 @@ def self_test() -> None:
     ssr_tls_b = "ssr://" + base64.urlsafe_b64encode(
         f"same.example.net:8388:origin:aes-128-gcm:tls1.2_ticket_auth:{ssr_password}/?obfsparam=other-front.example.net".encode()
     ).decode("ascii").rstrip("=")
-    if semantic_subscription_identity(ssr_tls_a) != semantic_subscription_identity(ssr_tls_b):
+    if semantic_node_identity(ssr_tls_a) != semantic_node_identity(ssr_tls_b):
         raise ValidationError("self-test failed to ignore SSR SNI/obfsparam for the same authenticated node")
     ssr_display_payload = _decode_strict_urlsafe_base64(ssr_tls_a.split("://", 1)[1])
     ssr_display_payload += "&remarks_base64=" + base64.urlsafe_b64encode(b"label-a").decode().rstrip("=")
@@ -1425,8 +1425,8 @@ def self_test() -> None:
     ssr_display_variant = "ssr://" + base64.urlsafe_b64encode(
         ssr_display_payload.encode()
     ).decode().rstrip("=")
-    ssr_display_identity = semantic_subscription_identity(ssr_display_variant)
-    if ssr_display_identity != semantic_subscription_identity(ssr_tls_a):
+    ssr_display_identity = semantic_node_identity(ssr_display_variant)
+    if ssr_display_identity != semantic_node_identity(ssr_tls_a):
         raise ValidationError("self-test failed to collapse SSR display/group metadata")
     for line in (
         "https://example.com/subscription",
@@ -1498,7 +1498,7 @@ def self_test() -> None:
             "&psk=" + quote(valid_key_1, safe="") +
             "&allowedips=0.0.0.0%2F0%2C%20%3A%3A%2F0"
         )
-        if semantic_subscription_identity(wireguard_conf_link) != semantic_subscription_identity(wireguard_uri_link):
+        if semantic_node_identity(wireguard_conf_link) != semantic_node_identity(wireguard_uri_link):
             raise ValidationError("self-test failed to unify equivalent WireGuard URI and Base64 .conf identities")
         # Duplicate the first peer while changing only client-local settings.
         # The validator must still recognize the same authenticated remote peer.
@@ -1526,7 +1526,7 @@ def self_test() -> None:
             if "duplicates WireGuard profile" not in str(exc):
                 raise
         else:
-            raise ValidationError("self-test failed to reject an exact duplicate WireGuard profile")
+            raise ValidationError("self-test failed to reject an exact duplicate WireGuard node identity")
         finally:
             duplicate_yaml_path.unlink(missing_ok=True)
 
@@ -1545,7 +1545,7 @@ def self_test() -> None:
         try:
             validate_wireguard_confs(root)
         except ValidationError as exc:
-            if "duplicate WireGuard profile" not in str(exc):
+            if "duplicate WireGuard node identity" not in str(exc):
                 raise
         else:
             raise ValidationError("self-test failed to collapse a WireGuard DNS/MTU-only duplicate")
@@ -1562,7 +1562,7 @@ def self_test() -> None:
         try:
             validate_wireguard_confs(root)
         except ValidationError as exc:
-            if "duplicate WireGuard profile" not in str(exc):
+            if "duplicate WireGuard node identity" not in str(exc):
                 raise
         else:
             raise ValidationError("self-test failed to collapse a WireGuard interface-address-only duplicate")
@@ -1590,7 +1590,7 @@ def self_test() -> None:
         try:
             validate_wireguard_confs(root)
         except ValidationError as exc:
-            if "duplicate WireGuard profile" not in str(exc):
+            if "duplicate WireGuard node identity" not in str(exc):
                 raise
         else:
             raise ValidationError("self-test failed to collapse WireGuard reserved-byte variants")
@@ -1613,10 +1613,10 @@ def self_test() -> None:
         try:
             validate_wireguard_confs(root)
         except ValidationError as exc:
-            if "duplicate WireGuard profile" not in str(exc):
+            if "duplicate WireGuard node identity" not in str(exc):
                 raise
         else:
-            raise ValidationError(f"self-test failed to reject an exact duplicate WireGuard profile (scan found {len(scanned_conf_paths)} files)")
+            raise ValidationError(f"self-test failed to reject an exact duplicate WireGuard node identity (scan found {len(scanned_conf_paths)} files)")
         finally:
             exact_duplicate_path.unlink(missing_ok=True)
 

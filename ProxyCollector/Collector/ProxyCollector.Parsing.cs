@@ -960,9 +960,8 @@ namespace ProxyCollector.Collector
             if (int.TryParse(canonicalPort, NumberStyles.Integer, CultureInfo.InvariantCulture, out int number))
                 canonicalPort = number.ToString(CultureInfo.InvariantCulture);
 
-            // This is the coarse endpoint key used by DNS/TCP safety grouping, not the
-            // public profile-dedup key. A Mieru multi-port binding is itself the port
-            // component; preserve its complete validated range.
+            // Shared endpoint component for network-safety grouping and node identity.
+            // A Mieru multi-port binding is itself the remote-port component.
             if (NormalizeProto(protocol ?? "") == "mieru" &&
                 Uri.TryCreate(link, UriKind.Absolute, out var uri))
             {
@@ -991,7 +990,7 @@ namespace ProxyCollector.Collector
         // One node key: normalized remote endpoint + authentication material.
         // BuildEndpointPortKey owns host/IP and remote-port normalization (including
         // Mieru's advertised multi-port binding); nothing else from the URI is identity.
-        internal static string BuildProfileKey(
+        internal static string BuildNodeIdentityKey(
             string? host, string? port, string? link, string? protocol,
             string? credential, string? presharedKey, string? publicKey,
             string? shortId, string? encryption, int aid, string? obfsPassword)
@@ -1074,9 +1073,8 @@ namespace ProxyCollector.Collector
                 !value.Equals("0", StringComparison.OrdinalIgnoreCase);
         }
 
-        // Resolve the TLS server name used for a handshake/outbound. This is protocol
-        // configuration and therefore part of the profile key, but not the coarse
-        // endpoint host+port identity. An explicit
+        // Resolve the TLS server name used for a handshake/outbound. SNI changes the
+        // actual TLS probe request but never participates in node deduplication. An explicit
         // server name wins; only known TLS protocols receive an implicit host fallback.
         internal static string ResolveEffectiveSni(
             string? protocol, string? endpointHost, string? security, string? explicitSni)

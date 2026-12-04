@@ -125,7 +125,7 @@ def _decode_strict_urlsafe_base64(value: str) -> str:
 
 
 def _wireguard_conf_identity(decoded: str) -> tuple | None:
-    """Return endpoint plus the full effective WireGuard configuration."""
+    """Return only endpoint and peer authentication keys from a Base64 .conf."""
     section = ""
     directives: dict[str, dict[str, str]] = {}
     for raw in decoded.splitlines():
@@ -157,81 +157,20 @@ def _wireguard_conf_identity(decoded: str) -> tuple | None:
     port = int(port_text)
     if not 1 <= port <= 65535:
         return None
+
     interface = directives.get("interface", {})
     peer = directives.get("peer", {})
     private_key = interface.get("privatekey", "").strip()
     public_key = peer.get("publickey", "").strip()
     preshared_key = peer.get("presharedkey", "").strip()
-    allowed_identity = tuple(sorted(
-        item.strip() for item in peer.get("allowedips", "").split(",") if item.strip()
-    ))
-
-    # Match the fields TryParseWireguardInfo actually retains from a Base64 .conf.
-    # Interface Address/DNS/MTU and Peer PersistentKeepalive are local preferences;
-    # the standard .conf parser does not understand/export reserved bytes or unknown
-    # directives, so those are not part of this source-link profile representation.
-    profile = (private_key, public_key, preshared_key, allowed_identity, (), ())
-    return _normalize_identity_host(host), port, profile
-
-
-def wireguard_uri_identity(line: str) -> tuple | None:
-    """Return a full WireGuard profile identity while retaining endpoint fields."""
-    if not re.match(r"(?i)^wireguard://|^wg://", line.strip()):
-        return None
-    try:
-        value = line.strip().split("#", 1)[0]
-        rest = value.split("://", 1)[1]
-        if "@" not in rest and "?" not in rest:
-            try:
-                decoded = _decode_urlsafe_base64(rest)
-                if "[Interface]" in decoded and "[Peer]" in decoded:
-                    conf_identity = _wireguard_conf_identity(decoded)
-                    if conf_identity is not None:
-                        return conf_identity
-                    return None
-            except (ValueError, UnicodeError):
-                pass
-        parsed = urlsplit(value)
-        if not parsed.hostname or not _is_valid_share_host(parsed.hostname):
-            return None
-        port = parsed.port or 51820
-        params = {
-            key.lower(): item
-            for key, item in parse_qsl(parsed.query, keep_blank_values=True)
-        }
-
-        private_key = unquote(parsed.username or "")
-        if not private_key:
-            private_key = params.get("privatekey", params.get("private_key", ""))
-        public_key = params.get("pk", params.get("publickey", params.get("server_publickey", "")))
-        preshared_key = params.get("psk", params.get("presharedkey", ""))
-        allowed_ips = params.get("allowedips", params.get("allowed_ips", "0.0.0.0/0, ::/0"))
-        allowed_identity = tuple(sorted(item.strip() for item in allowed_ips.split(",") if item.strip()))
-        reserved = tuple(item.strip() for item in params.get("reserved", "").split(",") if item.strip())
-
-        # Match the collector's effective WireGuard identity. Local interface
-        # preferences and ignored stream/TLS decorations do not split a peer;
-        # unknown query options stay in the identity until their semantics are known.
-        modeled = {
-            "privatekey", "private_key", "pk", "publickey", "server_publickey",
-            "ip", "address", "allowed_ip", "dns", "allowedips", "allowed_ips",
-            "mtu", "psk", "presharedkey", "reserved", "keepalive",
-            "persistentkeepalive", "persistent-keepalive",
-            "type", "network", "security", "sni", "path", "sid", "flow",
-            "fp", "alpn", "host",
-        }
-        unknown = tuple(sorted(
-            (key.lower(), item)
-            for key, item in parse_qsl(parsed.query, keep_blank_values=True)
-            if key.lower() not in modeled and key.lower() not in _NON_IDENTITY_QUERY_KEYS
-        ))
-        profile = (
-            private_key.strip(), public_key.strip(), preshared_key.strip(),
-            allowed_identity, reserved, unknown,
-        )
-        return (_normalize_identity_host(parsed.hostname), port, profile)
-    except (ValueError, UnicodeError):
-        return None
+    authentication = tuple(
+        value for value in (
+            "credential:" + private_key if private_key else "",
+            "preshared-key:" + preshared_key if preshared_key else "",
+            "public-key:" + public_key if public_key else "",
+        ) if value
+    )
+    return _normalize_identity_host(host), port, authentication
 
 
 def _vmess_json_validation(line: str) -> tuple[tuple[str, int] | None, str | None]:
@@ -493,181 +432,158 @@ def _ssr_identity(line: str) -> tuple | None:
         return None
 
 
-_NON_IDENTITY_QUERY_KEYS = {
-    "name", "remark", "remarks", "tag", "comment", "description", "label",
-}
-
-
-def _is_default_connection_parameter(scheme: str, key: str, value: str) -> bool:
-    normalized = value.strip().lower()
-    if key in {"type", "network"} and normalized == "tcp":
-        return True
-    if key == "security" and normalized in {"", "none", "false", "0"}:
-        return True
-    if scheme == "vless" and key == "encryption" and normalized == "none":
-        return True
-    if key in {"allowinsecure", "insecure"} and normalized in {"", "false", "0"}:
-        return True
-    return False
-
-
-def _canonical_profile_token(line: str, scheme: str) -> str:
-    """Canonical URI spelling; ignore local preferences/labels but retain dial settings."""
-    value = line.strip().split("#", 1)[0]
-    rest = value.split("://", 1)[1] if "://" in value else value
-    if scheme == "vmess" and "@" not in rest:
-        try:
-            root = json.loads(_decode_strict_urlsafe_base64(rest))
-            if isinstance(root, dict):
-                root = {
-                    key: item for key, item in root.items()
-                    if key.lower() not in {
-                        "ps", "remark", "remarks", "name", "add", "port"
-                    }
-                }
-                encoded = json.dumps(root, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
-                token = base64.urlsafe_b64encode(encoded).decode().rstrip("=")
-                return f"{scheme}://{token}"
-        except (ValueError, UnicodeError, json.JSONDecodeError):
-            return f"{scheme}://{rest}"
-    if scheme == "ssr" and "@" not in rest:
-        try:
-            decoded = _decode_strict_urlsafe_base64(rest)
-            prefix, marker, query = decoded.partition("?")
-            if marker:
-                pairs = []
-                for raw_key, item in parse_qsl(query, keep_blank_values=True):
-                    key = raw_key.lower()
-                    if key in {"remarks", "remarks_base64", "group", "name", "remark", "tag", "comment"}:
-                        continue
-                    pairs.append((key, item))
-                query_text = "&".join(
-                    quote(key, safe="") + "=" + quote(item, safe="")
-                    for key, item in sorted(pairs)
-                )
-                decoded = prefix + ("?" + query_text if query_text else "")
-            token = base64.urlsafe_b64encode(decoded.encode("utf-8")).decode().rstrip("=")
-            return f"{scheme}://{token}"
-        except (ValueError, UnicodeError):
-            return f"{scheme}://{rest}"
-    if scheme in {"ss", "wireguard"} and "@" not in rest and "?" not in rest:
-        try:
-            raw = base64.urlsafe_b64decode(rest + "=" * ((4 - len(rest) % 4) % 4))
-            return f"{scheme}://{base64.urlsafe_b64encode(raw).decode().rstrip('=')}"
-        except (ValueError, UnicodeError):
-            return f"{scheme}://{rest}"
-
-    try:
-        parsed = urlsplit(value)
-        if not parsed.hostname:
-            return f"{scheme}://{rest}"
-        userinfo = ""
-        if "@" in parsed.netloc:
-            raw_userinfo = parsed.netloc.rsplit("@", 1)[0]
-            # SIP002 may carry cleartext or Base64 user-info; decode it below.
-            userinfo = (raw_userinfo if scheme == "ss" else quote(_strict_unquote(raw_userinfo), safe="")) + "@"
-        if scheme == "ss" and userinfo:
-            raw_credential = userinfo[:-1]
-            if ":" not in raw_credential:
-                try:
-                    decoded_credential = _decode_ss_base64(raw_credential)
-                    if ":" in decoded_credential:
-                        raw_credential = decoded_credential
-                except (ValueError, UnicodeError):
-                    raw_credential = _strict_unquote(raw_credential)
-            else:
-                raw_credential = _strict_unquote(raw_credential)
-            userinfo = quote(raw_credential, safe="") + "@"
-        host = _normalize_identity_host(parsed.hostname)
-        host_text = f"[{host}]" if ":" in host else host
-        default_ports = {
-            "socks": 1080, "socks4": 1080, "socks5": 1080,
-            "brook": 9999, "snell": 61825, "wireguard": 51820,
-        }
-        effective_port = parsed.port
-        if effective_port is None and scheme != "mieru":
-            effective_port = default_ports.get(scheme, 443)
-        port_text = f":{effective_port}" if effective_port is not None else ""
-        path = _strict_unquote(parsed.path)
-        pairs = []
-        for raw_pair in parsed.query.split("&") if parsed.query else []:
-            raw_key, separator, raw_value = raw_pair.partition("=")
-            key = _strict_unquote(raw_key).lower()
-            item = _strict_unquote(raw_value) if separator else ""
-            wireguard_local = {
-                "ip", "address", "dns", "mtu", "keepalive",
-                "persistentkeepalive", "persistent-keepalive"
-            }
-            if (key in _NON_IDENTITY_QUERY_KEYS or
-                    (scheme == "wireguard" and key in wireguard_local) or
-                    _is_default_connection_parameter(scheme, key, item)):
-                continue
-            if key in {"type", "network", "security", "flow", "fp", "alpn", "protocol"}:
-                item = item.lower()
-            elif key in {"sni", "host"}:
-                item = _normalize_identity_host(item)
-            pairs.append((key, item))
-        query = "&".join(
-            quote(key, safe="") + "=" + quote(item, safe="")
-            for key, item in sorted(pairs)
-        )
-        return f"{scheme}://{userinfo}{host_text}{port_text}{path}" + (f"?{query}" if pairs else "")
-    except (ValueError, UnicodeError):
-        return f"{scheme}://{rest}"
-
-
 def semantic_subscription_identity(line: str) -> tuple | None:
-    """Identity is endpoint + full normalized protocol/share-link configuration."""
+    """The one public identity: normalized server + remote port + auth material."""
     value = line.strip()
     if not URI_RE.fullmatch(value):
         return None
     scheme = value.split("://", 1)[0].lower()
-    scheme = {
-        "hy2": "hysteria2", "shadowsocks": "ss",
-        "wg": "wireguard", "mierus": "mieru",
-    }.get(scheme, scheme)
+    scheme = {"hy2": "hysteria2", "shadowsocks": "ss", "wg": "wireguard",
+              "mierus": "mieru"}.get(scheme, scheme)
+    rest = value.split("://", 1)[1].split("#", 1)[0]
 
+    # WireGuard has no URI-standardized authentication payload. Read only the
+    # private key, peer public key and optional preshared key from its supported forms.
     if scheme == "wireguard":
-        return wireguard_uri_identity(value)
-    if scheme == "vmess" and "@" not in value.split("://", 1)[1].split("#", 1)[0]:
-        endpoint = _vmess_json_identity(value)
-    elif scheme == "ss":
-        endpoint = _ss_identity(value)
-    elif scheme == "ssr":
-        endpoint = _ssr_identity(value)
+        if "@" not in rest and "?" not in rest:
+            try:
+                decoded = _decode_strict_urlsafe_base64(rest)
+                if "[Interface]" in decoded and "[Peer]" in decoded:
+                    return _wireguard_conf_identity(decoded)
+            except (ValueError, UnicodeError):
+                return None
+        try:
+            parsed = urlsplit(value)
+            if not parsed.hostname or not _is_valid_share_host(parsed.hostname):
+                return None
+            port = parsed.port or 51820
+            if not 1 <= port <= 65535:
+                return None
+            params = {key.lower(): item for key, item in parse_qsl(parsed.query, keep_blank_values=True)}
+            private_key = unquote(parsed.netloc.rsplit("@", 1)[0]) if "@" in parsed.netloc else ""
+            if not private_key:
+                private_key = params.get("privatekey", params.get("private_key", ""))
+            public_key = params.get("pk", params.get("publickey", params.get("server_publickey", "")))
+            preshared_key = params.get("psk", params.get("presharedkey", ""))
+            authentication = tuple(
+                value for value in (
+                    "credential:" + private_key if private_key else "",
+                    "preshared-key:" + preshared_key if preshared_key else "",
+                    "public-key:" + public_key if public_key else "",
+                ) if value
+            )
+            return _normalize_identity_host(parsed.hostname), port, authentication
+        except (ValueError, UnicodeError):
+            return None
+
+    # VMess JSON carries its endpoint and user ID inside Base64 JSON.
+    aid = 0
+    if scheme == "vmess" and "@" not in rest:
+        endpoint, reason = _vmess_json_validation(value)
+        if endpoint is None:
+            return None
+        try:
+            payload = json.loads(_decode_strict_urlsafe_base64(rest))
+            credential = payload.get("id", "")
+            aid = int(payload.get("aid") or 0)
+            if not isinstance(credential, str) or not credential:
+                return None
+            host, port = endpoint
+        except (ValueError, TypeError, UnicodeError, AttributeError):
+            return None
+        params = {}
+    elif scheme in {"ss", "ssr"}:
+        # SS/SSR encode the cipher and password as one authentication identity.
+        try:
+            if scheme == "ss":
+                endpoint = _ss_identity(value)
+                if endpoint is None:
+                    return None
+                if "@" in rest:
+                    raw_user, _separator, _host = rest.partition("@")
+                    try:
+                        decoded_credential = _decode_ss_base64(raw_user)
+                    except (ValueError, UnicodeError):
+                        decoded_credential = unquote(raw_user)
+                else:
+                    decoded_credential = _decode_ss_base64(rest).partition("/?")[0].rsplit("@", 1)[0]
+                method, password = decoded_credential.split(":", 1)
+            else:
+                endpoint = _ssr_identity(value)
+                if endpoint is None:
+                    return None
+                decoded = _decode_strict_urlsafe_base64(rest)
+                main = decoded.partition("/?")[0]
+                if main.startswith("["):
+                    close = main.find("]")
+                    fields = main[close + 2:].split(":")
+                else:
+                    fields = main.split(":")[1:]
+                if len(fields) != 5:
+                    return None
+                method = fields[2]
+                password = _decode_strict_urlsafe_base64(fields[4])
+            host, port = endpoint
+            credential = method + ":" + password
+        except (ValueError, UnicodeError, IndexError):
+            return None
+        params = {}
     else:
         try:
             parsed = urlsplit(value)
             if not parsed.hostname or not _is_valid_share_host(parsed.hostname):
                 return None
             host = _normalize_identity_host(parsed.hostname)
+            params = {key.lower(): item for key, item in parse_qsl(parsed.query, keep_blank_values=True)}
             if scheme == "mieru":
-                params = {key.lower(): item for key, item in parse_qsl(parsed.query, keep_blank_values=True)}
                 binding = params.get("port", "")
                 parts = binding.split("-", 1)
                 first = int(parts[0])
                 if not 1 <= first <= 65535:
                     return None
-                port = first
                 if len(parts) == 2:
                     last = int(parts[1])
                     if last < first or last > 65535:
                         return None
                     port = f"{first}-{last}"
+                else:
+                    port = first
             else:
-                defaults = {
-                    "socks": 1080, "socks4": 1080, "socks5": 1080,
-                    "brook": 9999, "snell": 61825, "wireguard": 51820,
-                }
+                defaults = {"socks": 1080, "socks4": 1080, "socks5": 1080,
+                            "brook": 9999, "snell": 61825}
                 port = parsed.port if parsed.port is not None else defaults.get(scheme, 443)
-            if isinstance(port, int) and not 1 <= port <= 65535:
-                return None
-            endpoint = (host, port)
+                if not 1 <= port <= 65535:
+                    return None
+            credential = unquote(parsed.netloc.rsplit("@", 1)[0]) if "@" in parsed.netloc else ""
+            if scheme == "hysteria" and not credential:
+                credential = params.get("auth", "")
+            if scheme == "vmess":
+                aid = int(params.get("aid", "0") or 0)
         except (ValueError, UnicodeError, IndexError):
             return None
-    if endpoint is None:
-        return None
-    return endpoint[0], endpoint[1], scheme, _canonical_profile_token(value, scheme)
+
+    authentication: list[str] = []
+    if credential:
+        authentication.append("credential:" + credential)
+    preshared_key = params.get("psk", params.get("presharedkey", ""))
+    public_key = params.get("pbk", "")
+    short_id = params.get("sid", "")
+    encryption = params.get("encryption", "") if scheme == "vless" else ""
+    obfs_password = params.get("obfs-password", "") if scheme in {"hysteria", "hysteria2"} else ""
+    if preshared_key:
+        authentication.append("preshared-key:" + preshared_key)
+    if public_key:
+        authentication.append("public-key:" + public_key)
+    if short_id:
+        authentication.append("short-id:" + short_id)
+    if encryption and encryption.lower() != "none":
+        authentication.append("encryption:" + encryption)
+    if aid > 0:
+        authentication.append("alter-id:" + str(aid))
+    if obfs_password:
+        authentication.append("obfs-password:" + obfs_password)
+
+    return host, port, tuple(authentication)
 
 
 def duplicate_examples(path: pathlib.Path, limit: int = 3) -> list[str]:
@@ -696,7 +612,7 @@ def duplicate_examples(path: pathlib.Path, limit: int = 3) -> list[str]:
         previous = semantic_seen.get(identity)
         if previous is not None and previous != line:
             examples.append(
-                f"same canonical connection profile: {previous[:140]!r} <> {line[:140]!r}"
+                f"same canonical node identity: {previous[:140]!r} <> {line[:140]!r}"
             )
         else:
             semantic_seen[identity] = line
@@ -1013,20 +929,18 @@ def validate_wireguard_conf(path: pathlib.Path) -> tuple:
     if reserved and (len(reserved) != 3 or any(not item.isdigit() or int(item) > 255 for item in reserved)):
         raise ValidationError(f"{path}: invalid WireGuard Reserved bytes")
 
-    # Address/DNS/MTU and keepalive are local client preferences, not another
-    # remote peer. Authentication keys, endpoint, AllowedIPs and reserved bytes
-    # remain part of the effective downloadable profile identity.
-    local_only = {
-        ("interface", "address"), ("interface", "dns"), ("interface", "mtu"),
-        ("peer", "persistentkeepalive"),
-    }
-    profile_fields = tuple(
-        (section_name.lower(), key.lower(), value)
-        for section_name in ("Interface", "Peer")
-        for key, value in sorted(values[section_name].items())
-        if (section_name.lower(), key.lower()) not in local_only
+    # Only the remote endpoint and peer authentication keys identify the node.
+    private_key = interface["privatekey"].strip()
+    public_key = peer["publickey"].strip()
+    preshared_key = peer.get("presharedkey", "").strip()
+    authentication = tuple(
+        value for value in (
+            "credential:" + private_key if private_key else "",
+            "preshared-key:" + preshared_key if preshared_key else "",
+            "public-key:" + public_key if public_key else "",
+        ) if value
     )
-    return _normalize_identity_host(host), int(port_text), profile_fields
+    return _normalize_identity_host(host), int(port_text), authentication
 
 def validate_wireguard_confs(root: pathlib.Path) -> int:
     directory = root / "wireguard"
@@ -1305,140 +1219,104 @@ def self_test() -> None:
     if _normalize_identity_host(noisy_host) == _normalize_identity_host(noisy_host_ascii_lookalike):
         raise ValidationError("self-test collapsed a symbol-bearing Host header into a different ASCII Host value")
 
-    wg_uri_a = "wireguard://private@wg.example.net:51820?pk=server&ip=10.0.0.2%2F32&dns=1.1.1.1&mtu=1280"
-    wg_uri_b = "wireguard://private@wg.example.net:51820?mtu=1420&ip=10.0.0.3%2F32&pk=server&dns=8.8.8.8"
-    if semantic_subscription_identity(wg_uri_a) != semantic_subscription_identity(wg_uri_b):
-        raise ValidationError("self-test failed to collapse WireGuard client-local DNS/MTU/address variants")
-    wg_uri_different_key = "wireguard://another-private@wg.example.net:51820?pk=server&ip=10.0.0.2%2F32"
-    if semantic_subscription_identity(wg_uri_a) == semantic_subscription_identity(wg_uri_different_key):
-        raise ValidationError("self-test collapsed WireGuard nodes with different keys at the same endpoint/port")
-    wg_uri_ignored_stream_options = (
-        "wireguard://private@wg.example.net:51820?pk=server&ip=10.0.0.3%2F32&"
-        "dns=8.8.8.8&mtu=1420&type=tcp&security=tls&sni=front.example.net&path=%2Fignored"
-    )
-    if semantic_subscription_identity(wg_uri_a) != semantic_subscription_identity(wg_uri_ignored_stream_options):
-        raise ValidationError("self-test failed to collapse WireGuard-local settings and ignored stream decorations")
-    wg_uri_unknown_a = wg_uri_a + "&future-option=alpha"
-    wg_uri_unknown_b = wg_uri_a + "&future-option=beta"
-    if semantic_subscription_identity(wg_uri_unknown_a) == semantic_subscription_identity(wg_uri_unknown_b):
-        raise ValidationError("self-test collapsed unknown WireGuard query options conservatively")
-    wg_uri_other_port = "wireguard://private@wg.example.net:51821?pk=server&ip=10.0.0.2%2F32"
-    if semantic_subscription_identity(wg_uri_a) == semantic_subscription_identity(wg_uri_other_port):
-        raise ValidationError("self-test incorrectly collapsed different WireGuard ports")
+    # Endpoint + remote port + secure authentication is the only public identity.
+    node_id = "123e4567-e89b-12d3-a456-426614174000"
+    vless_a = f"vless://{node_id}@same.example.net:443?security=tls&type=ws&sni=front-one.example.net&path=%2Fa&fp=chrome"
+    vless_same_auth = f"vless://{node_id}@SAME.example.net.:443?security=reality&type=tcp&sni=front-two.example.net&path=%2Fb&flow=vision&dns=8.8.8.8&mtu=1400&name=other"
+    if semantic_subscription_identity(vless_a) != semantic_subscription_identity(vless_same_auth):
+        raise ValidationError("identity must ignore transport, TLS/SNI, path, flow, display names and local preferences")
+    vless_other_auth = vless_a.replace(node_id, "different-user-id")
+    if semantic_subscription_identity(vless_a) == semantic_subscription_identity(vless_other_auth):
+        raise ValidationError("different authentication IDs at one endpoint must remain distinct")
+    vless_other_port = vless_a.replace(":443", ":8443")
+    if semantic_subscription_identity(vless_a) == semantic_subscription_identity(vless_other_port):
+        raise ValidationError("different remote ports must remain distinct")
+    vless_other_host = vless_a.replace("same.example.net", "other.example.net")
+    if semantic_subscription_identity(vless_a) == semantic_subscription_identity(vless_other_host):
+        raise ValidationError("different server hosts must remain distinct")
 
-    vless_a = "vless://same-secret@same.example.net:443?security=tls&type=ws&sni=front.example.net&path=%2Fedge&fp=chrome&dns=1.1.1.1&mtu=1280&name=source-a"
-    vless_b = "trojan://same-secret@same.example.net:443?sni=front.example.net&mtu=1420&name=source-b&dns=8.8.8.8"
-    if semantic_subscription_identity(vless_a) == semantic_subscription_identity(vless_b):
-        raise ValidationError("self-test collapsed different protocol variants at the same host+port")
-    vless_local_preferences = (
-        "vless://same-secret@SAME.example.net.:443?path=%2Fedge&sni=FRONT.EXAMPLE.NET&"
-        "type=WS&security=TLS&fp=CHROME&dns=8.8.8.8&mtu=1420&name=source-b"
-    )
-    if semantic_subscription_identity(vless_a) == semantic_subscription_identity(vless_local_preferences):
-        raise ValidationError("self-test collapsed VLESS DNS/MTU settings that may alter client behavior")
-    opaque_host_plain_link = (
-        "vless://same-secret@profile-normalization.example.net:80?path=/vless/&security="
-        "&encryption=none&host=---@FREEV2RNG&type=ws"
-    )
-    opaque_host_stylized_link = (
-        "vless://same-secret@profile-normalization.example.net:80?path=/vless/&security="
-        "&encryption=none&host=---@𝐅𝐑𝐄𝐄V𝟐RNG&type=ws"
-    )
-    if semantic_subscription_identity(opaque_host_plain_link) == semantic_subscription_identity(opaque_host_stylized_link):
-        raise ValidationError("self-test collapsed distinct opaque WebSocket Host header values")
-    noisy_host_link = (
-        "vless://18535741-e8b3-4b43-9348-785b55936751@57.129.41.216:80"
-        "?path=%2Fvless%2F&security=none&encryption=none"
-        "&host=ov-germany1.09vpn.com👉🆔freenettir📡🇩🇪®️Germany©️Limburg&type=ws"
-    )
-    ascii_lookalike_host_link = (
-        "vless://18535741-e8b3-4b43-9348-785b55936751@57.129.41.216:80"
-        "?path=%2Fvless%2F&security=none&encryption=none"
-        "&host=ov-germany1.09vpn.comfreenettirGermanyLimburg&type=ws"
-    )
-    if semantic_subscription_identity(noisy_host_link) == semantic_subscription_identity(ascii_lookalike_host_link):
-        raise ValidationError("self-test collapsed symbol-bearing and ASCII WebSocket Host profiles")
-    noisy_host_value = "ov-germany1.09vpn.com👉🆔freenettir📡🇩🇪®️Germany©️Limburg"
-    encoded_noisy_host_link = noisy_host_link.replace(
-        noisy_host_value, quote(noisy_host_value, safe="")
-    )
-    if semantic_subscription_identity(noisy_host_link) != semantic_subscription_identity(encoded_noisy_host_link):
-        raise ValidationError("self-test failed to normalize valid UTF-8 percent-encoded Host values")
-    malformed_utf8_host_link = (
-        "vless://18535741-e8b3-4b43-9348-785b55936751@57.129.41.216:80"
-        "?path=%2Fvless%2F&security=none&encryption=none"
-        "&host=ov-germany1.09vpn.com%F0%9&type=ws"
-    )
-    replacement_host_link = (
-        "vless://18535741-e8b3-4b43-9348-785b55936751@57.129.41.216:80"
-        "?path=/vless/&security=none&encryption=none"
-        "&host=ov-germany1.09vpn.com%EF%BF%BD%9&type=ws"
-    )
-    if semantic_subscription_identity(malformed_utf8_host_link) == semantic_subscription_identity(replacement_host_link):
-        raise ValidationError("self-test collapsed distinct malformed UTF-8 and replacement-character Host values")
-    vless_display_only = vless_a.replace("name=source-a", "name=source-b")
-    if semantic_subscription_identity(vless_a) != semantic_subscription_identity(vless_display_only):
-        raise ValidationError("self-test failed to collapse a display-label-only VLESS variant")
-    vless_default_port = "vless://same-secret@same.example.net?security=tls&type=ws&sni=front.example.net&path=%2Fedge&fp=chrome"
-    vless_explicit_default_port = "vless://same-secret@same.example.net:443?security=tls&type=ws&sni=front.example.net&path=%2Fedge&fp=chrome"
-    if semantic_subscription_identity(vless_default_port) != semantic_subscription_identity(vless_explicit_default_port):
-        raise ValidationError("self-test failed to normalize an omitted default port")
+    # Protocol spelling is not an identity field when endpoint and authentication match.
+    same_trojan_password = f"trojan://{node_id}@same.example.net:443?sni=another-front.example.net"
+    if semantic_subscription_identity(vless_a) != semantic_subscription_identity(same_trojan_password):
+        raise ValidationError("matching endpoint and authentication must collapse across protocol spellings")
+
+    encrypted_vless = vless_a + "&encryption=mlkem768x25519plus.test-key&pbk=server-public-key&sid=1234"
+    alternate_encryption = encrypted_vless.replace("test-key", "other-key")
+    if semantic_subscription_identity(encrypted_vless) == semantic_subscription_identity(alternate_encryption):
+        raise ValidationError("VLESS server authentication key changes must remain distinct")
+
+    ss_secret = "aes-256-gcm:shared-password"
+    ss_link = "ss://" + base64.b64encode(ss_secret.encode()).decode("ascii") + "@same.example.net:8388"
+    ss_plain = "ss://aes-256-gcm:shared-password@same.example.net:8388"
+    if semantic_subscription_identity(ss_link) != semantic_subscription_identity(ss_plain):
+        raise ValidationError("SIP002 Base64 and cleartext spellings must share authentication identity")
+    ssr_password = base64.urlsafe_b64encode(b"shared-password").decode("ascii").rstrip("=")
+    ssr_payload = f"same.example.net:8388:origin:aes-256-gcm:plain:{ssr_password}"
+    ssr_link = "ssr://" + base64.urlsafe_b64encode(ssr_payload.encode()).decode("ascii").rstrip("=")
+    if semantic_subscription_identity(ss_link) != semantic_subscription_identity(ssr_link):
+        raise ValidationError("same endpoint and method/password must share an identity across SS/SSR")
+
+    vmess_json = json.dumps({
+        "add": "same.example.net", "port": "443", "id": node_id, "aid": 0,
+        "net": "ws", "tls": "tls", "sni": "vmess-front.example.net", "path": "/different"
+    }, separators=(",", ":"))
+    vmess_link = "vmess://" + base64.urlsafe_b64encode(vmess_json.encode()).decode().rstrip("=")
+    if semantic_subscription_identity(vless_a) != semantic_subscription_identity(vmess_link):
+        raise ValidationError("VMess and VLESS links with the same endpoint and user ID must collapse")
+    vmess_other_aid_json = vmess_json.replace('"aid":0', '"aid":1')
+    vmess_other_aid = "vmess://" + base64.urlsafe_b64encode(vmess_other_aid_json.encode()).decode().rstrip("=")
+    if semantic_subscription_identity(vmess_link) == semantic_subscription_identity(vmess_other_aid):
+        raise ValidationError("nonzero VMess alterId must remain part of authentication identity")
+
+    wg_private = base64.b64encode(bytes(range(1, 33))).decode()
+    wg_public = base64.b64encode(bytes(range(33, 65))).decode()
+    wg_a = f"wireguard://{quote(wg_private, safe='')}@wg.example.net:51820?pk={quote(wg_public, safe='')}&ip=10.0.0.2%2F32&dns=1.1.1.1&mtu=1280"
+    wg_b = f"wireguard://{quote(wg_private, safe='')}@WG.example.net:51820?pk={quote(wg_public, safe='')}&ip=10.0.0.3%2F32&dns=8.8.8.8&mtu=1420&reserved=1%2C2%2C3&future-option=ignored"
+    if semantic_subscription_identity(wg_a) != semantic_subscription_identity(wg_b):
+        raise ValidationError("WireGuard local settings and non-authentication options must not split a peer")
+    wg_other_private = base64.b64encode(bytes([7] * 32)).decode()
+    wg_other = wg_a.replace(quote(wg_private, safe=""), quote(wg_other_private, safe=""))
+    if semantic_subscription_identity(wg_a) == semantic_subscription_identity(wg_other):
+        raise ValidationError("different WireGuard private keys must remain distinct")
+    wg_other_psk = wg_a + "&psk=" + quote(base64.b64encode(bytes([9] * 32)).decode(), safe="")
+    if semantic_subscription_identity(wg_a) == semantic_subscription_identity(wg_other_psk):
+        raise ValidationError("different WireGuard preshared keys must remain distinct")
+
+    h2_a = "hysteria2://secret@same.example.net:443?obfs=salamander&obfs-password=alpha"
+    h2_b = "hysteria2://secret@same.example.net:443?obfs=salamander&obfs-password=beta"
+    if semantic_subscription_identity(h2_a) == semantic_subscription_identity(h2_b):
+        raise ValidationError("Hysteria2 obfuscation passwords must remain part of secure identity")
+
+    mieru_a = "mierus://user:pass@same.example.net?profile=home&port=6666&protocol=UDP&mtu=1280"
+    mieru_b = "mierus://user:pass@same.example.net?profile=travel&port=6666&protocol=udp&mtu=1400"
+    if semantic_subscription_identity(mieru_a) != semantic_subscription_identity(mieru_b):
+        raise ValidationError("Mieru profile labels and local options must not split an authenticated node")
+    mieru_other_password = "mierus://user:other@same.example.net?profile=home&port=6666&protocol=UDP"
+    if semantic_subscription_identity(mieru_a) == semantic_subscription_identity(mieru_other_password):
+        raise ValidationError("different Mieru credentials must remain distinct")
+    mieru_range_a = "mierus://user:pass@same.example.net?port=7000-7010&protocol=UDP"
+    mieru_range_b = "mierus://user:pass@same.example.net?port=7000-7020&protocol=UDP"
+    if semantic_subscription_identity(mieru_range_a) == semantic_subscription_identity(mieru_range_b):
+        raise ValidationError("different Mieru remote port ranges must remain distinct")
+
+    ssr_tls_a = "ssr://" + base64.urlsafe_b64encode(
+        f"same.example.net:8388:origin:aes-128-gcm:tls1.2_ticket_auth:{base64.urlsafe_b64encode(b'secret').decode().rstrip('=')}/?obfsparam=front.example.net".encode()
+    ).decode().rstrip("=")
+    ssr_tls_b = "ssr://" + base64.urlsafe_b64encode(
+        f"same.example.net:8388:origin:aes-128-gcm:tls1.2_ticket_auth:{base64.urlsafe_b64encode(b'secret').decode().rstrip('=')}/?obfsparam=other-front.example.net".encode()
+    ).decode().rstrip("=")
+    if semantic_subscription_identity(ssr_tls_a) != semantic_subscription_identity(ssr_tls_b):
+        raise ValidationError("SSR SNI/obfsparam must not split the same authenticated remote node")
+
     with tempfile.TemporaryDirectory() as duplicate_tmp:
         duplicate_path = pathlib.Path(duplicate_tmp) / "duplicate.txt"
         duplicate_path.write_text(
-            vless_a + "#first-label\n" + vless_a + "#second-label\n",
+            vless_a + "\\n" + vless_same_auth + "\\n",
             encoding="utf-8",
         )
         examples = duplicate_examples(duplicate_path)
-        if not examples or "same canonical connection profile" not in examples[0]:
-            raise ValidationError("self-test failed to explain semantic duplicate output entries")
-    vless_other_port = vless_b.replace(":443", ":8443")
-    if semantic_subscription_identity(vless_a) == semantic_subscription_identity(vless_other_port):
-        raise ValidationError("self-test incorrectly collapsed different endpoint ports")
-    vless_other_sni = vless_a.replace("front.example.net", "other-front.example.net")
-    if semantic_subscription_identity(vless_a) == semantic_subscription_identity(vless_other_sni):
-        raise ValidationError("self-test collapsed different SNI values at the same host and port")
-    vless_other_password = vless_a.replace("same-secret", "different-secret")
-    if semantic_subscription_identity(vless_a) == semantic_subscription_identity(vless_other_password):
-        raise ValidationError("self-test collapsed different credentials at the same host and port")
-
-    custom_id_a = "vless://CustomId@custom.example.net:443?security=tls"
-    custom_id_b = "vless://customid@custom.example.net:443?security=tls"
-    if semantic_subscription_identity(custom_id_a) == semantic_subscription_identity(custom_id_b):
-        raise ValidationError("self-test collapsed case-distinct custom VLESS IDs at the same host and port")
-
-    ss_a = "ss://YWVzLTEyOC1nY206cHc=@same.example.net:8388?dns=1.1.1.1&mtu=1280"
-    ss_b = "ss://YWVzLTEyOC1nY206cHc=@same.example.net:8388?mtu=1420&dns=8.8.8.8"
-    if semantic_subscription_identity(ss_a) == semantic_subscription_identity(ss_b):
-        raise ValidationError("self-test collapsed Shadowsocks DNS/MTU settings that may alter client behavior")
-    ss_other_password = "ss://YWVzLTEyOC1nY206b3RoZXI=@same.example.net:8388"
-    if semantic_subscription_identity(ss_a) == semantic_subscription_identity(ss_other_password):
-        raise ValidationError("self-test collapsed different Shadowsocks passwords at the same host and port")
-
-    ss_scheme_alias = ss_a.replace("ss://", "shadowsocks://", 1)
-    if semantic_subscription_identity(ss_a) != semantic_subscription_identity(ss_scheme_alias):
-        raise ValidationError("self-test failed to normalize the shadowsocks:// scheme alias")
-
-    ss_plaintext_userinfo = "ss://aes-128-gcm:cleartext-password@example.net:8388"
-    ss_plaintext_b64 = (
-        "ss://" + base64.b64encode(b"aes-128-gcm:cleartext-password").decode("ascii")
-        + "@example.net:8388"
-    )
-    if semantic_subscription_identity(ss_plaintext_userinfo) != semantic_subscription_identity(ss_plaintext_b64):
-        raise ValidationError("self-test failed to match the collector's cleartext SIP002 fallback")
-    urlsafe_credential = "aes-128-gcm:😈".encode("utf-8")
-    standard_ss_special = (
-        "ss://" + base64.b64encode(urlsafe_credential).decode("ascii")
-        + "@same.example.net:8388"
-    )
-    urlsafe_ss_special = (
-        "ss://" + base64.urlsafe_b64encode(urlsafe_credential).decode("ascii").rstrip("=")
-        + "@same.example.net:8388"
-    )
-    if "+" not in standard_ss_special or "=" in urlsafe_ss_special.split("@", 1)[0]:
-        raise ValidationError("self-test fixture does not contain URL-safe and unpadded Base64")
-    if semantic_subscription_identity(urlsafe_ss_special) != semantic_subscription_identity(standard_ss_special):
-        raise ValidationError("self-test failed to decode URL-safe unpadded SIP002 user-info")
+        if not examples or "same canonical node identity" not in examples[0]:
+            raise ValidationError("self-test failed to explain a duplicate endpoint/auth entry")
 
     invalid_ss_utf8_bytes = b"aes-128-gcm:secret\xff"
     invalid_ss_utf8 = (
@@ -1624,7 +1502,7 @@ def self_test() -> None:
             "&psk=" + quote(valid_key_1, safe="") +
             "&allowedips=0.0.0.0%2F0%2C%20%3A%3A%2F0"
         )
-        if wireguard_uri_identity(wireguard_conf_link) != wireguard_uri_identity(wireguard_uri_link):
+        if semantic_subscription_identity(wireguard_conf_link) != semantic_subscription_identity(wireguard_uri_link):
             raise ValidationError("self-test failed to unify equivalent WireGuard URI and Base64 .conf identities")
         # Duplicate the first peer while changing only client-local settings.
         # The validator must still recognize the same authenticated remote peer.

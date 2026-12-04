@@ -1367,6 +1367,9 @@ namespace ProxyCollector.Collector
 
                     var p = ParseProxyLine(t);
                     if (p == null) continue;
+                    // Fetches complete concurrently, but replay is sequential in
+                    // configured source-list order and source-line order.
+                    p.SourceOrder = processed;
                     sourceStats[url].Parsed++;
                     if (IsBadHost(p.Host)) { badHostFiltered++; continue; }
                     if (IsPlaceholderCredential(p.Protocol, p.Credential)) { placeholderFiltered++; continue; }
@@ -1608,7 +1611,7 @@ namespace ProxyCollector.Collector
                 {
                     Link = cleanLink, Proto = proto, CountryCode = cc,
                     Continent = continent, Remark = remark, Host = p.Host,
-                    Port = p.Port, NodeId = HistKey(p.ProfileKey),
+                    Port = p.Port, NodeId = HistKey(p.ProfileKey), SourceOrder = p.SourceOrder,
                     Credential = p.Credential, PresharedKey = p.PresharedKey,
                     Sni = p.Sni, Network = p.Network, Security = p.Security,
                     VlessEncryption = NormalizeVlessEncryption(p.VlessEncryption),
@@ -4433,14 +4436,17 @@ namespace ProxyCollector.Collector
         public string SourceRemark { get; set; } = "";
         public string EndpointPortKey =>
             ProxyCollector.BuildEndpointPortKey(Host, Port, BaseLink, Protocol);
+        public long SourceOrder { get; set; }
         public string ProfileKey =>
-            ProxyCollector.BuildProfileKey(Host, Port, BaseLink, Protocol);
+            ProxyCollector.BuildProfileKey(Host, Port, BaseLink, Protocol,
+                Credential, PresharedKey, Pbk, Sid, VlessEncryption, Aid, ObfsPassword);
     }
 
     public class FinalProxy
     {
         public string  Link             { get; set; } = "";
         public string  NodeId           { get; set; } = "";
+        public long    SourceOrder      { get; set; }
         public string  Credential       { get; set; } = "";
         public string  PresharedKey     { get; set; } = "";
         public string  Proto            { get; set; } = "";

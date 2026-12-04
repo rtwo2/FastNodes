@@ -321,48 +321,16 @@ namespace ProxyCollector.Collector
                 Directory.CreateDirectory(wgDir);
 
                 var clashProxies = new List<Dictionary<string, object?>>();
-                var seenWireguardProfiles = new HashSet<string>(StringComparer.Ordinal);
-                var seenWireguardExportProfiles = new HashSet<string>(StringComparer.Ordinal);
-                var seenWireguardConfProfiles = new HashSet<string>(StringComparer.Ordinal);
-                int parsed = 0, confCount = 0, duplicates = 0;
-                int unsupportedExportVariants = 0, confEquivalentProfiles = 0;
+                int parsed = 0, confCount = 0;
 
+                // The master catalogue already applied endpoint+authentication identity
+                // and source-list winner ordering. WireGuard exports are projections only.
                 foreach (var node in wgNodes)
                 {
                     var wgInfo = TryParseWireguardInfo(node.Link);
                     if (wgInfo == null) continue;
                     parsed++;
-
-                    // The master catalogue already preserves effective profile variants,
-                    // including distinct reserved-byte settings and conservative unknown
-                    // options. Keep every selected peer in Clash/Mihomo output.
-                    string profileKey = GetCanonicalProfileKey(node);
-                    if (!seenWireguardProfiles.Add(profileKey))
-                    {
-                        duplicates++;
-                        continue;
-                    }
-
-                    // The specialized YAML schema can preserve modeled peer
-                    // settings, including reserved bytes, but not arbitrary unknown URI
-                    // options. Keep such variants in the master share-link feeds while
-                    // emitting only one equivalent modeled Clash/Mihomo peer.
-                    if (!seenWireguardExportProfiles.Add(GetWireguardProfileKey(wgInfo)))
-                    {
-                        unsupportedExportVariants++;
-                        continue;
-                    }
                     clashProxies.Add(BuildWireguardClashProxy(node.Remark, wgInfo));
-
-                    // Standard WireGuard .conf cannot represent reserved bytes or
-                    // unknown client options. Emit only one file for each distinct
-                    // configuration that the standard format can faithfully express.
-                    string confKey = GetWireguardConfProfileKey(wgInfo);
-                    if (!seenWireguardConfProfiles.Add(confKey))
-                    {
-                        confEquivalentProfiles++;
-                        continue;
-                    }
 
                     confCount++;
                     string fileName = BuildWireguardConfFileName(confCount, node.Remark);
@@ -391,11 +359,8 @@ namespace ProxyCollector.Collector
                     File.Delete(Path.Combine(wireguardProtocolDirectory, "wireguard.txt"));
                 }
 
-                LogSuccess($"Saved wireguard: {parsed}/{wgNodes.Count} parsed; " +
-                           $"{clashProxies.Count} distinct Clash/Mihomo peer profile(s), " +
-                           $"{confCount} standard .conf file(s); {duplicates} duplicate master profile(s), " +
-                           $"{unsupportedExportVariants} unknown-option variant(s) not representable in Clash/Mihomo, and " +
-                           $"{confEquivalentProfiles} .conf-equivalent variant(s) omitted from the standard format.");
+                LogSuccess($"Saved wireguard: {parsed}/{wgNodes.Count} authenticated peers; " +
+                           $"{clashProxies.Count} Clash/Mihomo entries and {confCount} .conf files.");
             }
 
             // Diagnostics are part of the same staged tree, so published subscriptions
@@ -949,7 +914,7 @@ namespace ProxyCollector.Collector
             var ranked = rankedCandidates
                 .Where(x => !string.IsNullOrWhiteSpace(x.Link))
                 .GroupBy(GetCanonicalProfileKey, StringComparer.Ordinal)
-                .Select(group => group.First())
+                .Select(group => group.OrderBy(x => x.SourceOrder).First())
                 .ToList();
             int outputCount = Math.Min(maxCount, ranked.Count);
             diagnostics.CandidateCount = ranked.Count;
@@ -1069,7 +1034,7 @@ namespace ProxyCollector.Collector
         {
             var seen = new HashSet<string>(StringComparer.Ordinal);
             var result = new List<FinalProxy>();
-            foreach (var proxy in proxies)
+            foreach (var proxy in proxies.OrderBy(x => x.SourceOrder))
             {
                 if (string.IsNullOrWhiteSpace(proxy.Link)) continue;
                 // Preserve enumeration order. The first entry already reflects workflow
@@ -1077,34 +1042,24 @@ namespace ProxyCollector.Collector
                 if (seen.Add(GetCanonicalProfileKey(proxy))) result.Add(proxy);
             }
 
-            return result
-                .OrderBy(x => x.Host, StringComparer.OrdinalIgnoreCase)
-                .ThenBy(x => int.TryParse(x.Port, out int port) ? port : 0)
-                .ThenBy(x => x.Link, StringComparer.Ordinal)
-                .ToList();
+            return result;
         }
 
-        // Apply first-source-wins dedup before the verified filter. A later duplicate
-        // must never replace a source-priority winner merely because it tested better.
+        // Deduplicate first, then apply verification. A later source cannot replace an
+        // earlier source-list winner merely because it happens to carry stronger evidence.
         internal static List<FinalProxy> SelectCurrentVerifiedProfiles(IEnumerable<FinalProxy> candidates)
-            // Filter successes first so a failed sibling profile cannot hide a working
-            // configuration on the same endpoint.
-            => SelectBestEndpointProfiles(candidates.Where(x => x.XrayVerified));
+            => SelectBestEndpointProfiles(candidates).Where(x => x.XrayVerified).ToList();
 
         internal static List<FinalProxy> SelectBestEndpointProfiles(IEnumerable<FinalProxy> candidates)
         {
             var seen = new HashSet<string>(StringComparer.Ordinal);
             var selected = new List<FinalProxy>();
-            foreach (var candidate in candidates)
+            foreach (var candidate in candidates.OrderBy(x => x.SourceOrder))
             {
                 if (string.IsNullOrWhiteSpace(candidate.Link)) continue;
                 if (seen.Add(GetCanonicalProfileKey(candidate))) selected.Add(candidate);
             }
-            return selected
-                .OrderBy(x => x.Host, StringComparer.OrdinalIgnoreCase)
-                .ThenBy(x => int.TryParse(x.Port, out int port) ? port : 0)
-                .ThenBy(x => x.Link, StringComparer.Ordinal)
-                .ToList();
+            return selected;
         }
 
         // Secondary URI categories are projections of the master catalogue, not
@@ -1124,11 +1079,10 @@ namespace ProxyCollector.Collector
         }
 
         internal static string GetCanonicalProfileKey(FinalProxy proxy)
-        {
-            var parsed = ParseProxyLine(proxy.Link);
-            return parsed?.ProfileKey ??
-                BuildProfileKey(proxy.Host, proxy.Port, proxy.Link, proxy.Proto);
-        }
+            => BuildProfileKey(
+                proxy.Host, proxy.Port, proxy.Link, proxy.Proto,
+                proxy.Credential, proxy.PresharedKey, proxy.Pbk, proxy.Sid,
+                proxy.VlessEncryption, proxy.Aid, proxy.ObfsPassword);
 
         internal static int GetVerifiedSnapshotReplacementFloor(int previousVerifiedCount) =>
             previousVerifiedCount <= 0
@@ -1749,56 +1703,6 @@ namespace ProxyCollector.Collector
         {
             ArgumentNullException.ThrowIfNull(info);
             return BuildEndpointPortKey(info.Host, info.Port.ToString(CultureInfo.InvariantCulture));
-        }
-
-        internal static string GetWireguardProfileKey(WgInfo info)
-        {
-            ArgumentNullException.ThrowIfNull(info);
-
-            // Address, DNS, MTU and PersistentKeepalive tune the local client
-            // interface; they do not identify a different remote peer. Keep the
-            // authentication material, endpoint, routing scope and reserved bytes.
-            string allowedIps = string.Join(",",
-                (info.AllowedIPs ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)
-                    .Select(value => value.Trim())
-                    .Where(value => value.Length > 0)
-                    .OrderBy(value => value, StringComparer.Ordinal));
-            string reserved = string.Join(",",
-                (info.Reserved ?? Array.Empty<string>()).Select(value => value.Trim()));
-
-            string material = JsonSerializer.Serialize(new[]
-            {
-                GetWireguardEndpointPortKey(info),
-                (info.PrivateKey ?? "").Trim(),
-                (info.PublicKey ?? "").Trim(),
-                (info.PresharedKey ?? "").Trim(),
-                allowedIps,
-                reserved
-            });
-            return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(material)));
-        }
-
-        internal static string GetWireguardConfProfileKey(WgInfo info)
-        {
-            ArgumentNullException.ThrowIfNull(info);
-
-            // Standard WireGuard .conf cannot carry reserved bytes. Unknown URI
-            // options are not modeled by either specialized exporter, so their
-            // distinct original links remain in the master share-link feeds.
-            string allowedIps = string.Join(",",
-                (info.AllowedIPs ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)
-                    .Select(value => value.Trim())
-                    .Where(value => value.Length > 0)
-                    .OrderBy(value => value, StringComparer.Ordinal));
-            string material = JsonSerializer.Serialize(new[]
-            {
-                GetWireguardEndpointPortKey(info),
-                (info.PrivateKey ?? "").Trim(),
-                (info.PublicKey ?? "").Trim(),
-                (info.PresharedKey ?? "").Trim(),
-                allowedIps
-            });
-            return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(material)));
         }
 
         internal static Dictionary<string, object?> BuildWireguardClashProxy(string name, WgInfo info)

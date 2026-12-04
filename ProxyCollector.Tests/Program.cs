@@ -2762,28 +2762,30 @@ internal static class Program
         var sourceFirstCandidate = new ProxyCollector.Collector.FinalProxy
         {
             Link = "vless://one@host-port.example.net:443?security=tls&sni=first.example.net",
-            Proto = "vless", Host = "host-port.example.net", Port = "443", Score = 10
+            Proto = "vless", Host = "host-port.example.net", Port = "443",
+            Credential = "one", SourceOrder = 1, Score = 10
         };
         var laterCandidate = new ProxyCollector.Collector.FinalProxy
         {
             Link = "hysteria2://two@HOST-PORT.example.net:443?sni=second.example.net",
             Proto = "hysteria2", Host = "HOST-PORT.example.net", Port = "443",
+            Credential = "two", SourceOrder = 2,
             XrayVerified = true, Score = 1000, SourceCount = 8
         };
         var selectedFirst = CollectorType.SelectBestEndpointProfiles(
             new[] { sourceFirstCandidate, laterCandidate });
         Checks.Equal(2, selectedFirst.Count,
-            "different protocols and credentials at one endpoint remain independently selectable");
+            "different authentication credentials at one endpoint remain independently selectable");
         Checks.That(selectedFirst.Any(x => x.Link == sourceFirstCandidate.Link) &&
                     selectedFirst.Any(x => x.Link == laterCandidate.Link),
-            "selection preserves both same-endpoint connection variants");
+            "selection preserves both same-endpoint nodes with different credentials");
         var firstMaster = CollectorType.DeduplicateFinalProxies(
             new[] { sourceFirstCandidate, laterCandidate });
         Checks.Equal(2, firstMaster.Count,
             "the master output deduplicator uses endpoint-auth node identity");
         Checks.That(firstMaster.Any(x => x.Link == sourceFirstCandidate.Link) &&
                     firstMaster.Any(x => x.Link == laterCandidate.Link),
-            "final master output retains both distinct same-endpoint profiles");
+            "final master output retains both distinct same-endpoint nodes");
 
         var parsedVlessEndpoint = CollectorType.ParseProxyLine(
             "vless://credential-a@Same.Example.NET.:443?security=tls&sni=first.example.net");

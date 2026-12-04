@@ -1523,7 +1523,7 @@ def self_test() -> None:
         try:
             validate_lines(duplicate_yaml_path)
         except ValidationError as exc:
-            if "duplicates WireGuard profile" not in str(exc):
+            if "duplicates node identity" not in str(exc):
                 raise
         else:
             raise ValidationError("self-test failed to reject an exact duplicate WireGuard node identity")

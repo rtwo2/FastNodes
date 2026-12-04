@@ -92,6 +92,13 @@ authentication material. It deliberately ignores protocol spelling, transport,
 TLS/SNI, path, flow, display metadata, and client-local preferences. The first
 valid source-list occurrence is the winner; later equivalent entries only add
 corroboration and cannot replace it.
+
+Top-feed source-diversity accounting may credit one of the corroborating
+repository/provider groups when the winner's own group has reached its quota.
+This is selection metadata only: it does not rewrite the winning link, change its
+first-source provenance, or create another node. Keep source-order winner selection
+and endpoint-auth identity separate from shortlist diversity attribution.
+
 The absolute 10,000-line Everything minimum, top-feed minimum, per-file size ceiling,
 generated-subscription validation, and final Cloudflare/WARP audit are not bypassed.
 After a validated snapshot containing `endpoint-auth-v1` is published,

@@ -103,7 +103,7 @@ We keep different kinds of evidence separate. A TLS handshake is useful, but it 
 
 The selector uses evidence tiers when it is given a mixed candidate pool, but those tier targets are not a promise about the final feed percentages. **Top is deliberately stricter:** `top.txt` and `top_ipv6.txt` include only profiles that completed a full Xray proxy round-trip in the current run. Candidates with TLS-only, source, or stability evidence stay in the discovery feeds.
 
-Diversity limits are applied to source, provider, hostname, transport, and protocol groups. They are not bypassed to pad a shortlist, so Top can contain fewer than 1,000 entries when the verified candidates cannot satisfy those limits. The run diagnostics report which limits constrained the selection.
+Diversity limits are applied to source, provider, hostname, transport, and protocol groups. For the source dimension, a node may be credited to one of the distinct repositories/providers that corroborated it when its first-winner source is already at quota. This changes only diversity accounting: the first source-list winner's link and provenance remain unchanged, and each node is still selected once. Other caps are not bypassed to pad a shortlist, so Top can contain fewer than 1,000 entries when the verified candidates cannot satisfy those limits. The run diagnostics report which limits constrained the selection.
 
 ### Node identity and endpoint safety
 
@@ -115,7 +115,7 @@ Endpoint-level safety checks use the same normalized host/port destination. DNS 
 
 The everything catalogue and its protocol, country, continent, transport, security, VLESS Encryption, and combined-profile categories are projections of the node catalogue. Transport/security folders describe the retained first-source representation; they do not preserve another configuration that has the same endpoint and authentication. This applies to all supported protocol families, not just VLESS.
 
-**Top-feed evidence is intentionally stricter than discovery.** top.txt and top_ipv6.txt contain only profiles with a full Xray proxy round-trip pass in the current run. The same source, provider, hostname, transport, and protocol diversity caps apply during selection and backfill; insufficient eligible candidates can leave a feed below its target rather than bypassing those caps. top_discovery.txt and top_ipv6_discovery.txt hold candidates without current Xray success; TLS-only or source/stability evidence is never presented as a full round-trip pass.
+**Top-feed evidence is intentionally stricter than discovery.** top.txt and top_ipv6.txt contain only profiles with a full Xray proxy round-trip pass in the current run. The same source, provider, hostname, transport, and protocol diversity caps apply during selection and backfill. Source quota accounting can use a corroborating repository/provider group without changing the first-source winner; insufficient candidates that satisfy the remaining caps can still leave a feed below its target. top_discovery.txt and top_ipv6_discovery.txt hold candidates without current Xray success; TLS-only or source/stability evidence is never presented as a full round-trip pass.
 
 **A test result is a snapshot, not a promise.** Reachability can change after collection, and results depend on the runner network location. A node that fails from the runner may still work from your ISP or country.
 

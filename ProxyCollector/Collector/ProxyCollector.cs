@@ -1385,12 +1385,15 @@ namespace ProxyCollector.Collector
 
                     string key = p.NodeIdentityKey;
                     if (advertisedProfiles.Add(key)) sourceStats[url].AdvertisedUnique++;
+                    string sourceGroup = GetSourceDiversityGroup(url);
                     if (nodeSources.TryGetValue(key, out var existingSources))
                     {
                         duplicateNodes++;
                         // Corroborate only an identical endpoint-auth node. The first
                         // valid source-list occurrence remains the winner and its link.
-                        if (existingSources.Add(GetSourceDiversityGroup(url)))
+                        // Keep corroborating groups as separate selection metadata; they
+                        // never replace the first source's link or provenance.
+                        if (!string.IsNullOrWhiteSpace(sourceGroup) && existingSources.Add(sourceGroup))
                         {
                             byNodeIdentity[key].SourceCount = existingSources.Count;
                             sourceStats[url].Corroborated++;
@@ -1398,12 +1401,14 @@ namespace ProxyCollector.Collector
                     }
                     else
                     {
-                        string sourceGroup = GetSourceDiversityGroup(url);
                         p.IranTested = IsIranTestedSource(url);
                         p.SourceCount = 1;
                         p.SourceGroup = sourceGroup;
+                        p.SourceGroups = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        if (!string.IsNullOrWhiteSpace(sourceGroup))
+                            p.SourceGroups.Add(sourceGroup);
                         byNodeIdentity.Add(key, p);
-                        nodeSources[key] = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { sourceGroup };
+                        nodeSources[key] = p.SourceGroups;
                         uniqueNodes.Add(p);
                         sourceStats[url].Unique++;
                     }
@@ -1621,6 +1626,7 @@ namespace ProxyCollector.Collector
                     XrayTested = p.XrayTested, XrayVerified = p.XrayVerified,
                     EdgeTested = p.EdgeTested, EdgeVerified = p.EdgeVerified,
                     SourceCount = p.SourceCount, SourceGroup = p.SourceGroup,
+                    SourceGroups = p.SourceGroups,
                     ProviderGroup = GetProviderDiversityGroup(Loc(p.Host)),
                     HostGroup = GetHostnameDiversityGroup(p.Host),
                     TransportGroup = $"{proto}:{p.Network.Trim().ToLowerInvariant()}:{p.Security.Trim().ToLowerInvariant()}",
@@ -4425,6 +4431,8 @@ namespace ProxyCollector.Collector
         public bool   TlsVerified  { get; set; }  // completed TLS handshake w/ real SNI (clean vantage)
         public int    SourceCount    { get; set; } = 1;  // distinct sources publishing this node
         public string SourceGroup    { get; set; } = ""; // first contributing source repo/provider group
+        // Corroborating groups are selection metadata only; never part of node identity.
+        public HashSet<string> SourceGroups { get; set; } = new(StringComparer.OrdinalIgnoreCase);
         public int    VerifiedStreak { get; set; }       // decaying successful TLS-check history (history.json)
         public int    XrayStreak     { get; set; }       // decaying successful Xray-check history (history.json)
         public bool   XrayTested    { get; set; }  // current-run end-to-end test actually attempted
@@ -4474,6 +4482,16 @@ namespace ProxyCollector.Collector
         public bool    EdgeVerified     { get; set; }
         public int     SourceCount      { get; set; } = 1;
         public string  SourceGroup      { get; set; } = "";
+        // All corroborating source groups support diversity accounting without
+        // changing the original winning link or its first-source provenance.
+        public HashSet<string> SourceGroups { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+        public string  SelectionSourceGroup { get; set; } = "";
+        public FinalProxy CloneForTopSelection(string sourceGroup)
+        {
+            var clone = (FinalProxy)MemberwiseClone();
+            clone.SelectionSourceGroup = sourceGroup;
+            return clone;
+        }
         public string  ProviderGroup    { get; set; } = "";
         public string  HostGroup        { get; set; } = "";
         public string  TransportGroup    { get; set; } = "";

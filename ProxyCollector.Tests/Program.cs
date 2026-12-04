@@ -120,6 +120,11 @@ internal static class Program
             "different user credentials remain distinct while protocol spelling and SNI are ignored");
         Checks.That(parsedVless.EndpointPortKey != parsedDifferentPort!.EndpointPortKey,
             "a different port is a different endpoint identity");
+        string identityBeforeSourceMetadata = parsedVless.NodeIdentityKey;
+        parsedVless.SourceGroup = "winner-repository";
+        parsedVless.SourceGroups.Add("corroborating-repository");
+        Checks.Equal(identityBeforeSourceMetadata, parsedVless.NodeIdentityKey,
+            "source and corroboration metadata never participate in the fixed endpoint-auth identity");
         Checks.Equal(CollectorType.BuildEndpointPortKey("EXAMPLE.NET.", "0443"),
             CollectorType.BuildEndpointPortKey("example.net", "443"),
             "host casing, trailing dot and numeric port formatting normalize canonically");
@@ -2598,6 +2603,48 @@ internal static class Program
             skewedVerifiedTop.Select(CollectorType.GetCanonicalNodeIdentityKey)
                 .Distinct(StringComparer.Ordinal).Count(),
             "source-cap expansion does not create duplicate endpoint-auth nodes");
+
+        var corroboratedSourceCandidates = new List<ProxyCollector.Collector.FinalProxy>();
+        string[] corroboratedProtocols = { "vless", "vmess", "trojan", "ss" };
+        for (int i = 0; i < corroboratedProtocols.Length; i++)
+        {
+            string protocol = corroboratedProtocols[i];
+            corroboratedSourceCandidates.Add(new ProxyCollector.Collector.FinalProxy
+            {
+                Link = $"{protocol}://auth-{i}@corroborated-{i}.example.net:443",
+                Host = $"corroborated-{i}.example.net", Port = "443", Proto = protocol,
+                SourceOrder = i + 1, SourceGroup = "dominant-first-winner",
+                SourceGroups = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    "dominant-first-winner", $"corroborating-repository-{i}"
+                },
+                ProviderGroup = $"provider-{i}", HostGroup = $"corroborated-{i}.example.net",
+                TransportGroup = $"transport-{i}", SourceCount = 2,
+                XrayVerified = true, Score = 1000 - i
+            });
+        }
+        var corroboratedSourceTop = CollectorType.SelectTopWithIpv6Diversity(
+            corroboratedSourceCandidates, new HashSet<string>(StringComparer.Ordinal),
+            maxCount: 4, ipv6SharePercent: 0, sourceMaxSharePercent: 25);
+        Checks.Equal(4, corroboratedSourceTop.Count,
+            "Top backfills from corroborating source groups when first-winner attribution alone would underfill");
+        Checks.That(corroboratedSourceTop.All(x => x.SourceGroup == "dominant-first-winner"),
+            "source-diversity attribution never replaces the original first-source provenance");
+        Checks.That(corroboratedSourceTop.Select(x => x.SelectionSourceGroup)
+                .Distinct(StringComparer.OrdinalIgnoreCase).Count() == 4,
+            "each selected candidate is credited to one available corroborating group for diversity only");
+        var corroboratedSourceDiagnostics = CollectorType.AnalyzeTopSelection(
+            corroboratedSourceCandidates, corroboratedSourceTop,
+            new HashSet<string>(StringComparer.Ordinal), maxCount: 4, ipv6SharePercent: 0,
+            sourceMaxSharePercent: 25);
+        Checks.Equal(5, corroboratedSourceDiagnostics.SourceGroupCount,
+            "Top diagnostics count all independently corroborating source groups");
+        Checks.Equal(4, corroboratedSourceDiagnostics.SelectedSourceGroupCount,
+            "Top diagnostics report the selected diversity attributions");
+        Checks.Equal(1, corroboratedSourceDiagnostics.MaxSelectedFromOneSourceGroup,
+            "corroboration-based attribution maintains the configured source cap");
+        Checks.Equal(0, corroboratedSourceDiagnostics.SourceCapBlockedCandidates,
+            "valid corroborating sources prevent artificial source-cap underfill");
 
         var duplicateProfiles = new[]
         {

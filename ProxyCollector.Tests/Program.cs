@@ -50,12 +50,14 @@ internal static class Program
         var firstEndpoint = new ProxyCollector.Collector.FinalProxy
         {
             Link = "vless://first-secret@Node.Example.NET.:443?security=tls&sni=front-one.example.net",
-            Proto = "vless", Host = "Node.Example.NET.", Port = "443", Score = 1
+            Proto = "vless", Host = "Node.Example.NET.", Port = "443",
+            Credential = "first-secret", Score = 1
         };
         var lowerPriorityVariant = new ProxyCollector.Collector.FinalProxy
         {
             Link = "trojan://different-secret@node.example.net:443?sni=front-two.example.net",
-            Proto = "trojan", Host = "node.example.net", Port = "443", XrayVerified = true, Score = 999
+            Proto = "trojan", Host = "node.example.net", Port = "443",
+            Credential = "different-secret", XrayVerified = true, Score = 999
         };
         var anotherPort = new ProxyCollector.Collector.FinalProxy
         {
@@ -65,17 +67,17 @@ internal static class Program
         var firstWinsCatalogue = CollectorType.SelectBestEndpointProfiles(
             new[] { firstEndpoint, lowerPriorityVariant, anotherPort });
         Checks.Equal(3, firstWinsCatalogue.Count,
-            "different protocol, credentials and SNI profiles survive on one endpoint while exact repeats collapse");
+            "different credentials remain distinct while protocol spelling and SNI are ignored");
         Checks.That(firstWinsCatalogue.Any(x => x.Link == firstEndpoint.Link) &&
                     firstWinsCatalogue.Any(x => x.Link == lowerPriorityVariant.Link),
-            "a distinct later profile is retained even when another configuration appeared first");
+            "a different later credential remains distinct on the same endpoint");
         var firstWinsMaster = CollectorType.DeduplicateFinalProxies(
             new[] { firstEndpoint, lowerPriorityVariant, anotherPort });
         Checks.Equal(3, firstWinsMaster.Count,
-            "the final safety guard uses complete connection-profile identity");
+            "the final safety guard uses endpoint-auth node identity");
         Checks.That(firstWinsMaster.Any(x => x.Link == firstEndpoint.Link) &&
                     firstWinsMaster.Any(x => x.Link == lowerPriorityVariant.Link),
-            "the final guard preserves different profiles on the same endpoint");
+            "the final guard preserves different credentials on the same endpoint");
 
         var orderedWinner = new ProxyCollector.Collector.FinalProxy
         {
@@ -97,6 +99,12 @@ internal static class Program
             "lower SourceOrder wins even when supplied later and the duplicate has stronger evidence");
         Checks.Equal(orderedWinner.Link, CollectorType.DeduplicateFinalProxies(reverseSourceInput).Single().Link,
             "the final defensive deduplicator preserves the source-list winner");
+
+        var orderedTop = CollectorType.SelectTopWithIpv6Diversity(
+            reverseSourceInput, new HashSet<string>(StringComparer.Ordinal),
+            maxCount: 10, ipv6SharePercent: 0, sourceMaxSharePercent: 100);
+        Checks.Equal(orderedWinner.Link, orderedTop.Single().Link,
+            "Top shortlist duplicate grouping preserves the source-list winner before evidence ranking");
 
         var parsedVless = CollectorType.ParseProxyLine(
             "vless://credential-a@Same.Example.NET.:443?security=tls&sni=first.example.net");
@@ -1911,13 +1919,13 @@ internal static class Program
             "VLESS flow and Shadowsocks plugin/authentication variants remain parseable");
         Checks.Equal(flowA!.EndpointPortKey, flowB!.EndpointPortKey,
             "different VLESS flow and credentials share a coarse endpoint identity");
-        Checks.That(flowA.NodeIdentityKey != flowB.NodeIdentityKey &&
-                    flowA.NodeIdentityKey == flowSameCredential.NodeIdentityKey,
+        Checks.That(flowA!.NodeIdentityKey != flowB!.NodeIdentityKey &&
+                    flowA!.NodeIdentityKey == flowSameCredential!.NodeIdentityKey,
             "different VLESS credentials remain distinct while flow does not split the same node");
         Checks.Equal(pluginA!.EndpointPortKey, pluginB!.EndpointPortKey,
             "different Shadowsocks passwords and plugins share a coarse endpoint identity");
-        Checks.That(pluginA.NodeIdentityKey == pluginB.NodeIdentityKey &&
-                    pluginA.NodeIdentityKey != pluginDifferentPassword.NodeIdentityKey,
+        Checks.That(pluginA!.NodeIdentityKey == pluginB!.NodeIdentityKey &&
+                    pluginA!.NodeIdentityKey != pluginDifferentPassword!.NodeIdentityKey,
             "Shadowsocks plugin changes do not split a node, but password changes do");
 
         var localProfileA = CollectorType.ParseProxyLine(

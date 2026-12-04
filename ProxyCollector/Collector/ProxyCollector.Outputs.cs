@@ -1107,7 +1107,7 @@ namespace ProxyCollector.Collector
             var ranked = rankedCandidates
                 .Where(x => !string.IsNullOrWhiteSpace(x.Link))
                 .GroupBy(GetCanonicalNodeIdentityKey, StringComparer.Ordinal)
-                .Select(group => group.First())
+                .Select(group => group.OrderBy(x => x.SourceOrder).First())
                 .OrderBy(GetTopEvidenceLane)
                 .ThenByDescending(CalculateTopSelectionScore)
                 .ThenByDescending(x => x.SourceCount)
@@ -1125,7 +1125,7 @@ namespace ProxyCollector.Collector
             int protocolCap = DiversityCap(ranked, x => NormalizeProto(x.Proto), outputCount, 60);
 
             var selected = new List<FinalProxy>(outputCount);
-            var profiles = new HashSet<string>(StringComparer.Ordinal);
+            var nodes = new HashSet<string>(StringComparer.Ordinal);
             var sourceCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             var providerCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             var hostnameCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -1138,8 +1138,8 @@ namespace ProxyCollector.Collector
 
             bool TryAdd(FinalProxy candidate)
             {
-                string profile = GetCanonicalNodeIdentityKey(candidate);
-                if (selected.Count >= outputCount || profiles.Contains(profile)) return false;
+                string nodeIdentity = GetCanonicalNodeIdentityKey(candidate);
+                if (selected.Count >= outputCount || nodes.Contains(nodeIdentity)) return false;
                 string hostname = candidate.HostGroup;
                 string protocol = NormalizeProto(candidate.Proto);
                 if (!WithinCap(sourceCounts, candidate.SourceGroup, sourceCap) ||
@@ -1149,7 +1149,7 @@ namespace ProxyCollector.Collector
                     !WithinCap(protocolCounts, protocol, protocolCap))
                     return false;
 
-                profiles.Add(profile);
+                nodes.Add(nodeIdentity);
                 selected.Add(candidate);
                 static void Bump(Dictionary<string, int> counts, string group)
                 {
@@ -1270,7 +1270,7 @@ namespace ProxyCollector.Collector
             var ranked = rankedCandidates
                 .Where(x => !string.IsNullOrWhiteSpace(x.Link) && ipv6Links.Contains(x.Link))
                 .GroupBy(GetCanonicalNodeIdentityKey, StringComparer.Ordinal)
-                .Select(group => group.First())
+                .Select(group => group.OrderBy(x => x.SourceOrder).First())
                 .OrderBy(GetTopEvidenceLane)
                 .ThenByDescending(CalculateTopSelectionScore)
                 .ThenByDescending(x => x.SourceCount)
@@ -1480,7 +1480,7 @@ namespace ProxyCollector.Collector
                 .ToList();
             var exactCurrent = current
                 .GroupBy(x => x.NodeId, StringComparer.Ordinal)
-                .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+                .ToDictionary(g => g.Key, g => g.OrderBy(x => x.SourceOrder).First(), StringComparer.Ordinal);
             var matches = new List<(FinalProxy Current, RankingBaselineEntry Previous)>();
             var matchedCurrentIds = new HashSet<string>(StringComparer.Ordinal);
             foreach (var previous in previousEntries
@@ -1558,7 +1558,7 @@ namespace ProxyCollector.Collector
             var nextNodes = proxies
                 .Where(x => x.XrayTested && !string.IsNullOrWhiteSpace(x.NodeId))
                 .GroupBy(x => x.NodeId, StringComparer.Ordinal)
-                .Select(g => g.First())
+                .Select(g => g.OrderBy(x => x.SourceOrder).First())
                 .OrderByDescending(x => x.Score)
                 .Select(x => new RankingBaselineEntry
                 {

@@ -689,10 +689,10 @@ def validate_lines(path: pathlib.Path) -> tuple[int, int]:
             }
             extracted: dict[str, list[str]] = {}
             for raw in block.splitlines():
-                pair = re.match(r"^\\s*([A-Za-z0-9_-]+)\\s*:\\s*(.*?)\\s*(?:#.*)?$", raw)
+                pair = re.match(r"^\s*([A-Za-z0-9_-]+)\s*:\s*(.*?)\s*(?:#.*)?$", raw)
                 if not pair:
                     continue
-                field, raw_value = pair.group(1).lower(), pair.group(2).strip().strip("'\\\"")
+                field, raw_value = pair.group(1).lower(), pair.group(2).strip().strip("'\"")
                 identity_field = key_map.get(field)
                 if not identity_field or not raw_value:
                     continue
@@ -700,8 +700,8 @@ def validate_lines(path: pathlib.Path) -> tuple[int, int]:
                     continue
                 extracted.setdefault(identity_field, []).append(raw_value)
 
-            cipher = re.search(r"(?m)^\\s*cipher\\s*:\\s*([^#\\n]+)", block, re.IGNORECASE)
-            password = re.search(r"(?m)^\\s*password\\s*:\\s*([^#\\n]+)", block, re.IGNORECASE)
+            cipher = re.search(r"(?m)^\s*cipher\s*:\s*([^#\n]+)", block, re.IGNORECASE)
+            password = re.search(r"(?m)^\s*password\s*:\s*([^#\n]+)", block, re.IGNORECASE)
             if cipher and password:
                 cipher_value = cipher.group(1).strip().strip("'\\\"")
                 password_value = password.group(1).strip().strip("'\\\"")
@@ -1393,19 +1393,19 @@ def self_test() -> None:
     cross_ssr = "ssr://" + base64.urlsafe_b64encode(
         cross_ssr_payload.encode()
     ).decode("ascii").rstrip("=")
-    if semantic_subscription_identity(cross_ss) == semantic_subscription_identity(cross_ssr):
-        raise ValidationError("self-test collapsed the different SS and SSR protocol profiles")
+    if semantic_subscription_identity(cross_ss) != semantic_subscription_identity(cross_ssr):
+        raise ValidationError("self-test failed to unify equal endpoint and authentication across SS/SSR")
     with tempfile.TemporaryDirectory() as cross_tmp:
         cross_path = pathlib.Path(cross_tmp) / "cross-protocol-duplicate.txt"
         cross_path.write_text(cross_ss + "#first-label\n" + cross_ss + "#second-label\n", encoding="utf-8")
         examples = duplicate_examples(cross_path)
-        if not any("same canonical connection profile" in item for item in examples):
-            raise ValidationError("self-test failed to detect an exact profile repeated with another display label")
+        if not any("same canonical node identity" in item for item in examples):
+            raise ValidationError("self-test failed to detect one node repeated with another display label")
 
     mieru_a = "mierus://user:pass@same.example.net?profile=home&port=6666&protocol=UDP&mtu=1280&dns=1.1.1.1"
     mieru_b = "mierus://user:pass@same.example.net?profile=travel&port=6666&protocol=udp&mtu=1400&dns=8.8.8.8"
-    if semantic_subscription_identity(mieru_a) == semantic_subscription_identity(mieru_b):
-        raise ValidationError("self-test collapsed different Mieru connection profiles")
+    if semantic_subscription_identity(mieru_a) != semantic_subscription_identity(mieru_b):
+        raise ValidationError("self-test failed to ignore Mieru profile labels and client-local settings")
     mieru_other_password = "mierus://user:other@same.example.net?profile=home&port=6666&protocol=UDP"
     if semantic_subscription_identity(mieru_a) == semantic_subscription_identity(mieru_other_password):
         raise ValidationError("self-test collapsed different Mieru credentials at the same endpoint and port")
@@ -1417,8 +1417,8 @@ def self_test() -> None:
     ssr_tls_b = "ssr://" + base64.urlsafe_b64encode(
         f"same.example.net:8388:origin:aes-128-gcm:tls1.2_ticket_auth:{ssr_password}/?obfsparam=other-front.example.net".encode()
     ).decode("ascii").rstrip("=")
-    if semantic_subscription_identity(ssr_tls_a) == semantic_subscription_identity(ssr_tls_b):
-        raise ValidationError("self-test collapsed SSR links with different SNI/obfsparam values")
+    if semantic_subscription_identity(ssr_tls_a) != semantic_subscription_identity(ssr_tls_b):
+        raise ValidationError("self-test failed to ignore SSR SNI/obfsparam for the same authenticated node")
     ssr_display_payload = _decode_strict_urlsafe_base64(ssr_tls_a.split("://", 1)[1])
     ssr_display_payload += "&remarks_base64=" + base64.urlsafe_b64encode(b"label-a").decode().rstrip("=")
     ssr_display_payload += "&group=" + base64.urlsafe_b64encode(b"group-a").decode().rstrip("=")

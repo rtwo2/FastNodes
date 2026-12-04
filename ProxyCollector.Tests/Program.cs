@@ -2605,28 +2605,31 @@ internal static class Program
             {
                 Link = "vless://credential-a@shared.example.net:443?security=reality&type=tcp&flow=xtls-rprx-vision&sni=cdn.example.net",
                 Host = "shared.example.net", Port = "443", Proto = "vless",
+                Credential = "credential-a", SourceOrder = 1,
                 XrayVerified = true, Score = 80, SourceGroup = "repo-a", HostGroup = "shared.example.net"
             },
             new ProxyCollector.Collector.FinalProxy
             {
                 Link = "vless://credential-a@shared.example.net:443?security=reality&type=tcp&flow=xtls-rprx-vision&sni=cdn.example.net",
                 Host = "shared.example.net", Port = "443", Proto = "vless",
+                Credential = "credential-a", SourceOrder = 2,
                 XrayVerified = true, Score = 120, SourceGroup = "repo-b", HostGroup = "shared.example.net"
             },
             new ProxyCollector.Collector.FinalProxy
             {
                 Link = "vless://credential-c@shared.example.net:443?security=reality&type=tcp&flow=xtls-rprx-vision&sni=other.example.net",
                 Host = "shared.example.net", Port = "443", Proto = "vless",
+                Credential = "credential-c", SourceOrder = 3,
                 XrayVerified = true, Score = 100, SourceGroup = "repo-c", HostGroup = "shared.example.net"
             }
         };
         var deduplicatedProfiles = CollectorType.SelectTopWithIpv6Diversity(
             duplicateProfiles, new HashSet<string>(StringComparer.Ordinal), maxCount: 10, ipv6SharePercent: 0);
         Checks.Equal(2, deduplicatedProfiles.Count,
-            "top selection collapses exact profile repeats but preserves a distinct credential/SNI profile");
+            "top selection collapses authentication-equivalent transport/SNI variants but preserves distinct credentials");
         Checks.That(duplicateProfiles.All(candidate =>
                 deduplicatedProfiles.Any(selected => selected.Link == candidate.Link)),
-            "each distinct same-endpoint configuration remains eligible for ranking");
+            "each distinct endpoint-auth node remains eligible for ranking");
 
         var freshNativeCandidate = new ProxyCollector.Collector.FinalProxy
         {

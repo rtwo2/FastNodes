@@ -4486,7 +4486,7 @@ namespace ProxyCollector.Collector
         // changing the original winning link or its first-source provenance.
         public HashSet<string> SourceGroups { get; set; } = new(StringComparer.OrdinalIgnoreCase);
         public string  SelectionSourceGroup { get; set; } = "";
-        public FinalProxy CloneForTopSelection(string sourceGroup)
+        internal FinalProxy CloneForTopSelection(string sourceGroup)
         {
             var clone = (FinalProxy)MemberwiseClone();
             clone.SelectionSourceGroup = sourceGroup;

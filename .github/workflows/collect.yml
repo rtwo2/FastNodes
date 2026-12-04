@@ -1311,13 +1311,13 @@ jobs:
             # New/untracked feeds are retained after history-backed sources until sufficient observations exist.
             https://robin.victoriacross.ir
             https://v2.alicivil.workers.dev
-      - name: Record current connection-profile identity policy
+      - name: Record current endpoint-auth node identity policy
         if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p state
-          printf '%s\n' 'connection-profile-v3' > state/endpoint-identity-version.txt
+          printf '%s\n' 'endpoint-auth-v1' > state/endpoint-identity-version.txt
 
       - name: Track source health trends and summarize ranking calibration
         if: ${{ success() && (inputs.source_limit == '' || inputs.source_limit == '0') }}

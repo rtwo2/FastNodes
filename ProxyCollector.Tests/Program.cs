@@ -1951,7 +1951,7 @@ internal static class Program
         Checks.Equal(localProfileA!.EndpointPortKey, localProfileB!.EndpointPortKey,
             "different transport and SNI variants still share the coarse endpoint identity");
         Checks.That(localProfileA.ProfileKey != localProfileB.ProfileKey,
-            "protocol, transport, path, fingerprint, SNI, DNS, MTU and authentication remain distinct profiles");
+            "different user credentials remain distinct even when transport and TLS decorations differ");
         var localNoiseA = CollectorType.ParseProxyLine(
             "vless://same-secret@profile-normalization.example.net:443?security=tls&type=ws&sni=front-one.example.net&path=%2Fedge&dns=1.1.1.1&mtu=1280&name=source-a");
         var localNoiseB = CollectorType.ParseProxyLine(
@@ -1962,15 +1962,15 @@ internal static class Program
         var changedClientSettings = CollectorType.ParseProxyLine(
             "vless://same-secret@profile-normalization.example.net:443?security=tls&type=ws&sni=front-one.example.net&path=%2Fedge&dns=8.8.8.8&mtu=1420&name=source-a");
         Checks.That(changedClientSettings is not null &&
-                    localNoiseA!.ProfileKey != changedClientSettings.ProfileKey,
-            "generic proxy DNS/MTU options remain distinct when their connection semantics may vary");
+                    localNoiseA!.ProfileKey == changedClientSettings.ProfileKey,
+            "generic proxy DNS/MTU options do not split the same authenticated remote node");
         var opaqueHostHeaderPlain = CollectorType.ParseProxyLine(
             "vless://same-secret@profile-normalization.example.net:80?path=/vless/&security=&encryption=none&host=---@FREEV2RNG&type=ws");
         var opaqueHostHeaderStylized = CollectorType.ParseProxyLine(
             "vless://same-secret@profile-normalization.example.net:80?path=/vless/&security=&encryption=none&host=---@𝐅𝐑𝐄𝐄V𝟐RNG&type=ws");
         Checks.That(opaqueHostHeaderPlain is not null && opaqueHostHeaderStylized is not null &&
-                    opaqueHostHeaderPlain.ProfileKey != opaqueHostHeaderStylized.ProfileKey,
-            "non-DNS WebSocket Host values remain distinct when IDNA rejects them");
+                    opaqueHostHeaderPlain.ProfileKey == opaqueHostHeaderStylized.ProfileKey,
+            "WebSocket Host decorations do not split the same authenticated endpoint");
         const string noisyHostHeader = "ov-germany1.09vpn.com👉🆔freenettir📡🇩🇪®️Germany©️Limburg";
         const string asciiLookalikeHostHeader = "ov-germany1.09vpn.comfreenettirGermanyLimburg";
         Checks.Equal(noisyHostHeader.ToLowerInvariant(),
@@ -1984,8 +1984,8 @@ internal static class Program
         var asciiLookalikeHostProfile = CollectorType.ParseProxyLine(
             "vless://18535741-e8b3-4b43-9348-785b55936751@57.129.41.216:80?path=%2Fvless%2F&security=none&encryption=none&host=ov-germany1.09vpn.comfreenettirGermanyLimburg&type=ws");
         Checks.That(noisyHostProfile is not null && asciiLookalikeHostProfile is not null &&
-                    noisyHostProfile.ProfileKey != asciiLookalikeHostProfile.ProfileKey,
-            "symbol-bearing and ASCII-lookalike VLESS WebSocket Host configurations remain distinct");
+                    noisyHostProfile.ProfileKey == asciiLookalikeHostProfile.ProfileKey,
+            "symbol-bearing and ASCII-lookalike WebSocket Host text does not enter node identity");
         var omittedDefaultPort = CollectorType.ParseProxyLine(
             "vless://same-secret@profile-normalization.example.net?security=tls&type=ws&sni=front-one.example.net&path=%2Fedge&fp=chrome");
         var explicitDefaultPort = CollectorType.ParseProxyLine(

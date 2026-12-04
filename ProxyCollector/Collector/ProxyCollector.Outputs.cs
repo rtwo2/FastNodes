@@ -92,9 +92,8 @@ namespace ProxyCollector.Collector
                        "vless_encryption", "vless_encryption/authentication", "profiles" })
                 Directory.CreateDirectory(Path.Combine(sub, d));
 
-            // Keep one canonical representative per complete connection profile. Different
-            // credentials, protocols, SNI, transports, security, encryption, and unknown
-            // URI settings remain independently selectable even when host/port match.
+            // Keep one first-source winner per normalized endpoint + authentication key.
+            // Transport, SNI, paths, display metadata and local preferences do not split nodes.
             var catalogueProfiles = SelectBestEndpointProfiles(proxies);
 
             // Classify the complete profile catalogue into both address
@@ -105,8 +104,8 @@ namespace ProxyCollector.Collector
             int collapsedCatalogueVariants = proxies.Count - catalogueProfiles.Count;
             int everythingPartCount = await WriteSubscriptionPartsAsync(
                 Path.Combine(sub, "everything"), catalogueProfiles.Select(x => x.Link));
-            LogSuccess($"Saved everything.txt ({catalogueProfiles.Count} distinct connection profiles; " +
-                       $"{collapsedCatalogueVariants} exact-profile repeats collapsed)" +
+            LogSuccess($"Saved everything.txt ({catalogueProfiles.Count} distinct endpoint-auth nodes; " +
+                       $"{collapsedCatalogueVariants} duplicate node entries collapsed)" +
                        (everythingPartCount > 1 ? $" across {everythingPartCount} parts (≤50 MiB each)" : ""));
 
             // All derived categories are projections of the profile-complete catalogue; only exact repeats collapse.
@@ -190,10 +189,10 @@ namespace ProxyCollector.Collector
             var topSelectionDiagnostics = AnalyzeTopSelection(topCandidates, top, ipv6Links, 1000, 20, SourceDiversityMaxSharePercent);
             await WriteSubscriptionPartsAsync(Path.Combine(sub, "top"), top.Select(x => x.Link));
             int topIpv6Count = top.Count(x => ipv6Links.Contains(x.Link));
-            int topDistinctProfiles = top.Select(GetCanonicalProfileKey)
+            int topDistinctNodes = top.Select(GetCanonicalProfileKey)
                 .Distinct(StringComparer.Ordinal).Count();
             LogSuccess($"Saved top.txt ({top.Count}) — current-run full Xray round-trips only; " +
-                       $"IPv6 {topIpv6Count}, unique connection profiles {topDistinctProfiles}.");
+                       $"IPv6 {topIpv6Count}, unique node identities {topDistinctNodes}.");
             LogInfo($"top.txt: current Xray passes={topCandidates.Count}, selected={top.Count}, " +
                     $"IPv6={topIpv6Count}/{topSelectionDiagnostics.Ipv6Target}.");
             LogInfo(FormatTopSelectionDiagnostics("top.txt", topSelectionDiagnostics));
@@ -479,7 +478,7 @@ namespace ProxyCollector.Collector
                     }
                 });
 
-            // Preserve saved snapshot order while retaining distinct complete connection profiles.
+            // Preserve saved snapshot order while retaining distinct endpoint-auth nodes.
             var filtered = new List<string>();
             var seenProfiles = new HashSet<string>(StringComparer.Ordinal);
             foreach (var item in safe)

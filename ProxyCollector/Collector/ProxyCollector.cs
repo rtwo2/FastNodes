@@ -1340,8 +1340,8 @@ namespace ProxyCollector.Collector
 
             GroupStart("🧹 Step 2/5 — Parsing & smart dedup");
             LogInfo("🧹 Parsing & smart dedup...");
-            // One canonical identity per full connection profile. EndpointPortKey remains
-            // separate for endpoint-level DNS/TCP safety checks and grouping.
+            // One node per normalized remote endpoint + authentication material.
+            // EndpointPortKey remains available for endpoint-only DNS/TCP safety checks.
             var byProfile = new Dictionary<string, ParsedProxy>(StringComparer.Ordinal);
             var profileSources = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
             var uniqueProxies = new List<ParsedProxy>();
@@ -1414,7 +1414,7 @@ namespace ProxyCollector.Collector
             }
 
             sourceSpool.Dispose();
-            LogInfo($"After connection-profile dedup: {uniqueProxies.Count} unique profiles " +
+            LogInfo($"After endpoint-auth dedup: {uniqueProxies.Count} unique nodes " +
                     $"({duplicateProfiles} exact-profile repeats collapsed; " +
                     $"{badHostFiltered} bad host/port, {placeholderFiltered} placeholder credential, " +
                     $"{emptyCredFiltered} empty credential, {invalidWireguardFiltered} invalid WireGuard filtered)");
@@ -1639,12 +1639,12 @@ namespace ProxyCollector.Collector
             if (finalCloudflareDropped > 0)
                 LogWarning($"Final-output Cloudflare/WARP safety filter dropped {finalCloudflareDropped} converted entries before any files were written.");
 
-            // Final safety guard uses the same canonical connection-profile identity and keeps
-            // the first candidate; it never reselects by protocol, evidence or score.
+            // Final safety guard uses the same endpoint-auth node identity and keeps
+            // the first source-order candidate; later evidence cannot replace that winner.
             int finalDuplicateCount = finalProxies.Count;
             finalProxies = DeduplicateFinalProxies(finalProxies);
             if (finalDuplicateCount != finalProxies.Count)
-                LogSuccess($"Final profile audit: discarded {finalDuplicateCount - finalProxies.Count} repeated connection-profile entry(ies) before category generation.");
+                LogSuccess($"Final node-identity audit: discarded {finalDuplicateCount - finalProxies.Count} repeated endpoint-auth node entry(ies) before category generation.");
 
             await SaveAllCategories(finalProxies, sourceReportCsv);
             GroupEnd();

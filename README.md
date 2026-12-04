@@ -97,7 +97,7 @@ We keep different kinds of evidence separate. A TLS handshake is useful, but it 
 | `top_ipv6_discovery.txt` | Wider IPv6-capable candidate pool without current Xray success. |
 | `stable.txt` | The selected complete connection profile has appeared in at least three consecutive collection runs. Any missing run resets its presence streak. Persistence is not a promise of reachability. |
 | `curated.txt` | Trusted-source candidates, or candidates that are both stable and TLS-verified. |
-| `everything.txt` | One first-source-priority representative per effective connection profile that survives parsing and safety filters. Distinct protocols, credentials, SNI, transports, and meaningful settings can share an endpoint; cosmetic/local variants are collapsed according to the profile policy. Many entries are not individually verified. |
+| `everything.txt` | One first-source-priority representative per endpoint + secure-authentication node identity that survives parsing and safety filters. Transport, protocol spelling, SNI, paths, display metadata, and client-local settings do not create extra copies. Many entries are not individually verified. |
 
 ### How the ranking stays balanced
 
@@ -107,11 +107,11 @@ Diversity limits are applied to source, provider, hostname, transport, and proto
 
 ### Connection-profile identity and endpoint safety
 
-FastNodes keeps one published entry for each **effective connection profile**, not one entry for each host/port and not one entry for every cosmetic variation of a share link. The first valid occurrence of an effective profile in the configured Sources list wins; later equivalent copies add corroboration but do not replace it.
+FastNodes keeps one published entry for each **node identity**: normalized server/IP + remote port + secure authentication material. It is not keyed by every connection variant or cosmetic share-link difference. The first valid occurrence in the configured Sources list wins; later equivalent copies add corroboration but never replace that winner.
 
-Distinct protocols, credentials, ports, SNI, transports, paths, TLS/REALITY settings, VLESS Encryption, plugins, and other connection-affecting options remain separate even when they share a host and port. Generic DNS and MTU URI options remain significant because client behavior may vary. The identity normalizer collapses display-only labels and equivalent spelling differences such as query ordering, hostname casing, Base64 padding, and omitted-versus-explicit default ports. WireGuard specifically treats Interface Address, DNS, MTU, and PersistentKeepalive as local client preferences; private/public/preshared keys, AllowedIPs, and reserved bytes remain identity-bearing. Unknown URI options remain significant unless the collector explicitly knows they are non-connection metadata.
+Authentication material includes protocol user IDs/passwords, Shadowsocks cipher-plus-password, WireGuard private/public/preshared keys, VLESS server-auth material (including REALITY and VLESS Encryption keys), VMess nonzero alter-ID, and protocol-specific obfuscation passwords. Protocol spelling, transport, TLS/SNI, paths, flow, fingerprints, display labels, URI ordering, DNS/MTU options and other client-local settings are ignored by node identity. Different ports, servers, or secure authentication material remain separate. The same rule is used for history, source corroboration, the catalogue, fallback feeds, and output validation.
 
-Endpoint-level safety checks deliberately use the coarser host/port identity. DNS and TCP refusal results can apply to the shared network destination, while alternate effective profiles remain available for independent Xray testing and client export. TLS and Cloudflare edge handshake results are coalesced by endpoint plus effective SNI, because a custom SNI changes the handshake request.
+Endpoint-level safety checks use the same normalized host/port destination. DNS and TCP refusal results apply to the shared network destination. Because source-order selection keeps one authentication-equivalent winner, a later transport/SNI variant does not replace it. TLS and Cloudflare edge handshake results are coalesced by endpoint plus effective SNI because SNI changes the handshake request.
 
 The everything catalogue and its protocol, country, continent, transport, security, VLESS Encryption, and combined-profile categories are projections of the profile-complete catalogue. This applies to all supported protocol families, not just VLESS.
 
@@ -206,7 +206,7 @@ Examples:
 
 **Important:** `ws` and `tcp` are transports, not encryption methods. `security/none` means no *outer* TLS/REALITY layer; a VLESS profile in that feed can still use the independent VLESS Encryption layer. The `mlkem768x25519plus` method is the hybrid ML-KEM-768 + X25519 VLESS Encryption handshake. Its final authentication token can use either X25519 (32 decoded bytes) or ML-KEM-768 (1,184 decoded bytes); both remain within the post-quantum handshake mode, but only the latter uses ML-KEM for the server-authentication key.
 
-All these feeds are projections of the complete profile catalogue. A VLESS WS/no-outer-TLS/ML-KEM profile remains separate from a TCP/TLS or different-credential profile at the same endpoint. The same preservation applies to VMess, Trojan, Shadowsocks, Hysteria, TUIC, AnyTLS, SOCKS, WireGuard, and the other supported families.
+These feeds are projections of the selected node catalogue. Transport and security labels remain useful for browsing, but two entries with the same endpoint and secure authentication collapse to the first source-list winner even when their transport, outer security, SNI, or path differs. Different credentials or server-authentication keys remain separate across all supported protocol families.
 
 ### Big feeds, little pieces
 

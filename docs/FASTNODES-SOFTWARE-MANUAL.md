@@ -581,23 +581,25 @@ This keeps first-source ordering deterministic without treating all configuratio
 
 ## 8.4 Where each identity is used
 
-**Endpoint identity** is used for DNS, address safety, TCP refusal, endpoint reachability grouping, and grouping of probes that genuinely test the same endpoint-level condition.
+**Endpoint identity** is the normalized remote server/IP plus remote port. It is used for DNS, address safety, TCP refusal, endpoint reachability grouping, and probe coalescing.
 
-**Connection-profile identity** is used for the global catalogue, protocol/country/continent/transport/security/VLESS Encryption/combined-profile projections, presence and verification history, Xray candidate records, verified output, top feeds, last-good fallback, and WireGuard exports.
+**Node identity** is the endpoint plus secure authentication material: user ID/password, cipher-plus-password, private/public/preshared keys, REALITY authentication fields, VLESS server-auth material, VMess nonzero alter-ID, or protocol-specific obfuscation password. It deliberately excludes protocol spelling, transport, TLS/SNI, paths, flow, display names, and client-local settings. The first valid entry in configured source-list order wins. Later equivalent entries can add source corroboration but never replace that winner.
 
-TLS handshake requests are coalesced by endpoint plus effective SNI, because a different SNI is a different handshake request. Cloudflare edge probes use the same endpoint-plus-effective-SNI identity. Xray full-round-trip probes are profile-specific; the bounded selector permits up to two distinct profiles per endpoint in one run.
+The same node identity drives the global catalogue, history, source-health association counts, verified feeds, Top selection, last-good fallback, and WireGuard exports. A different transport or SNI on the same endpoint and with the same authentication is therefore not a separate node. The first source's configuration is the one kept and tested.
 
-DNS remains active for address safety, GeoIP, and IPv4/IPv6 classification. It does not replace either advertised identity.
+TLS handshake requests can still be coalesced by endpoint plus effective SNI because SNI changes the actual handshake request. Cloudflare edge probes use that same endpoint-plus-effective-SNI probe key. These are probe keys, not another public deduplication layer.
+
+DNS remains active for address safety, GeoIP, and IPv4/IPv6 classification. DNS answers do not change the advertised server/IP part of node identity.
 
 ## 8.5 History migration
 
-Presence, TLS, and Xray streaks are keyed by effective connection profile. Prior history may have been produced under a coarser endpoint key or an earlier, broader profile key; neither maps one-to-one to the refined effective-profile key. The collector does not guess which profile should inherit a shared or broader history record. The connection-profile-v3 marker triggers the existing one-time identity migration allowance. Old records age out through the missed-run grace period, while new effective-profile histories rebuild. A profile still needs three consecutive appearances to enter stable.txt. The separate source-health trend history is also identity-version-scoped: a policy change resets its 14-run window so endpoint-level history is not mixed with connection-profile-level counts.
+Presence, TLS, and Xray streaks are keyed by the endpoint-auth node identity. The prior endpoint/profile histories do not map one-to-one to this simpler key, so FastNodes does not guess which old record should inherit a new node's streak. The `endpoint-auth-v1` marker triggers the existing one-time identity migration allowance. Old records age out through the missed-run grace period while node-level history rebuilds. A node still needs three consecutive appearances to enter stable.txt. Source-health trend history is also identity-version-scoped: the 14-run window resets so old profile-variant counts are not mixed with endpoint-auth node counts.
 
 ## 8.6 Independent validation
 
-The Python output validator independently reconstructs effective profile identity from generated share links. It rejects exact or semantic duplicates of the same effective configuration, but accepts distinct profiles on the same endpoint. Opaque formats are decoded when necessary. WireGuard YAML and .conf validation excludes known client-local settings from duplicate identity while still validating and retaining those settings in the exported files.
+The Python output validator independently reconstructs the same normalized endpoint + secure-authentication identity from generated share links. It rejects entries that duplicate a node, even when protocol names, transports, SNI, paths, or display labels differ. WireGuard YAML and .conf use the same endpoint and key material; routes, reserved bytes, addresses, DNS, MTU, and keepalive do not create another node.
 
-Keep the validator aligned with the C# profile canonicalizer. Add regression fixtures whenever a new share-link format or connection-affecting option is introduced. Never weaken endpoint safety checks as part of profile deduplication.
+Keep the validator aligned with the C# node-identity builder. Add a regression fixture whenever a new share-link format introduces authentication material. Never weaken endpoint safety checks as part of node deduplication.
 ---
 
 # 9. Network safety and filtering
@@ -880,9 +882,9 @@ A stable profile is not necessarily reachable now. Stability means repeated pres
 
 ## 12.3 History migration and identity changes
 
-History keys are hashes of the normalized complete connection profile, including protocol and connection settings.
+History keys hash the normalized remote endpoint and authentication material. They do not include protocol spelling, transport, TLS/SNI, paths, flow, display metadata, or local client settings.
 
-The prior published snapshot used the older endpoint-identity policy, and any intermediate profile-identity history may have been produced under a broader key that retained client-local variants. Neither history format maps one-to-one to the refined effective-profile key, so the collector deliberately does not guess which variant should inherit prior streaks. The connection-profile-v3 marker activates the existing one-time migration allowance. Old records age out through the missed-run grace period, while new effective-profile histories rebuild. The first successful production collection under this policy can therefore legitimately report fewer stable nodes: each effective profile needs three consecutive appearances before entering `stable.txt`. Until stability rebuilds, `curated.txt` may rely more heavily on its trusted-source path.
+The previous endpoint/profile histories do not map one-to-one to the endpoint-auth node key. The `endpoint-auth-v1` marker activates the existing one-time migration allowance. Old records age out through the missed-run grace period, while node-level histories rebuild. The first successful production collection under this policy can therefore legitimately report fewer stable nodes: each selected node needs three consecutive appearances before entering `stable.txt`. Until stability rebuilds, `curated.txt` may rely more heavily on its trusted-source path.
 
 ## 12.4 Verified snapshot rotation
 
@@ -964,9 +966,9 @@ Current hard checks include:
 - `top.txt` must exist and meet its 100-line minimum.
 - Every individual file must remain below the configured 90 MiB ceiling.
 - Under the same identity policy, Everything must retain at least 65% of its prior line count.
-- When the persisted identity marker changes to `connection-profile-v3`, the first transition run uses a migration-only 35% retention floor instead of 65%. This covers the dedup refinement that coalesces known client-local variants previously counted as separate connection profiles. The absolute 10,000-line minimum, top-feed minimum, file-size ceiling, generated-subscription validation, and final Cloudflare/WARP audit remain active.
+- When the persisted identity marker changes to `endpoint-auth-v1`, the first transition run uses a migration-only 35% retention floor instead of 65%. This covers the simpler endpoint + secure-auth identity that collapses protocol, transport, SNI, path, display, and local-option variants when they share the same remote server and authentication. The absolute 10,000-line minimum, top-feed minimum, file-size ceiling, generated-subscription validation, and final Cloudflare/WARP audit remain active.
 
-The workflow writes the current identity marker before the health check but publishes it only with a fully validated output snapshot. If the run fails before publication, the previous marker on `outputs` is unchanged and the migration allowance remains pending. After a successful publication under `connection-profile-v3`, the normal 65% floor applies to every subsequent same-policy run.
+The workflow writes the current identity marker before the health check but publishes it only with a fully validated output snapshot. If the run fails before publication, the previous marker on `outputs` is unchanged and the migration allowance remains pending. After a successful publication under `endpoint-auth-v1`, the normal 65% floor applies to every subsequent same-policy run.
 
 Large reductions in secondary categories such as stable, curated, IPv4, IPv6, and top IPv6 remain warnings rather than automatic failures. They still require review: the first profile-history run can legitimately have no stable nodes, and the curated feed can contract until history rebuilds. See [the production review for 29 November 2026](PRODUCTION-REVIEW-2026-11-29.md) for the first post-migration collection data.
 

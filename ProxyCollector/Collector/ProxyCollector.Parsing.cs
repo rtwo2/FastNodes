@@ -381,16 +381,15 @@ namespace ProxyCollector.Collector
                 string presharedKey = q.GetValueOrDefault("psk",
                     q.GetValueOrDefault("presharedkey", ""));
 
-                // Flow and obfs-password are preserved in the complete profile key
-                // and used to build the outbound; they intentionally do not change the
-                // coarse host+port endpoint identity.
+                // Flow remains available for outbound construction. Only obfs-password
+                // is authentication material; other transport settings do not split nodes.
                 string flow = q.GetValueOrDefault("flow", "");
                 string obfsPwd = scheme is "hysteria" or "hysteria2" or "hy2"
                     ? q.GetValueOrDefault("obfs-password", "") : "";
 
                 // Hysteria v1 puts its auth token in a query param ("auth"), not userinfo —
                 // unlike Hysteria2/TUIC/etc. which use the normal "user@host" position.
-                // Preserve it in the original link for profile identity and outbound construction.
+                // Preserve it in the original link for node identity and outbound construction.
                 string cred = Uri.UnescapeDataString(uri.UserInfo ?? "");
                 if (string.IsNullOrEmpty(cred) && scheme == "hysteria")
                     cred = q.GetValueOrDefault("auth", "");

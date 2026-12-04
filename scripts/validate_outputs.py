@@ -671,61 +671,57 @@ def validate_lines(path: pathlib.Path) -> tuple[int, int]:
             if not port or not (1 <= int(port.group(1)) <= 65535):
                 raise ValidationError(f"{path}: YAML proxy entry {index} has invalid port")
 
-            # Display names are labels, not identity. Preserve all settings and
-            # credentials so alternate profiles on the same endpoint remain valid.
-            # YAML mapping-key order is not semantically significant. Normalize
-            # top-level directives as a sorted mapping while preserving nested list
-            # order (notably AmneziaWG reserved bytes).
-            normalized_fields: list[tuple[str, str, tuple[str, ...]]] = []
-            current_key: str | None = None
-            current_value = ""
-            current_children: list[str] = []
-            field_indent: int | None = None
-
-            def flush_field() -> None:
-                nonlocal current_key, current_value, current_children
-                local_wireguard_settings = {
-                    "ip", "address", "dns", "mtu", "persistent-keepalive", "keepalive"
-                }
-                if current_key is not None and current_key != "name" and not (
-                    actual_type == "wireguard" and current_key in local_wireguard_settings
-                ):
-                    normalized_fields.append(
-                        (current_key, current_value, tuple(current_children))
-                    )
-                current_key = None
-                current_value = ""
-                current_children = []
-
+            # Public identity is deliberately small: endpoint + secure auth fields.
+            # Ignore protocol label, transport, TLS/SNI, paths, local preferences,
+            # display names, routing and generic client options.
+            key_map = {
+                "private-key": "credential", "private_key": "credential", "privatekey": "credential",
+                "uuid": "credential", "id": "credential", "username": "credential",
+                "user": "credential", "password": "credential", "auth": "credential",
+                "token": "credential", "client-id": "credential", "client_id": "credential",
+                "psk": "preshared-key", "preshared-key": "preshared-key",
+                "preshared_key": "preshared-key", "public-key": "public-key",
+                "public_key": "public-key", "publickey": "public-key",
+                "pbk": "public-key", "sid": "short-id", "short-id": "short-id",
+                "short_id": "short-id", "encryption": "encryption",
+                "obfs-password": "obfs-password", "obfs_password": "obfs-password",
+                "alter-id": "alter-id", "alter_id": "alter-id", "aid": "alter-id",
+            }
+            extracted: dict[str, list[str]] = {}
             for raw in block.splitlines():
-                stripped = raw.strip()
-                if not stripped or stripped.startswith("#"):
+                pair = re.match(r"^\\s*([A-Za-z0-9_-]+)\\s*:\\s*(.*?)\\s*(?:#.*)?$", raw)
+                if not pair:
                     continue
-                if re.match(r"^-?\s*name\s*:", stripped, re.IGNORECASE):
+                field, raw_value = pair.group(1).lower(), pair.group(2).strip().strip("'\\\"")
+                identity_field = key_map.get(field)
+                if not identity_field or not raw_value:
                     continue
-                indent = len(raw) - len(raw.lstrip(" \t"))
-                pair = re.match(r"^([A-Za-z0-9_-]+)\s*:\s*(.*)$", stripped)
-                if pair and (field_indent is None or indent <= field_indent):
-                    flush_field()
-                    if field_indent is None:
-                        field_indent = indent
-                    current_key = pair.group(1).lower()
-                    current_value = re.sub(r"\s+", " ", pair.group(2).strip())
-                elif current_key is not None:
-                    current_children.append(re.sub(r"\s+", " ", stripped))
-                else:
-                    normalized_fields.append(("raw", re.sub(r"\s+", " ", stripped), ()))
-            flush_field()
-            profile_fields = tuple(sorted(normalized_fields))
+                if identity_field == "encryption" and raw_value.lower() == "none":
+                    continue
+                extracted.setdefault(identity_field, []).append(raw_value)
+
+            cipher = re.search(r"(?m)^\\s*cipher\\s*:\\s*([^#\\n]+)", block, re.IGNORECASE)
+            password = re.search(r"(?m)^\\s*password\\s*:\\s*([^#\\n]+)", block, re.IGNORECASE)
+            if cipher and password:
+                cipher_value = cipher.group(1).strip().strip("'\\\"")
+                password_value = password.group(1).strip().strip("'\\\"")
+                credentials = extracted.setdefault("credential", [])
+                credentials[:] = [value for value in credentials if value != password_value]
+                credentials.append(cipher_value + ":" + password_value)
+
+            authentication = tuple(
+                f"{field}:{value}"
+                for field in sorted(extracted)
+                for value in extracted[field]
+            )
             identity = (
-                _normalize_identity_host(server.group(1).strip().strip("'\"")),
+                _normalize_identity_host(server.group(1).strip().strip("'\\\"")),
                 int(port.group(1)),
-                actual_type,
-                profile_fields,
+                authentication,
             )
             if identity in seen_profiles:
                 raise ValidationError(
-                    f"{path}: YAML proxy entry {index} duplicates WireGuard profile "
+                    f"{path}: YAML proxy entry {index} duplicates node identity "
                     f"entry {seen_profiles[identity]}"
                 )
             seen_profiles[identity] = index
@@ -1584,15 +1580,20 @@ def self_test() -> None:
             raise ValidationError("self-test failed to preserve a different WireGuard key")
         different_key_path.unlink(missing_ok=True)
 
-        # Peer reserved bytes affect the handshake and remain identity material.
+        # Reserved bytes do not participate in endpoint/authentication identity.
         different_reserved = valid_conf.replace(
-            "AllowedIPs = 0.0.0.0/0, ::/0\n",
-            "AllowedIPs = 0.0.0.0/0, ::/0\nReserved = 1, 2, 4\n"
+            "AllowedIPs = 0.0.0.0/0, ::/0\\n",
+            "AllowedIPs = 0.0.0.0/0, ::/0\\nReserved = 1, 2, 4\\n"
         )
         different_reserved_path = wg_dir / "different-reserved.conf"
         different_reserved_path.write_text(different_reserved, encoding="utf-8")
-        if validate_wireguard_confs(root) != 2:
-            raise ValidationError("self-test failed to preserve different WireGuard reserved bytes")
+        try:
+            validate_wireguard_confs(root)
+        except ValidationError as exc:
+            if "duplicate WireGuard profile" not in str(exc):
+                raise
+        else:
+            raise ValidationError("self-test failed to collapse WireGuard reserved-byte variants")
         different_reserved_path.unlink(missing_ok=True)
 
         exact_duplicate_path = wg_dir / "exact-duplicate.conf"

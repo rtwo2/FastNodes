@@ -312,23 +312,23 @@ def self_test() -> None:
         persisted = json.loads(history.read_text(encoding="utf-8"))
         assert len(persisted["snapshots"]) == 3
 
-        # Identity-policy changes invalidate comparisons across host+port and
-        # complete-profile counts. Legacy history without a marker must reset too.
+        # Identity-policy changes invalidate comparisons across old endpoint/profile
+        # counts and the new endpoint-auth node counts. Legacy history without a marker resets too.
         migrated = process(source_csv, history, output, captured_at="2026-01-04T00:00:00Z",
-                           identity_version="connection-profile-v3")
+                           identity_version="endpoint-auth-v1")
         assert migrated["identity_reset"] and migrated["snapshot_count"] == 1, migrated
         migrated_history = json.loads(history.read_text(encoding="utf-8"))
-        assert migrated_history["identity_version"] == "connection-profile-v3"
-        assert migrated_history["snapshots"][0]["identity_version"] == "connection-profile-v3"
+        assert migrated_history["identity_version"] == "endpoint-auth-v1"
+        assert migrated_history["snapshots"][0]["identity_version"] == "endpoint-auth-v1"
         with output.open("r", encoding="utf-8", newline="") as stream:
             migrated_rows = list(csv.DictReader(stream))
-        assert migrated_rows and {row["identity_version"] for row in migrated_rows} == {"connection-profile-v3"}
+        assert migrated_rows and {row["identity_version"] for row in migrated_rows} == {"endpoint-auth-v1"}
 
         same_policy = process(source_csv, history, output, captured_at="2026-01-05T00:00:00Z",
-                              identity_version="connection-profile-v3")
+                              identity_version="endpoint-auth-v1")
         assert not same_policy["identity_reset"] and same_policy["snapshot_count"] == 2, same_policy
         changed_policy = process(source_csv, history, output, captured_at="2026-01-06T00:00:00Z",
-                                  identity_version="connection-profile-v4")
+                                  identity_version="endpoint-auth-v2")
         assert changed_policy["identity_reset"] and changed_policy["snapshot_count"] == 1, changed_policy
         print("Source-health trend self-tests passed: legacy compatibility, identity-version resets, removed feeds, unparsed/rejected content, provider failures, corroborating-only and overlap-only feeds, repeated zero contribution and useful sources.")
 

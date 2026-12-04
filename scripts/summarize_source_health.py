@@ -116,7 +116,7 @@ def render(csv_path: pathlib.Path) -> str:
     lines += ["", "## Source concentration", "",
               "Concentration is based on first-contributor unique counts grouped by upstream repository/host. "
               "It is a review signal, not proof that a feed is redundant or unhealthy. The counts reflect first-winner "
-              "effective connection profiles before downstream network-safety and publication filters.", "",
+              "endpoint-auth node identities before downstream network-safety and publication filters.", "",
               f"- Largest first-winner group: **{cell(largest_group_name)}** — **{largest_share:.1%}** of attributed unique configurations",
               f"- Top three groups combined: **{top_three_share:.1%}**"]
     if largest_share > 0.25:

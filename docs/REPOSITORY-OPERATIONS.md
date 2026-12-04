@@ -104,8 +104,9 @@ generated-subscription validation, and final Cloudflare/WARP audit are not bypas
 After a validated snapshot containing `endpoint-auth-v1` is published,
 the normal 65% retention floor applies again. If the run fails before publication,
 the old marker remains on `outputs` and the migration allowance remains pending.
-The currently published snapshot is still `connection-profile-v3`
-baseline until a full run passes every validation and publication gate.
+Run #1228 published the `endpoint-auth-v1` marker. Subsequent runs with the
+same identity policy use the normal 65% retention floor; check the published marker
+and output-health report before assuming a migration allowance remains pending.
 
 Do not delete the baseline, reset history, or lower the normal threshold merely to
 silence a failed collection. Review the saved output-health report and identity

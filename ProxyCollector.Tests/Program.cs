@@ -2645,6 +2645,15 @@ internal static class Program
             "corroboration-based attribution maintains the configured source cap");
         Checks.Equal(0, corroboratedSourceDiagnostics.SourceCapBlockedCandidates,
             "valid corroborating sources prevent artificial source-cap underfill");
+        var corroboratedIpv6Links = corroboratedSourceCandidates
+            .Select(x => x.Link).ToHashSet(StringComparer.Ordinal);
+        var corroboratedSourceIpv6Top = CollectorType.SelectTopIpv6Profiles(
+            corroboratedSourceCandidates, corroboratedIpv6Links, maxCount: 4);
+        Checks.Equal(4, corroboratedSourceIpv6Top.Count,
+            "IPv6 Top selection also uses corroborating source groups to avoid first-winner quota underfill");
+        Checks.Equal(4, corroboratedSourceIpv6Top.Select(x => x.SelectionSourceGroup)
+                .Distinct(StringComparer.OrdinalIgnoreCase).Count(),
+            "IPv6 Top quota attribution leaves each original first-source group unchanged");
 
         var duplicateProfiles = new[]
         {

@@ -4109,7 +4109,8 @@ namespace ProxyCollector.Collector
             string password = GetJsonString(ob, "password");
             if ((username.Length == 0) != (password.Length == 0)) return null;
 
-            bool tls = ob.TryGetProperty("tls", out var tlsElement) &&
+            JsonElement tlsElement = default;
+            bool tls = ob.TryGetProperty("tls", out tlsElement) &&
                 tlsElement.ValueKind == JsonValueKind.Object &&
                 tlsElement.TryGetProperty("enabled", out var enabled) &&
                 enabled.ValueKind == JsonValueKind.True;

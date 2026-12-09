@@ -341,14 +341,14 @@ def self_test():
         diagnostics = root / "diagnostics"
         diagnostics.mkdir()
         (diagnostics / "source-health-trends.csv").write_text(
-            "url,classification\\n"
-            "https://rahi-eq3.pages.dev/sub.txt,contributing\\n"
-            "https://trojanvmess.pages.dev/feed,monitor\\n"
-            "https://v2.alicivil.workers.dev,contributing\\n",
+            "url,classification\n"
+            "https://rahi-eq3.pages.dev/sub.txt,contributing\n"
+            "https://trojanvmess.pages.dev/feed,monitor\n"
+            "https://v2.alicivil.workers.dev,contributing\n",
             encoding="utf-8",
         )
         (root / "everything.txt").write_text(
-            "vless://uuid@api.pages.dev:443#real-proxy-endpoint\\n", encoding="utf-8"
+            "vless://uuid@api.pages.dev:443#real-proxy-endpoint\n", encoding="utf-8"
         )
         hits = audit(root, ranges)
         assert len(hits) == 1 and "everything.txt:1" in hits[0], hits

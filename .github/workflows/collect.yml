@@ -1320,6 +1320,20 @@ jobs:
             # Keep both at the tail until FastNodes source-health history confirms contribution.
             https://raw.githubusercontent.com/BlacKSnowDot0/Proxy-Pulse/main/all.txt
             https://raw.githubusercontent.com/LitportNet/free-proxy-list/main/proxies/all.txt
+            # 9 Dec 2026: selected additional independent feeds from proxy-scraper.de's hourly benchmark.
+            # Denisyoya: largest passed count (2,745/run); 5-minute refreshed typed aggregate.
+            # noctiro: 856 passed/run; 6-hour refreshed typed HTTP/HTTPS/SOCKS aggregate.
+            # Ch4120N: 419 passed/run, 16.7% share; 20-minute typed aggregate.
+            # SoraaaID: 321 passed/run, 32.2% share; three protocol-specific feeds, refreshed every 5 minutes.
+            # ProxyScrape: 313 passed/run, 16.4% share; server-cron updated typed aggregate.
+            # All additions remain at the tail pending FastNodes' own contribution history.
+            https://raw.githubusercontent.com/Denisyoya/Proxy-List-Gamt/main/results/txt/all.txt
+            https://raw.githubusercontent.com/noctiro/getproxy/master/file/all.txt
+            https://raw.githubusercontent.com/Ch4120N/Ch4120N-Proxy-List/master/proxies/all.txt
+            https://raw.githubusercontent.com/SoraaaID/proxy-scraper/main/http.txt
+            https://raw.githubusercontent.com/SoraaaID/proxy-scraper/main/socks4.txt
+            https://raw.githubusercontent.com/SoraaaID/proxy-scraper/main/socks5.txt
+            https://raw.githubusercontent.com/ProxyScrape/free-proxy-list/main/proxies/all/data.txt
       - name: Record current endpoint-auth node identity policy
         if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}
         shell: bash

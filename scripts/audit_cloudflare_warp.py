@@ -11,6 +11,8 @@ ENDPOINT_DOMAINS = ("cloudflare.com", "cloudflareclient.com", "workers.dev", "pa
 TRANSPORT_SERVICE_DOMAINS = ("cloudflareclient.com", "workers.dev", "pages.dev", "trycloudflare.com")
 MIN_IPV4_PREFIXES = 10
 MIN_IPV6_PREFIXES = 5
+# These reports contain upstream source-feed URLs, not published proxy endpoints.
+NON_PROXY_DIAGNOSTIC_FILES = {"source-health.csv", "source-health-trends.csv"}
 
 def decode_text(value):
     value = html.unescape(str(value or ""))
@@ -333,12 +335,30 @@ def self_test():
         else:
             raise AssertionError("IPv4 prefixes in the IPv6 range file were accepted")
 
+    # Source-health reports contain upstream feed URLs, not subscriber endpoints.
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        diagnostics = root / "diagnostics"
+        diagnostics.mkdir()
+        (diagnostics / "source-health-trends.csv").write_text(
+            "url,classification\\n"
+            "https://rahi-eq3.pages.dev/sub.txt,contributing\\n"
+            "https://trojanvmess.pages.dev/feed,monitor\\n"
+            "https://v2.alicivil.workers.dev,contributing\\n",
+            encoding="utf-8",
+        )
+        (root / "everything.txt").write_text(
+            "vless://uuid@api.pages.dev:443#real-proxy-endpoint\\n", encoding="utf-8"
+        )
+        hits = audit(root, ranges)
+        assert len(hits) == 1 and "everything.txt:1" in hits[0], hits
+
     print("Cloudflare/WARP audit self-tests passed.")
 
 def audit(output_dir, ranges):
     hits = []
     for path in sorted(pathlib.Path(output_dir).rglob("*")):
-        if not path.is_file() or path.name.lower() == "source-health.csv":
+        if not path.is_file() or path.name.lower() in NON_PROXY_DIAGNOSTIC_FILES:
             continue
         if "cloudflare" in path.name.lower():
             hits.append("%s: Cloudflare-labelled output filename" % path)

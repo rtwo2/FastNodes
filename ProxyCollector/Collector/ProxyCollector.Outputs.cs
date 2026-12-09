@@ -115,7 +115,11 @@ namespace ProxyCollector.Collector
             LogSuccess($"Saved stable.txt ({stable.Count}) — present ≥{StableMinRuns} consecutive runs" +
                        (stablePartCount > 1 ? $"; split into {stablePartCount} parts" : ""));
 
-            var tlsVerified = SelectCatalogueProfilesForCategory(catalogueProfiles, x => x.TlsVerified);
+            var tlsVerified = catalogueProfiles.Where(x => x.TlsVerified)
+                .OrderByDescending(x => x.Score)
+                .ThenByDescending(x => x.VerifiedStreak)
+                .ThenBy(x => x.SourceOrder)
+                .ToList();
             int tlsPartCount = await WriteSubscriptionPartsAsync(
                 Path.Combine(sub, "verified_tls"), tlsVerified.Select(x => x.Link));
             LogSuccess($"Saved verified_tls.txt ({tlsVerified.Count}) — distinct profiles with a current TLS handshake" +
@@ -246,6 +250,15 @@ namespace ProxyCollector.Collector
 
                 await WriteTxt(Path.Combine(sub, "protocols", key), g.ToList());
                 LogSuccess($"  → protocols/{key} ({g.Count()})");
+            }
+
+            // Combined convenience feed; the version-specific files remain separate.
+            var socksProfiles = SelectCatalogueProfilesForCategory(
+                catalogueProfiles, x => NormalizeProto(x.Proto) is "socks" or "socks4" or "socks4a" or "socks5");
+            if (socksProfiles.Count > 0)
+            {
+                await WriteTxt(Path.Combine(sub, "protocols", "socks"), socksProfiles);
+                LogSuccess($"  → protocols/socks ({socksProfiles.Count}; combined SOCKS versions)");
             }
 
             foreach (var g in catalogueProfiles.GroupBy(x => x.CountryCode))
@@ -662,7 +675,7 @@ namespace ProxyCollector.Collector
                 (proto != "wireguard" && !string.IsNullOrWhiteSpace(proxy.Pbk)))
                 return "reality";
             if (security == "tls" ||
-                proto is "trojan" or "hysteria" or "hysteria2" or "tuic" or
+                proto is "trojan" or "https" or "hysteria" or "hysteria2" or "tuic" or
                     "juicity" or "anytls" or "naive")
                 return "tls";
             if (security.Length == 0 || security is "none" or "false" or "0")
@@ -737,11 +750,16 @@ namespace ProxyCollector.Collector
             return score;
         }
 
+        internal static bool IsSourceDiscoveryProtocol(FinalProxy proxy) =>
+            NormalizeProto(proxy.Proto) is "http" or "https" or "socks" or
+                "socks4" or "socks4a" or "socks5";
+
         internal static List<FinalProxy> RankTopCandidates(IEnumerable<FinalProxy> proxies) =>
             proxies
                 .Where(x => x.XrayVerified || x.TlsVerified || x.EdgeVerified || x.IranTested ||
                     x.IsStable || x.SourceCount >= 2 ||
-                    (IsTopProbeLimitedProtocol(x) && x.SourceCount > 0))
+                    (IsTopProbeLimitedProtocol(x) && x.SourceCount > 0) ||
+                    (IsSourceDiscoveryProtocol(x) && x.SourceCount > 0))
                 .OrderBy(GetTopEvidenceLane)
                 .ThenByDescending(CalculateTopSelectionScore)
                 .ThenByDescending(x => x.SourceCount)
@@ -753,7 +771,8 @@ namespace ProxyCollector.Collector
             proxies
                 .Where(x => x.XrayVerified || x.TlsVerified || x.EdgeVerified || x.IranTested ||
                     x.IsStable || x.SourceCount >= 2 ||
-                    (IsTopProbeLimitedProtocol(x) && x.SourceCount > 0))
+                    (IsTopProbeLimitedProtocol(x) && x.SourceCount > 0) ||
+                    (IsSourceDiscoveryProtocol(x) && x.SourceCount > 0))
                 .OrderBy(GetTopEvidenceLane)
                 .ThenByDescending(CalculateTopSelectionScore)
                 .ThenByDescending(x => x.SourceCount)
@@ -1120,7 +1139,9 @@ namespace ProxyCollector.Collector
         internal static List<FinalProxy> SelectCatalogueProfilesForCategory(
             IEnumerable<FinalProxy> catalogueProfiles,
             Func<FinalProxy, bool> predicate)
-            => catalogueProfiles.Where(predicate).ToList();
+            // Every ordinary category inherits configured source priority. Top and
+            // verification feeds apply their own ranking after this catalogue projection.
+            => catalogueProfiles.OrderBy(x => x.SourceOrder).Where(predicate).ToList();
 
         internal static string GetCanonicalEndpointKey(FinalProxy proxy)
         {
@@ -1850,7 +1871,8 @@ namespace ProxyCollector.Collector
                     string key = group.Key?.Trim() ?? "";
                     return key.Length > 0 &&
                         !key.Equals("unknown", StringComparison.OrdinalIgnoreCase) &&
-                        !key.Equals("wireguard", StringComparison.OrdinalIgnoreCase);
+                        !key.Equals("wireguard", StringComparison.OrdinalIgnoreCase) &&
+                        !key.Equals("socks", StringComparison.OrdinalIgnoreCase);
                 })
                 .ToList();
 

@@ -362,12 +362,25 @@ namespace ProxyCollector.Collector
                 // Per-scheme default port when the link omits one — "socks5://host" means
                 // 1080, not 443. Uri.Port is -1 when the link carries no port.
                 int p = uri.Port > 0 ? uri.Port
-                    : scheme switch { "socks" or "socks5" or "socks4" => 1080,
+                    : scheme switch { "socks" or "socks5" or "socks4" or "socks4a" => 1080,
                                       "brook" => 9999, "snell" => 61825,
                                       "wireguard" or "wg" => 51820, _ => 443 };
                 if (string.IsNullOrEmpty(h) || h == "0.0.0.0") return null;
 
                 var q = ParseQuery(uri.Query);
+                if (scheme is "http" or "https")
+                {
+                    // HTTP(S) share links must be explicit proxy endpoints, not website
+                    // or subscription URLs. Only a host:port authority, root path, and
+                    // optional HTTPS SNI can be represented by this URI form.
+                    if (!HasExplicitSharePort(baseLink) ||
+                        uri.AbsolutePath != "/" ||
+                        (scheme == "http" && q.Count > 0) ||
+                        (scheme == "https" && q.Keys.Any(key =>
+                            !key.Equals("sni", StringComparison.OrdinalIgnoreCase))))
+                        return null;
+                }
+
                 string sec  = q.GetValueOrDefault("security", "");
                 if (sec.Equals("none", StringComparison.OrdinalIgnoreCase)) sec = ""; // "security=none" and no security param at all mean the same thing
                 string net  = q.GetValueOrDefault("type", "tcp");
@@ -390,9 +403,37 @@ namespace ProxyCollector.Collector
                 // Hysteria v1 puts its auth token in a query param ("auth"), not userinfo —
                 // unlike Hysteria2/TUIC/etc. which use the normal "user@host" position.
                 // Preserve it in the original link for node identity and outbound construction.
-                string cred = Uri.UnescapeDataString(uri.UserInfo ?? "");
+                string rawUserInfo = uri.GetComponents(UriComponents.UserInfo, UriFormat.UriEscaped);
+                string cred;
+                if (scheme is "http" or "https" or "socks" or "socks5")
+                {
+                    cred = "";
+                    if (rawUserInfo.Length > 0)
+                    {
+                        int separator = rawUserInfo.IndexOf(':');
+                        if (separator <= 0) return null;
+                        string username = Uri.UnescapeDataString(rawUserInfo[..separator]);
+                        string password = Uri.UnescapeDataString(rawUserInfo[(separator + 1)..]);
+                        if (username.Length == 0 || username.Contains(':') ||
+                            username.Any(char.IsControl))
+                            return null;
+                        if ((scheme is "socks" or "socks5") && password.Length == 0)
+                            return null;
+                        cred = username + ":" + password;
+                    }
+                }
+                else if (scheme is "socks4" or "socks4a")
+                {
+                    if (rawUserInfo.Contains(':')) return null;
+                    cred = Uri.UnescapeDataString(rawUserInfo);
+                }
+                else
+                {
+                    cred = Uri.UnescapeDataString(uri.UserInfo ?? "");
+                }
                 if (string.IsNullOrEmpty(cred) && scheme == "hysteria")
                     cred = q.GetValueOrDefault("auth", "");
+                if (scheme == "https") sec = "tls";
 
                 // Decode the advertised WireGuard endpoint from its actual tunnel payload;
                 // imported links can contain a stale placeholder URI authority.
@@ -447,6 +488,30 @@ namespace ProxyCollector.Collector
                 };
             }
             catch { return null; }
+        }
+
+        private static bool HasExplicitSharePort(string value)
+        {
+            int schemeEnd = value.IndexOf("://", StringComparison.Ordinal);
+            if (schemeEnd < 0) return false;
+            int authorityStart = schemeEnd + 3;
+            int authorityEnd = value.IndexOfAny(new[] { '/', '?', '#' }, authorityStart);
+            if (authorityEnd < 0) authorityEnd = value.Length;
+            string authority = value[authorityStart..authorityEnd];
+            int userInfoEnd = authority.LastIndexOf('@');
+            if (userInfoEnd >= 0) authority = authority[(userInfoEnd + 1)..];
+
+            if (authority.StartsWith("[", StringComparison.Ordinal))
+            {
+                int close = authority.IndexOf(']');
+                return close > 0 && close + 1 < authority.Length &&
+                    authority[close + 1] == ':' &&
+                    IsValidSharePort(authority[(close + 2)..]);
+            }
+
+            int colon = authority.LastIndexOf(':');
+            return colon > 0 && authority.IndexOf(':') == colon &&
+                IsValidSharePort(authority[(colon + 1)..]);
         }
 
         private static bool IsValidMieruPortBinding(string? value, out int firstPort)
@@ -1086,7 +1151,7 @@ namespace ProxyCollector.Collector
             string scheme = NormalizeProto(protocol ?? "");
             bool implicitTls =
                 ((scheme is "vless" or "vmess") && IsSecurityTlsEnabled(security)) ||
-                scheme is "trojan" or "hysteria" or "hysteria2" or "tuic" or
+                scheme is "trojan" or "https" or "hysteria" or "hysteria2" or "tuic" or
                     "juicity" or "anytls" or "naive";
 
             return implicitTls ? NormalizeIdentityHost(endpointHost) : "";

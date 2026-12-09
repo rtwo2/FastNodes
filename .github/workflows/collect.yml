@@ -1311,6 +1311,8 @@ jobs:
             # New/untracked feeds are retained after history-backed sources until sufficient observations exist.
             https://robin.victoriacross.ir
             https://v2.alicivil.workers.dev
+            # Hourly checked HTTP/SOCKS aggregate; FastNodes imports its SOCKS4/SOCKS5 URI records.
+            https://raw.githubusercontent.com/maximilianfeix/free-proxy-list/main/all.txt
       - name: Record current endpoint-auth node identity policy
         if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}
         shell: bash

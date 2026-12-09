@@ -121,8 +121,9 @@ paths, confirming they are deleted rather than temporarily unavailable:
 
 Only these nine missing files were removed. The other 51 configured
 `10Dream/sub-mod` URLs, including its split feeds and still-present protocol
-exports, remain in their original positions. This is a path-level availability
-cleanup, not a repository-wide source removal or a change to source priority.
+exports, remain configured. Their positions are refreshed by the source-priority
+review below; this is a path-level availability cleanup, not a repository-wide
+source removal.
 
 The AetrisVPN GitVerse URL was intentionally retained. Its 429 response is
 rate limiting, not a confirmed missing resource; prior source-health evidence

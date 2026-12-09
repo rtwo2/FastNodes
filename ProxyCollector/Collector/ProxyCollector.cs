@@ -4465,8 +4465,14 @@ namespace ProxyCollector.Collector
                     string auth = user.Length == 0 ? "" :
                         Uri.EscapeDataString(user) + ":" + Uri.EscapeDataString(pass) + "@";
                     string scheme = tls ? "https" : "http";
-                    string query = tls && sni.Length > 0
-                        ? "?sni=" + Uri.EscapeDataString(sni) : "";
+                    var httpQuery = new List<string>();
+                    if (tls)
+                    {
+                        Q("sni", sni);
+                        Q("fp", fp);
+                        Q("alpn", alpn);
+                    }
+                    string query = httpQuery.Count > 0 ? "?" + string.Join("&", httpQuery) : "";
                     return $"{scheme}://{auth}{uriServer}:{port}{query}#{remark}";
                 }
                 case "socks5" or "socks" or "socks4" or "socks4a":

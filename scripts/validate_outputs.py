@@ -555,7 +555,8 @@ def semantic_node_identity(line: str) -> tuple | None:
                 if scheme in {"http", "https"}:
                     if parsed.port is None or parsed.path not in {"", "/"}:
                         return None
-                    if any(key.lower() != "sni" for key, _value in parse_qsl(parsed.query, keep_blank_values=True)):
+                    if any(key.lower() not in {"sni", "fp", "alpn"}
+                           for key, _value in parse_qsl(parsed.query, keep_blank_values=True)):
                         return None
                 port = parsed.port if parsed.port is not None else defaults.get(scheme, 443)
                 if not 1 <= port <= 65535:

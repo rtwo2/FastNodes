@@ -377,7 +377,7 @@ namespace ProxyCollector.Collector
                         uri.AbsolutePath != "/" ||
                         (scheme == "http" && q.Count > 0) ||
                         (scheme == "https" && q.Keys.Any(key =>
-                            !key.Equals("sni", StringComparison.OrdinalIgnoreCase))))
+                            key is not ("sni" or "fp" or "alpn"))))
                         return null;
                 }
 

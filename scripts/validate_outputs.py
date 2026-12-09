@@ -555,8 +555,11 @@ def semantic_node_identity(line: str) -> tuple | None:
                 if scheme in {"http", "https"}:
                     if parsed.port is None or parsed.path not in {"", "/"}:
                         return None
+                    query_items = parse_qsl(parsed.query, keep_blank_values=True)
+                    if scheme == "http" and query_items:
+                        return None
                     if any(key.lower() not in {"sni", "fp", "alpn"}
-                           for key, _value in parse_qsl(parsed.query, keep_blank_values=True)):
+                           for key, _value in query_items):
                         return None
                 port = parsed.port if parsed.port is not None else defaults.get(scheme, 443)
                 if not 1 <= port <= 65535:
@@ -576,7 +579,9 @@ def semantic_node_identity(line: str) -> tuple | None:
                 credential = username + ":" + password
             else:
                 credential = unquote(raw_user_info)
-                if scheme in {"socks4", "socks4a"} and ":" in raw_user_info:
+                if scheme in {"socks4", "socks4a"} and (
+                    ":" in raw_user_info or ":" in credential
+                ):
                     return None
             if scheme == "hysteria" and not credential:
                 credential = params.get("auth", "")

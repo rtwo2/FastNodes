@@ -377,7 +377,8 @@ namespace ProxyCollector.Collector
                         uri.AbsolutePath != "/" ||
                         (scheme == "http" && q.Count > 0) ||
                         (scheme == "https" && q.Keys.Any(key =>
-                            key is not ("sni" or "fp" or "alpn"))))
+                            !new[] { "sni", "fp", "alpn" }.Any(allowed =>
+                                key.Equals(allowed, StringComparison.OrdinalIgnoreCase)))))
                         return null;
                 }
 
@@ -426,6 +427,7 @@ namespace ProxyCollector.Collector
                 {
                     if (rawUserInfo.Contains(':')) return null;
                     cred = Uri.UnescapeDataString(rawUserInfo);
+                    if (cred.Contains(':')) return null;
                 }
                 else
                 {

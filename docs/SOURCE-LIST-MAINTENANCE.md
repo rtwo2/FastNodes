@@ -98,7 +98,86 @@ a guarantee of lasting uniqueness or successful FastNodes Xray verification.
 The next production runs must establish actual advertised, winner and
 corroboration contribution before this feed is reprioritized.
 
-The configured source list now contains 1,195 URLs.
+The configured source list now contains 1,186 URLs.
+
+## Removed stale 10Dream exports (9 December 2026)
+
+The latest collection reported repeated HTTP 404 responses for nine
+`10Dream/sub-mod` exports. The upstream repository's current `main` tree
+(`845effca098d061e1c1ebdae0a1d5f465d459540`) no longer contains any of these
+paths, confirming they are deleted rather than temporarily unavailable:
+
+| Removed export |
+|---|
+| `sub/clash/Delta-Kronecker_ss.yaml` |
+| `sub/base64/Delta-Kronecker_vmess` |
+| `sub/base64/Delta-Kronecker_trojan` |
+| `sub/base64/Delta-Kronecker_ss` |
+| `sub/base64/Delta_Kronecker_vless` |
+| `sub/normal/Delta-Kronecker_trojan` |
+| `sub/normal/Delta-Kronecker_ss` |
+| `sub/normal/Delta_Kronecker_vless` |
+| `sub/normal/Delta-Kronecker_vmess` |
+
+Only these nine missing files were removed. The other 51 configured
+`10Dream/sub-mod` URLs, including its split feeds and still-present protocol
+exports, remain configured. Their positions are refreshed by the source-priority
+review below; this is a path-level availability cleanup, not a repository-wide
+source removal.
+
+The AetrisVPN GitVerse URL was intentionally retained. Its 429 response is
+rate limiting, not a confirmed missing resource; prior source-health evidence
+records 209 parsed configurations, 169 first-winner associations and 33
+corroboration associations. It remains at the existing low-priority tail.
+
+## Source priority refresh (9 December 2026)
+
+The source order was refreshed using the latest completed production collection,
+run #1241 (8 December 2026), and its `source-health.csv` plus the
+14-snapshot `source-health-trends.csv` window ending at 17:09:01 UTC.
+The subsequent run #1242 was cancelled and is not treated as a completed
+production observation.
+
+URL matching canonicalized equivalent GitHub web-raw and
+`raw.githubusercontent.com` forms, plus a trailing slash on root URLs.
+After the nine confirmed-deleted 10Dream paths above were removed, 1,185 of
+the 1,186 configured feeds had history; the new `maximilianfeix` SOCKS
+aggregate is the only feed without observations and remains last.
+The existing `robin.victoriacross.ir` and `v2.alicivil.workers.dev` feeds
+were matched to their historical root-URL records and moved into the
+history-backed ordering rather than treated as untracked.
+
+### Priority calculation
+
+For each history-backed feed, the sort blends the 14-run average with the
+latest snapshot (80% average, 20% latest). Within each part,
+`advertised_unique` receives 75% weight and cross-group `corroborated`
+receives 25%, using `log(1 + count)` so very large feeds do not dominate
+linearly. The score is multiplied by fetch and parse reliability, then
+penalized for unparsed runs, parsed runs with zero advertised identities,
+and nested-provider failures.
+
+To retain repository/host diversity, each already-placed feed from the same
+upstream family reduces the next feed's priority by 2.3 score points.
+Equivalent GitHub raw URL forms are grouped by repository; Telegram feeds
+by channel; other sources by host. Ties preserve their prior relative order.
+First-winner `unique` counts are not a ranking input because they depend on
+the very source order being refreshed.
+
+Two recurring GitVerse fetch-failure feeds remain at the tail rather than
+being deleted: MishaLan fetched in 7/14 snapshots and AetrisVPN in 8/14;
+AetrisVPN returned HTTP 429 in run #1241. Their prior value is retained
+without allowing intermittent availability to outrank consistently healthy
+feeds. The DeamNet Telegram feed fetched 14/14 snapshots but remained
+unparsed in all 14, so it is held after those feeds. The new SOCKS aggregate
+remains last until it accumulates collection evidence.
+
+The refresh reorders the 1,186 currently configured feeds; it does not
+remove any additional source. The nine deleted 10Dream exports documented
+above are the only removals in this maintenance change. The 51 surviving
+10Dream feeds remain configured. The source-list first-winner process remains
+active, while endpoint-auth identity, deduplication, WireGuard, verification
+and output contracts are unchanged.
 
 ## Ongoing safeguards
 

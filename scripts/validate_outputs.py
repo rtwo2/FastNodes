@@ -16,7 +16,8 @@ from urllib.parse import parse_qsl, quote, unquote, unquote_to_bytes, urlsplit
 SCHEMES = (
     "vmess", "vless", "trojan", "ss", "shadowsocks", "ssr", "hysteria",
     "hysteria2", "hy2", "tuic", "naive", "anytls", "brook", "snell",
-    "juicity", "mierus", "wireguard", "wg", "socks5", "socks4", "socks",
+    "juicity", "mierus", "wireguard", "wg", "http", "https",
+    "socks5", "socks4", "socks4a", "socks",
 )
 SCHEME_PATTERN = "|".join(sorted((re.escape(s) for s in SCHEMES), key=len, reverse=True))
 URI_RE = re.compile(rf"^(?:{SCHEME_PATTERN})://\S+", re.IGNORECASE)
@@ -549,12 +550,33 @@ def semantic_node_identity(line: str) -> tuple | None:
                 else:
                     port = first
             else:
-                defaults = {"socks": 1080, "socks4": 1080, "socks5": 1080,
-                            "brook": 9999, "snell": 61825}
+                defaults = {"socks": 1080, "socks4": 1080, "socks4a": 1080,
+                            "socks5": 1080, "brook": 9999, "snell": 61825}
+                if scheme in {"http", "https"}:
+                    if parsed.port is None or parsed.path not in {"", "/"}:
+                        return None
+                    if any(key.lower() != "sni" for key, _value in parse_qsl(parsed.query, keep_blank_values=True)):
+                        return None
                 port = parsed.port if parsed.port is not None else defaults.get(scheme, 443)
                 if not 1 <= port <= 65535:
                     return None
-            credential = unquote(parsed.netloc.rsplit("@", 1)[0]) if "@" in parsed.netloc else ""
+
+            raw_user_info = parsed.netloc.rsplit("@", 1)[0] if "@" in parsed.netloc else ""
+            if scheme in {"http", "https", "socks", "socks5"} and raw_user_info:
+                raw_user, separator, raw_password = raw_user_info.partition(":")
+                if not separator or not raw_user:
+                    return None
+                username = unquote(raw_user)
+                password = unquote(raw_password)
+                if not username or ":" in username:
+                    return None
+                if scheme in {"socks", "socks5"} and not password:
+                    return None
+                credential = username + ":" + password
+            else:
+                credential = unquote(raw_user_info)
+                if scheme in {"socks4", "socks4a"} and ":" in raw_user_info:
+                    return None
             if scheme == "hysteria" and not credential:
                 credential = params.get("auth", "")
             if scheme == "vmess":
@@ -759,6 +781,10 @@ def validate_lines(path: pathlib.Path) -> tuple[int, int]:
         if not value:
             continue
         scheme = value.split("://", 1)[0].lower() if "://" in value else ""
+        if scheme in {"http", "https", "socks", "socks4", "socks4a", "socks5"} and semantic_node_identity(value) is None:
+            raise ValidationError(
+                f"{path}: invalid HTTP/SOCKS share link at line {line_number}"
+            )
         if scheme in {"ss", "shadowsocks"} and _ss_identity(value) is None:
             raise ValidationError(
                 f"{path}: invalid Shadowsocks share link at line {line_number} "
@@ -1277,6 +1303,20 @@ def self_test() -> None:
     wg_other_psk = wg_a + "&psk=" + quote(base64.b64encode(bytes([9] * 32)).decode(), safe="")
     if semantic_node_identity(wg_a) == semantic_node_identity(wg_other_psk):
         raise ValidationError("different WireGuard preshared keys must remain distinct")
+
+    http_identity = semantic_node_identity("http://alice:p%40ss@proxy.example.net:3128#http")
+    https_identity = semantic_node_identity("https://alice:p%40ss@proxy.example.net:3128?sni=front.example.net#https")
+    if http_identity is None or http_identity != https_identity:
+        raise ValidationError("HTTP and HTTPS with identical endpoint/auth must share endpoint-auth identity")
+    if semantic_node_identity("socks4a://legacy-user@proxy.example.net:1080#socks4a") is None:
+        raise ValidationError("valid SOCKS4a user ID URI was rejected")
+    for invalid_http in (
+        "https://example.net/subscription.txt",
+        "https://example.net",
+        "https://alice@example.net:443#missing-password",
+    ):
+        if semantic_node_identity(invalid_http) is not None:
+            raise ValidationError("non-proxy HTTPS URL or malformed proxy authentication was accepted")
 
     h2_a = "hysteria2://secret@same.example.net:443?obfs=salamander&obfs-password=alpha"
     h2_b = "hysteria2://secret@same.example.net:443?obfs=salamander&obfs-password=beta"

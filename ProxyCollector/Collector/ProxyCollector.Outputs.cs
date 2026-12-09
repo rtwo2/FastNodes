@@ -1596,24 +1596,31 @@ namespace ProxyCollector.Collector
             await File.WriteAllTextAsync(samplePath, sampleCsv.ToString(), new UTF8Encoding(false));
 
             var summaryCsv = new StringBuilder();
-            summaryCsv.AppendLine("previous_score_band,retested_nodes,current_roundtrip_successes,current_roundtrip_failures,current_success_rate_percent,previous_roundtrip_successes,previous_successes_persisted,persistence_rate_percent");
+            summaryCsv.AppendLine("previous_xray_result,previous_score_band,retested_nodes,current_roundtrip_successes,current_roundtrip_failures,current_success_rate_percent,previous_roundtrip_successes,previous_successes_persisted,persistence_rate_percent");
             string[] bands = { "0-19", "20-39", "40-59", "60-79", "80-99", "100+" };
-            foreach (string band in bands)
+            foreach (bool previousXrayPassed in new[] { false, true })
             {
-                var group = samples.Where(s => GetScoreBand(s.Previous.Score) == band).ToList();
-                int count = group.Count;
-                int successes = group.Count(s => s.Current.XrayVerified);
-                int priorSuccesses = group.Count(s => s.Previous.XrayVerified);
-                int persisted = group.Count(s => s.Previous.XrayVerified && s.Current.XrayVerified);
-                string rate = count == 0 ? "" : (successes * 100.0 / count).ToString("0.0", CultureInfo.InvariantCulture);
-                string persistRate = priorSuccesses == 0 ? "" : (persisted * 100.0 / priorSuccesses).ToString("0.0", CultureInfo.InvariantCulture);
-                summaryCsv.AppendLine(string.Join(",", new[]
+                string cohort = previousXrayPassed ? "passed" : "failed";
+                foreach (string band in bands)
                 {
-                    band, count.ToString(CultureInfo.InvariantCulture), successes.ToString(CultureInfo.InvariantCulture),
-                    (count - successes).ToString(CultureInfo.InvariantCulture), rate,
-                    priorSuccesses.ToString(CultureInfo.InvariantCulture), persisted.ToString(CultureInfo.InvariantCulture),
-                    persistRate
-                }));
+                    var group = samples.Where(s =>
+                        s.Previous.XrayVerified == previousXrayPassed &&
+                        GetScoreBand(s.Previous.Score) == band).ToList();
+                    int count = group.Count;
+                    int successes = group.Count(s => s.Current.XrayVerified);
+                    int priorSuccesses = group.Count(s => s.Previous.XrayVerified);
+                    int persisted = group.Count(s => s.Previous.XrayVerified && s.Current.XrayVerified);
+                    string rate = count == 0 ? "" : (successes * 100.0 / count).ToString("0.0", CultureInfo.InvariantCulture);
+                    string persistRate = priorSuccesses == 0 ? "" : (persisted * 100.0 / priorSuccesses).ToString("0.0", CultureInfo.InvariantCulture);
+                    summaryCsv.AppendLine(string.Join(",", new[]
+                    {
+                        cohort, band, count.ToString(CultureInfo.InvariantCulture),
+                        successes.ToString(CultureInfo.InvariantCulture),
+                        (count - successes).ToString(CultureInfo.InvariantCulture), rate,
+                        priorSuccesses.ToString(CultureInfo.InvariantCulture),
+                        persisted.ToString(CultureInfo.InvariantCulture), persistRate
+                    }));
+                }
             }
             await File.WriteAllTextAsync(summaryPath, summaryCsv.ToString(), new UTF8Encoding(false));
 

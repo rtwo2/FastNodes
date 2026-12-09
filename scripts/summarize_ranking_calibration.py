@@ -11,9 +11,10 @@ import pathlib
 import sys
 
 REQUIRED = {
-    "previous_score_band", "retested_nodes", "current_roundtrip_successes",
-    "current_roundtrip_failures", "current_success_rate_percent",
-    "previous_roundtrip_successes", "previous_successes_persisted", "persistence_rate_percent",
+    "previous_xray_result", "previous_score_band", "retested_nodes",
+    "current_roundtrip_successes", "current_roundtrip_failures",
+    "current_success_rate_percent", "previous_roundtrip_successes",
+    "previous_successes_persisted", "persistence_rate_percent",
 }
 
 
@@ -56,11 +57,14 @@ def render(path: pathlib.Path, min_sample: int = 50) -> str:
         "",
         "## Score-band outcomes",
         "",
-        "| Previous score band | Retested | Current roundtrip success | Current roundtrip failure | Prior successes persisted | Interpretation |",
+        "| Previous Xray result | Previous score band | Retested | Current roundtrip success | Current roundtrip failure | Prior successes persisted | Interpretation |",
         "|---|---:|---:|---:|---:|---|",
     ]
     reliable_rates: list[tuple[str, float]] = []
     for row in rows:
+        previous_result = (row.get("previous_xray_result") or "").strip().lower()
+        if previous_result not in {"passed", "failed"}:
+            raise CalibrationError(f"unknown previous_xray_result cohort: {previous_result!r}")
         band = row.get("previous_score_band", "(unknown)")
         retested = integer(row, "retested_nodes")
         successes = integer(row, "current_roundtrip_successes")
@@ -71,22 +75,30 @@ def render(path: pathlib.Path, min_sample: int = 50) -> str:
                                success_key="current_roundtrip_successes", total_key="retested_nodes")
         persistence_rate = percent(row, "persistence_rate_percent",
                                    success_key="previous_successes_persisted", total_key="previous_roundtrip_successes")
-        # Avoid interpreting small cohorts or an absent denominator as evidence.
-        if retested >= min_sample and current_rate is not None:
-            reliable_rates.append((band, current_rate))
-            outcome = f"{current_rate:.1f}% current success"
+        # Previous passes measure persistence, not score prediction: the old score
+        # already contained a full-roundtrip bonus. Only previous failures measure
+        # discovery of new full-roundtrip successes.
+        if previous_result == "failed":
+            if retested >= min_sample and current_rate is not None:
+                reliable_rates.append((band, current_rate))
+                outcome = f"{current_rate:.1f}% new Xray success"
+            elif retested == 0:
+                outcome = "No current retest sample"
+            else:
+                outcome = f"Small sample ({retested}/{min_sample})"
         elif retested == 0:
             outcome = "No current retest sample"
         else:
-            outcome = f"Small sample ({retested}/{min_sample})"
+            outcome = "Persistence cohort"
         persistence = "—" if prior == 0 or persistence_rate is None else f"{persisted:,}/{prior:,} ({persistence_rate:.1f}%)"
-        lines.append(f"| {band} | {retested:,} | {successes:,} ({'—' if current_rate is None else f'{current_rate:.1f}%'}) | "
+        lines.append(f"| {previous_result} | {band} | {retested:,} | "
+                     f"{successes:,} ({'—' if current_rate is None else f'{current_rate:.1f}%'}) | "
                      f"{failures:,} | {persistence} | {outcome} |")
 
     lines += ["", "## Review guidance", ""]
     if len(reliable_rates) < 2:
         lines.append(
-            f"Fewer than two score bands meet the {min_sample}-node sample threshold. "
+            f"Fewer than two previously-unverified score bands meet the {min_sample}-node sample threshold. "
             "Collect additional runs before making score-weight changes."
         )
     else:
@@ -122,18 +134,20 @@ def self_test() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         path = pathlib.Path(tmp) / "ranking-calibration-summary.csv"
         path.write_text(
-            "previous_score_band,retested_nodes,current_roundtrip_successes,current_roundtrip_failures,current_success_rate_percent,previous_roundtrip_successes,previous_successes_persisted,persistence_rate_percent\n"
-            "0-19,4,1,3,25,0,0,\n"
-            "20-39,100,90,10,90,80,70,87.5\n"
-            "40-59,100,60,40,60,80,50,62.5\n",
+            "previous_xray_result,previous_score_band,retested_nodes,current_roundtrip_successes,current_roundtrip_failures,current_success_rate_percent,previous_roundtrip_successes,previous_successes_persisted,persistence_rate_percent\n"
+            "failed,0-19,4,1,3,25,0,0,\n"
+            "failed,20-39,100,90,10,90,0,0,\n"
+            "failed,40-59,100,60,40,60,0,0,\n"
+            "passed,100+,100,95,5,95,100,95,95\n",
             encoding="utf-8",
         )
         report = render(path, min_sample=50)
         assert "Small sample (4/50)" in report
-        assert "90.0% current success" in report
+        assert "90.0% new Xray success" in report
+        assert "Persistence cohort" in report
+        assert "95/100 (95.0%)" in report
         assert "non-monotonic outcomes" in report
-        assert "does not change ranking weights" in report
-        print("Ranking calibration self-tests passed: sample threshold and non-monotonic outcomes.")
+        print("Ranking calibration self-tests passed: separate discovery/persistence cohorts and sample thresholds.")
 
 
 def main() -> int:

@@ -3163,6 +3163,32 @@ internal static class Program
             ["nearby.example.net"] = "IR",
             ["distant.example.net"] = "US"
         };
+        var sharedFeedOnlyProtocols = new[]
+        {
+            "http", "https", "socks", "socks4", "socks4a", "socks5"
+        };
+        var protocolOnlyCandidates = sharedFeedOnlyProtocols.Select(protocol =>
+            new ProxyCollector.Collector.FinalProxy
+            {
+                Link = $"{protocol}://node.example.net:1080",
+                Proto = protocol,
+                Host = "node.example.net",
+                Port = "1080",
+                SourceCount = 99,
+                IsStable = true,
+                TlsVerified = true,
+                XrayTested = true,
+                XrayVerified = true,
+                IranTested = true
+            }).ToList();
+        Checks.That(protocolOnlyCandidates.All(x =>
+                !CollectorType.IsSharedTopOrVerifiedFeedEligible(x)),
+            "HTTP(S) and all SOCKS versions are explicitly protocol-feed-only");
+        Checks.Equal(0, CollectorType.RankTopCandidates(protocolOnlyCandidates).Count,
+            "even stable, multi-source, Xray-passed HTTP(S)/SOCKS stay out of Top and Top discovery");
+        Checks.Equal(0, CollectorType.RankTopIpv6Candidates(protocolOnlyCandidates).Count,
+            "HTTP(S)/SOCKS stay out of both IPv6 Top and IPv6 Top discovery rankers");
+
         var xrayRanked = CollectorType.RankXrayCandidates(
             new[] { nearbySingleSource, distantMultiSource }, xrayCountryCache, maxCount: 1);
         Checks.That(xrayRanked.Count == 1 && xrayRanked[0].Host == "distant.example.net",

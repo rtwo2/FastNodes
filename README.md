@@ -182,9 +182,10 @@ HTTPS means an HTTP CONNECT proxy protected by TLS, not an ordinary website URL.
 [`protocols/socks.txt`](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/protocols/socks.txt)
 combines SOCKS4, SOCKS4a, SOCKS5 and unversioned SOCKS entries; version-specific
 feeds remain available when a source provides them. HTTP(S) and SOCKS5 can receive
-full Xray round-trip verification. SOCKS4/4a remain in the broad catalogue and
-discovery outputs but are never labeled Xray-verified because Xray's SOCKS outbound
-supports SOCKS5 only.
+full Xray round-trip verification at the probe layer, but HTTP, HTTPS and every
+SOCKS version are intentionally kept out of the shared `top*`, `verified*` and
+`curated.txt` feeds. Use their protocol-specific feeds instead. This separation
+applies even when a node has test results or corroborating sources.
 
 ### By country & continent
 

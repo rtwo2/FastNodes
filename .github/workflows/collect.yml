@@ -1307,8 +1307,12 @@ jobs:
             # This Telegram feed fetched in all 14 runs but produced no parsed proxy records in any run.
             https://t.me/s/DeamNet_proxy
             # New source has no history-backed observations yet; it remains last pending validation.
-            # Hourly checked HTTP/SOCKS aggregate; FastNodes imports its SOCKS4/SOCKS5 URI records.
+            # Hourly checked HTTP/SOCKS aggregate; it contributes explicit HTTP/SOCKS4/SOCKS5 share URIs.
             https://raw.githubusercontent.com/maximilianfeix/free-proxy-list/main/all.txt
+            # Continuously rechecked HTTP/HTTPS/SOCKS4/SOCKS5 mixed-protocol feed; typed URI lines only.
+            https://raw.githubusercontent.com/proxmint/free-proxy-list/main/proxies/all.txt
+            # Daily rebuilt mixed feed; scheme-tagged entries are accepted, bare IP:port rows are ignored.
+            https://raw.githubusercontent.com/MADEVAL/free-proxy-list/main/mix.txt
       - name: Record current endpoint-auth node identity policy
         if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}
         shell: bash

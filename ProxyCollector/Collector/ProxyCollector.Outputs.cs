@@ -115,7 +115,8 @@ namespace ProxyCollector.Collector
             LogSuccess($"Saved stable.txt ({stable.Count}) — present ≥{StableMinRuns} consecutive runs" +
                        (stablePartCount > 1 ? $"; split into {stablePartCount} parts" : ""));
 
-            var tlsVerified = catalogueProfiles.Where(x => x.TlsVerified)
+            var tlsVerified = catalogueProfiles.Where(x =>
+                    x.TlsVerified && IsSharedTopOrVerifiedFeedEligible(x))
                 .OrderByDescending(x => x.Score)
                 .ThenByDescending(x => x.VerifiedStreak)
                 .ThenBy(x => x.SourceOrder)
@@ -128,7 +129,8 @@ namespace ProxyCollector.Collector
             // verified.txt is a strict current-run claim: every entry must have passed
             // the full Xray proxy round-trip (including the expected HTTP 204) in THIS
             // collection run. Never mix old successes into this feed.
-            var xrayVerified = SelectCatalogueProfilesForCategory(catalogueProfiles, x => x.XrayVerified)
+            var xrayVerified = SelectCatalogueProfilesForCategory(
+                    catalogueProfiles, x => x.XrayVerified && IsSharedTopOrVerifiedFeedEligible(x))
                 .OrderByDescending(x => ipv6Links.Contains(x.Link))
                 .ThenByDescending(x => x.XrayStreak)
                 .ThenByDescending(x => x.Score)
@@ -179,7 +181,8 @@ namespace ProxyCollector.Collector
             // Source testing can include Iran-specific checks, but the output stays useful
             // internationally and does not assume the GitHub runner matches the user.
             var curated = SelectCatalogueProfilesForCategory(
-                catalogueProfiles, x => x.IranTested || (x.IsStable && x.TlsVerified));
+                catalogueProfiles, x => IsSharedTopOrVerifiedFeedEligible(x) &&
+                    (x.IranTested || (x.IsStable && x.TlsVerified)));
             int curatedPartCount = await WriteSubscriptionPartsAsync(
                 Path.Combine(sub, "curated"), curated.Select(x => x.Link));
             LogSuccess($"Saved curated.txt ({curated.Count}) — Iran-tested source or stable+TLS-verified" +
@@ -750,16 +753,18 @@ namespace ProxyCollector.Collector
             return score;
         }
 
-        internal static bool IsSourceDiscoveryProtocol(FinalProxy proxy) =>
-            NormalizeProto(proxy.Proto) is "http" or "https" or "socks" or
-                "socks4" or "socks4a" or "socks5";
+        // HTTP CONNECT, HTTPS CONNECT and SOCKS remain protocol-feed-only. Their
+        // tests/results must not leak into the shared Top or verification feeds.
+        internal static bool IsSharedTopOrVerifiedFeedEligible(FinalProxy proxy) =>
+            NormalizeProto(proxy.Proto) is not ("http" or "https" or "socks" or
+                "socks4" or "socks4a" or "socks5");
 
         internal static List<FinalProxy> RankTopCandidates(IEnumerable<FinalProxy> proxies) =>
             proxies
-                .Where(x => x.XrayVerified || x.TlsVerified || x.EdgeVerified || x.IranTested ||
-                    x.IsStable || x.SourceCount >= 2 ||
-                    (IsTopProbeLimitedProtocol(x) && x.SourceCount > 0) ||
-                    (IsSourceDiscoveryProtocol(x) && x.SourceCount > 0))
+                .Where(x => IsSharedTopOrVerifiedFeedEligible(x) &&
+                    (x.XrayVerified || x.TlsVerified || x.EdgeVerified || x.IranTested ||
+                     x.IsStable || x.SourceCount >= 2 ||
+                     (IsTopProbeLimitedProtocol(x) && x.SourceCount > 0)))
                 .OrderBy(GetTopEvidenceLane)
                 .ThenByDescending(CalculateTopSelectionScore)
                 .ThenByDescending(x => x.SourceCount)
@@ -769,10 +774,10 @@ namespace ProxyCollector.Collector
 
         internal static List<FinalProxy> RankTopIpv6Candidates(IEnumerable<FinalProxy> proxies) =>
             proxies
-                .Where(x => x.XrayVerified || x.TlsVerified || x.EdgeVerified || x.IranTested ||
-                    x.IsStable || x.SourceCount >= 2 ||
-                    (IsTopProbeLimitedProtocol(x) && x.SourceCount > 0) ||
-                    (IsSourceDiscoveryProtocol(x) && x.SourceCount > 0))
+                .Where(x => IsSharedTopOrVerifiedFeedEligible(x) &&
+                    (x.XrayVerified || x.TlsVerified || x.EdgeVerified || x.IranTested ||
+                     x.IsStable || x.SourceCount >= 2 ||
+                     (IsTopProbeLimitedProtocol(x) && x.SourceCount > 0)))
                 .OrderBy(GetTopEvidenceLane)
                 .ThenByDescending(CalculateTopSelectionScore)
                 .ThenByDescending(x => x.SourceCount)

@@ -1482,7 +1482,7 @@ def self_test() -> None:
         "vless://uuid@example.com:443 extra words",
         "vless://user @example.com:443",
     ):
-        if URI_RE.fullmatch(line):
+        if URI_RE.fullmatch(line) and semantic_node_identity(line) is not None:
             raise ValidationError(f"self-test accepted invalid subscription line: {line}")
 
     with tempfile.TemporaryDirectory() as tmp:

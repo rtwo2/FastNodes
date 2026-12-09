@@ -1,6 +1,6 @@
 # Source-list maintenance
 
-_Last reviewed: 1 December 2026_
+_Last reviewed: 9 December 2026_
 
 ## Scope and method
 
@@ -53,8 +53,8 @@ bounded history.
 | https://raw.githubusercontent.com/aqayerez/MatnOfficial-VPN/refs/heads/main/MatnOfficial#MatnOfficial | https://raw.githubusercontent.com/aqayerez/MatnOfficial-VPN/refs/heads/main/MatnOfficial |
 | https://raw.githubusercontent.com/AzadNetCH/Clash/main/AzadNet.txt#(AzadNet.t.me) | https://raw.githubusercontent.com/AzadNetCH/Clash/refs/heads/main/AzadNet.txt |
 
-Result: 12 alias URLs removed; 1,194 source URLs remain. No distinct
-repository/file feed was removed.
+Result of that 1 December review: 12 alias URLs removed, leaving 1,194
+configured source URLs at that time. No distinct repository/file feed was removed.
 
 ## Feeds deliberately retained
 
@@ -74,6 +74,31 @@ material:
 
 These examples are why the review did not automatically remove sources based
 on a historical failure label.
+
+## New external SOCKS feed (9 December 2026)
+
+Added `https://raw.githubusercontent.com/maximilianfeix/free-proxy-list/main/all.txt`
+from `maximilianfeix/free-proxy-list`. The upstream publishes an hourly
+refreshed `type://ip:port` aggregate. Its 9 December 2026 01:27 UTC snapshot
+reported 350 entries: 147 HTTP, 118 SOCKS4 and 85 SOCKS5.
+
+FastNodes currently recognizes SOCKS4/SOCKS5 URI schemes but not HTTP proxy
+URIs, so only the 203 SOCKS records are eligible for import; the 147 HTTP
+records are ignored by the existing parser. At review time, those 203 records
+normalized to 176 endpoint-auth identities. Twenty-seven records collapsed
+because the same endpoint was present under both SOCKS4 and SOCKS5. Comparing
+those identities with the published SOCKS protocol projections found 98
+already present and 78 not present in that snapshot.
+
+The new URL is appended after the existing history-backed and untracked feeds.
+It cannot displace an existing source-list winner. The endpoint-auth identity,
+first-source winner replay, deduplication and verification rules are unchanged.
+The 78 not-yet-present identities are a one-snapshot coverage measurement, not
+a guarantee of lasting uniqueness or successful FastNodes Xray verification.
+The next production runs must establish actual advertised, winner and
+corroboration contribution before this feed is reprioritized.
+
+The configured source list now contains 1,195 URLs.
 
 ## Ongoing safeguards
 

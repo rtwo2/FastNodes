@@ -1330,10 +1330,6 @@ jobs:
             https://raw.githubusercontent.com/Denisyoya/Proxy-List-Gamt/main/results/txt/all.txt
             https://raw.githubusercontent.com/noctiro/getproxy/master/file/all.txt
             https://raw.githubusercontent.com/Ch4120N/Ch4120N-Proxy-List/master/proxies/all.txt
-            https://raw.githubusercontent.com/SoraaaID/proxy-scraper/main/http.txt
-            https://raw.githubusercontent.com/SoraaaID/proxy-scraper/main/socks4.txt
-            https://raw.githubusercontent.com/SoraaaID/proxy-scraper/main/socks5.txt
-            https://raw.githubusercontent.com/ProxyScrape/free-proxy-list/main/proxies/all/data.txt
       - name: Record current endpoint-auth node identity policy
         if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}
         shell: bash

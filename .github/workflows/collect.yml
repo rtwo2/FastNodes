@@ -8,8 +8,8 @@ on:
     paths:
       - "ProxyCollector/**"
   schedule:
-    # Fixed UTC cadence: every two hours, independent of local time zones and daylight saving.
-    - cron: '17 */2 * * *'
+    # Every two hours: 00:00, 02:00, 04:00, and so on.
+    - cron: '0 */2 * * *'
   workflow_dispatch:
     inputs:
       source_limit:

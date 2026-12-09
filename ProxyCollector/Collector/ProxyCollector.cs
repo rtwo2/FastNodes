@@ -2546,7 +2546,9 @@ namespace ProxyCollector.Collector
             return new Dictionary<string, object?>
             {
                 ["tag"] = tag,
-                ["protocol"] = proto == "ss" ? "shadowsocks" : proto == "https" ? "http" : proto,
+                ["protocol"] = proto == "ss" ? "shadowsocks" :
+                    proto is "https" or "http" ? "http" :
+                    proto is "socks" or "socks5" ? "socks" : proto,
                 ["settings"] = settings,
                 ["streamSettings"] = stream
             };

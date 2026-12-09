@@ -106,6 +106,42 @@ internal static class Program
         Checks.Equal(orderedWinner.Link, orderedTop.Single().Link,
             "Top shortlist duplicate grouping preserves the source-list winner before evidence ranking");
 
+        var ordinaryFeedSecond = new ProxyCollector.Collector.FinalProxy
+        {
+            Link = "vless://second-source@second.example.net:443", Proto = "vless",
+            Host = "second.example.net", Port = "443", SourceOrder = 20
+        };
+        var ordinaryFeedFirst = new ProxyCollector.Collector.FinalProxy
+        {
+            Link = "vless://first-source@first.example.net:443", Proto = "vless",
+            Host = "first.example.net", Port = "443", SourceOrder = 10
+        };
+        var reverseOrdinaryFeed = new[] { ordinaryFeedSecond, ordinaryFeedFirst };
+        var sourceOrderedFeed = CollectorType.SelectCatalogueProfilesForCategory(
+            reverseOrdinaryFeed, _ => true);
+        Checks.That(sourceOrderedFeed.Select(x => x.Link).SequenceEqual(
+                new[] { ordinaryFeedFirst.Link, ordinaryFeedSecond.Link }),
+            "ordinary catalogue category selection explicitly follows configured source priority");
+        string sourcePriorityFeed = System.IO.Path.Combine(
+            System.IO.Path.GetTempPath(), "fastnodes-source-priority-" + Guid.NewGuid().ToString("N"));
+        CollectorType.WriteSubscriptionPartsAsync(
+            sourcePriorityFeed, sourceOrderedFeed.Select(x => x.Link),
+            maxBytes: 1024, maxLinesPerPart: 1).GetAwaiter().GetResult();
+        try
+        {
+            Checks.Equal(ordinaryFeedFirst.Link + Environment.NewLine,
+                System.IO.File.ReadAllText(sourcePriorityFeed + ".txt"),
+                "the base category file starts with the highest-priority source winner");
+            Checks.Equal(ordinaryFeedSecond.Link + Environment.NewLine,
+                System.IO.File.ReadAllText(sourcePriorityFeed + "_part2.txt"),
+                "later category parts continue in source-list winner order");
+        }
+        finally
+        {
+            System.IO.File.Delete(sourcePriorityFeed + ".txt");
+            System.IO.File.Delete(sourcePriorityFeed + "_part2.txt");
+        }
+
         var parsedVless = CollectorType.ParseProxyLine(
             "vless://credential-a@Same.Example.NET.:443?security=tls&sni=first.example.net");
         var parsedTrojan = CollectorType.ParseProxyLine(
@@ -1209,6 +1245,43 @@ internal static class Program
         };
         Checks.That(CollectorType.BuildXrayOutbound(validUdp443Flow, "valid-vless-udp443-flow") is not null,
             "Xray builder accepts the documented VLESS Vision UDP443 flow");
+
+        var xrayHttpProxy = CollectorType.ParseProxyLine("http://alice:p%40ss@proxy.example.net:3128#http")!;
+        var xrayHttpsProxy = CollectorType.ParseProxyLine("https://alice:p%40ss@secure-proxy.example.net:8443?sni=front.example.net#https")!;
+        var xraySocks4aProxy = CollectorType.ParseProxyLine("socks4a://legacy-user@proxy.example.net:1080#socks4a")!;
+        var xraySocks5 = CollectorType.ParseProxyLine("socks5://alice:p%40ss@probe-socks.example.net:1080#socks")!;
+        var xraySocks5Outbound = CollectorType.BuildXrayOutbound(xraySocks5, "xray-socks5")!;
+        Checks.Equal("socks", (string)xraySocks5Outbound["protocol"]!,
+            "Xray SOCKS5 nodes use the native socks outbound");
+        var xraySocks5Settings = (Dictionary<string, object?>)xraySocks5Outbound["settings"]!;
+        Checks.Equal("alice", (string)xraySocks5Settings["user"]!,
+            "Xray SOCKS5 outbound preserves the username");
+        Checks.Equal("p@ss", (string)xraySocks5Settings["pass"]!,
+            "Xray SOCKS5 outbound preserves the decoded password");
+        var xraySocks5Open = CollectorType.BuildXrayOutbound(
+            CollectorType.ParseProxyLine("socks5://open-socks.example.net:1080#open")!,
+            "xray-socks5-open")!;
+        Checks.That(!((Dictionary<string, object?>)xraySocks5Open["settings"]!).ContainsKey("user"),
+            "Xray anonymous SOCKS5 outbound omits authentication fields");
+        var xrayHttp = CollectorType.BuildXrayOutbound(xrayHttpProxy, "xray-http")!;
+        Checks.Equal("http", (string)xrayHttp["protocol"]!,
+            "Xray HTTP proxy URI maps to its native http outbound");
+        var xrayHttpSettings = (Dictionary<string, object?>)xrayHttp["settings"]!;
+        Checks.Equal("alice", (string)xrayHttpSettings["user"]!,
+            "Xray HTTP outbound preserves the Basic username");
+        Checks.Equal("p@ss", (string)xrayHttpSettings["pass"]!,
+            "Xray HTTP outbound preserves the Basic password");
+        var xrayHttps = CollectorType.BuildXrayOutbound(xrayHttpsProxy, "xray-https")!;
+        Checks.Equal("http", (string)xrayHttps["protocol"]!,
+            "Xray HTTPS proxy uses HTTP outbound with TLS stream settings");
+        var xrayHttpsStream = (Dictionary<string, object?>)xrayHttps["streamSettings"]!;
+        Checks.Equal("tls", (string)xrayHttpsStream["security"]!,
+            "Xray HTTPS proxy enables outer TLS");
+        var xrayHttpsTls = (Dictionary<string, object?>)xrayHttpsStream["tlsSettings"]!;
+        Checks.Equal("front.example.net", (string)xrayHttpsTls["serverName"]!,
+            "Xray HTTPS proxy applies the configured TLS SNI");
+        Checks.That(CollectorType.BuildXrayOutbound(xraySocks4aProxy, "xray-socks4a") is null,
+            "SOCKS4a is not falsely marked Xray-compatible");
         var invalidVmessSecurityJson = """{"add":"bad-security.example.net","port":"443","id":"123e4567-e89b-12d3-a456-426614174000","net":"tcp","tls":"tls","scy":"not-a-security"}""";
         var invalidVmessSecurity = CollectorType.ParseProxyLine(
             "vmess://" + Convert.ToBase64String(Encoding.UTF8.GetBytes(invalidVmessSecurityJson)))!;
@@ -1423,14 +1496,27 @@ internal static class Program
             {
               "type": "socks", "tag": "socks-v6", "server": "2001:4860:4860::8888",
               "server_port": 1083
+            },
+            {
+              "type": "socks", "tag": "socks4a", "server": "socks4a.example.net",
+              "server_port": 1084, "version": "4a", "username": "legacy-a-user"
+            },
+            {
+              "type": "http", "tag": "http-plain", "server": "http-proxy.example.net",
+              "server_port": 8080, "version": 1
+            },
+            {
+              "type": "http", "tag": "https-proxy", "server": "https-proxy.example.net",
+              "server_port": 8443, "version": 1, "username": "http-user", "password": "http-pass",
+              "tls": { "enabled": true, "server_name": "http-front.example.net" }
             }
           ]
         }
         """;
         var convertedSingbox = CollectorType.DecodeAndExtractLines(
             singboxJson, "https://example.net/config.json");
-        Checks.Equal(9, convertedSingbox.Count,
-            "sing-box conversion preserves VMess, VLESS including ML-KEM, Hysteria2, plugin-based Shadowsocks, SOCKS4 and SOCKS5 outbounds including IPv6");
+        Checks.Equal(12, convertedSingbox.Count,
+            "sing-box conversion preserves VMess, VLESS including ML-KEM, Hysteria2, plugin-based Shadowsocks, HTTP(S), SOCKS4/4a and SOCKS5 including IPv6");
         string convertedVmess = convertedSingbox.Single(x => x.StartsWith("vmess://", StringComparison.Ordinal));
         string convertedVmessJson = Encoding.UTF8.GetString(Convert.FromBase64String(convertedVmess["vmess://".Length..]));
         using (var convertedVmessDoc = JsonDocument.Parse(convertedVmessJson))
@@ -1471,6 +1557,17 @@ internal static class Program
         string convertedSocksV6 = convertedSingbox.Single(x => x.StartsWith("socks5://[2001:4860:4860::8888]:1083", StringComparison.Ordinal));
         Checks.That(CollectorType.ParseProxyLine(convertedSocksV6) is not null,
             "sing-box SOCKS conversion brackets IPv6 endpoints so the generated URI remains parseable");
+        string convertedSocks4a = convertedSingbox.Single(x => x.StartsWith("socks4a://legacy-a-user@", StringComparison.Ordinal));
+        Checks.That(CollectorType.ParseProxyLine(convertedSocks4a) is not null,
+            "sing-box version-4a SOCKS outbound retains remote-DNS semantics and the user ID");
+        string convertedHttp = convertedSingbox.Single(x => x.StartsWith("http://http-proxy.example.net:8080", StringComparison.Ordinal));
+        Checks.That(CollectorType.ParseProxyLine(convertedHttp) is not null,
+            "sing-box HTTP/1 CONNECT outbound is exported");
+        string convertedHttps = convertedSingbox.Single(x => x.StartsWith("https://http-user:http-pass@", StringComparison.Ordinal));
+        var parsedConvertedHttps = CollectorType.ParseProxyLine(convertedHttps);
+        Checks.That(parsedConvertedHttps is not null && parsedConvertedHttps.Security == "tls" &&
+                    parsedConvertedHttps.Sni == "http-front.example.net",
+            "sing-box TLS-protected HTTP/1 CONNECT is exported with SNI");
         string convertedVless = convertedSingbox.Single(x =>
             x.StartsWith("vless://", StringComparison.Ordinal) &&
             x.Contains("vless.example.net", StringComparison.Ordinal));
@@ -1777,6 +1874,23 @@ internal static class Program
         var socksDefault = CollectorType.ParseProxyLine("socks5://example.com");
         Checks.That(socksDefault is not null && socksDefault.Port == "1080",
             "a valid omitted SOCKS port still receives its protocol default");
+        var httpProxy = CollectorType.ParseProxyLine("http://alice:p%40ss@proxy.example.net:3128#http");
+        var httpsProxy = CollectorType.ParseProxyLine("https://alice:p%40ss@secure-proxy.example.net:8443?sni=front.example.net#https");
+        var socks4aProxy = CollectorType.ParseProxyLine("socks4a://legacy-user@proxy.example.net:1080#socks4a");
+        Checks.That(httpProxy is not null && httpProxy.Protocol == "http" &&
+                    httpProxy.Credential == "alice:p@ss" && httpProxy.Security.Length == 0,
+            "HTTP proxy URI preserves Basic credentials and remains cleartext");
+        Checks.That(httpsProxy is not null && httpsProxy.Protocol == "https" &&
+                    httpsProxy.Credential == "alice:p@ss" &&
+                    httpsProxy.Security == "tls" && httpsProxy.Sni == "front.example.net",
+            "HTTPS proxy URI preserves Basic credentials and explicit TLS SNI");
+        Checks.That(socks4aProxy is not null && socks4aProxy.Protocol == "socks4a" &&
+                    socks4aProxy.Credential == "legacy-user",
+            "SOCKS4a share links preserve the user ID and version");
+        Checks.That(CollectorType.ParseProxyLine("https://example.net/subscription.txt") is null &&
+                    CollectorType.ParseProxyLine("https://example.net") is null &&
+                    CollectorType.ParseProxyLine("https://alice@example.net:443#bad") is null,
+            "ordinary HTTPS URLs and incomplete HTTP proxy authentication cannot become proxy entries");
 
         var ssUser = Convert.ToBase64String(Encoding.UTF8.GetBytes("aes-128-gcm:CaseSensitive"));
         var ss = CollectorType.ParseProxyLine($"ss://{ssUser}@[2001:4860:4860::8888]:8388#ss");
@@ -3049,10 +3163,48 @@ internal static class Program
             ["nearby.example.net"] = "IR",
             ["distant.example.net"] = "US"
         };
+        var sharedFeedOnlyProtocols = new[]
+        {
+            "http", "https", "socks", "socks4", "socks4a", "socks5"
+        };
+        var protocolOnlyCandidates = sharedFeedOnlyProtocols.Select(protocol =>
+            new ProxyCollector.Collector.FinalProxy
+            {
+                Link = $"{protocol}://node.example.net:1080",
+                Proto = protocol,
+                Host = "node.example.net",
+                Port = "1080",
+                SourceCount = 99,
+                IsStable = true,
+                TlsVerified = true,
+                XrayTested = true,
+                XrayVerified = true,
+                IranTested = true
+            }).ToList();
+        Checks.That(protocolOnlyCandidates.All(x =>
+                !CollectorType.IsSharedTopOrVerifiedFeedEligible(x)),
+            "HTTP(S) and all SOCKS versions are explicitly protocol-feed-only");
+        Checks.Equal(0, CollectorType.RankTopCandidates(protocolOnlyCandidates).Count,
+            "even stable, multi-source, Xray-passed HTTP(S)/SOCKS stay out of Top and Top discovery");
+        Checks.Equal(0, CollectorType.RankTopIpv6Candidates(protocolOnlyCandidates).Count,
+            "HTTP(S)/SOCKS stay out of both IPv6 Top and IPv6 Top discovery rankers");
+
         var xrayRanked = CollectorType.RankXrayCandidates(
             new[] { nearbySingleSource, distantMultiSource }, xrayCountryCache, maxCount: 1);
         Checks.That(xrayRanked.Count == 1 && xrayRanked[0].Host == "distant.example.net",
             "Xray verification pool prioritizes distinct-source consensus before geography");
+        var xrayHttpAndSocks = CollectorType.RankXrayCandidates(
+            new[]
+            {
+                CollectorType.ParseProxyLine("http://http-candidate.example.net:3128#http")!,
+                CollectorType.ParseProxyLine("https://https-candidate.example.net:8443#https")!,
+                CollectorType.ParseProxyLine("socks5://socks-candidate.example.net:1080#socks")!,
+                CollectorType.ParseProxyLine("socks4://socks4-candidate.example.net:1080#socks4")!,
+                CollectorType.ParseProxyLine("socks4a://socks4a-candidate.example.net:1080#socks4a")!
+            }, new Dictionary<string, string>(), maxCount: 10);
+        Checks.That(xrayHttpAndSocks.Select(x => x.Protocol).ToHashSet(StringComparer.Ordinal)
+                .SetEquals(new[] { "http", "https", "socks5" }),
+            "Xray candidate pool includes HTTP, HTTPS and SOCKS5 but leaves SOCKS4/4a unverified");
 
         Checks.Equal("DE", CollectorType.CombineGeoCountryCodes("DE", "DE"),
             "Matching City and Country databases agree on the ISO code");
@@ -3207,10 +3359,11 @@ internal static class Program
           - {name: flow-vmess, type: vmess, server: vmess.example.net, port: 443, uuid: 01234567-89ab-cdef-0123-456789abcdef, network: ws, tls: true, skip-cert-verify: true, sni: tls.example.net, ws-path: /socket, ws-host: ws.example.net, client-fingerprint: chrome, alpn: h2, cipher: chacha20-poly1305}
           - {name: flow-ss, type: ss, server: ss.example.net, port: 8388, cipher: aes-128-gcm, password: secret, plugin: obfs-local, plugin-opts: "obfs=http;obfs-host=example.org"}
           - {name: custom-vless-id, type: vless, server: custom.example.net, port: 443, uuid: "Telegram🇨🇳 @WangCai2", tls: true, sni: tls.custom.example.net}
+          - {name: https-proxy, type: http, server: clash-http.example.net, port: 8443, username: clash-user, password: clash-pass, tls: true, sni: clash-front.example.net}
         """;
         var convertedFlatClash = CollectorType.DecodeAndExtractLines(flatClash, "https://example.net/config.yaml");
-        Checks.Equal(3, convertedFlatClash.Count,
-            "flow-style Clash YAML routes all supported proxy entries to the unified structured converter");
+        Checks.Equal(4, convertedFlatClash.Count,
+            "flow-style Clash YAML routes HTTP proxy entries alongside other supported outbounds");
         string flatVmess = convertedFlatClash.Single(x => x.StartsWith("vmess://", StringComparison.Ordinal));
         string flatVmessJson = Encoding.UTF8.GetString(Convert.FromBase64String(flatVmess["vmess://".Length..]));
         using (var flatVmessDoc = JsonDocument.Parse(flatVmessJson))
@@ -3238,6 +3391,10 @@ internal static class Program
             "Clash YAML custom VLESS IDs containing spaces, Unicode and @ remain parseable");
         Checks.Equal("Telegram🇨🇳 @WangCai2", flatCustomVlessNode!.Credential,
             "Clash YAML custom VLESS ID survives URI escaping and decoding without truncation");
+        string flatHttps = convertedFlatClash.Single(x => x.StartsWith("https://clash-user:clash-pass@", StringComparison.Ordinal));
+        var flatHttpsParsed = CollectorType.ParseProxyLine(flatHttps);
+        Checks.That(flatHttpsParsed is not null && flatHttpsParsed.Sni == "clash-front.example.net",
+            "Clash HTTP with TLS becomes an HTTPS proxy URI and retains its SNI");
 
         var wireguardClash = $"""
         proxies:

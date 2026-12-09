@@ -115,7 +115,12 @@ namespace ProxyCollector.Collector
             LogSuccess($"Saved stable.txt ({stable.Count}) — present ≥{StableMinRuns} consecutive runs" +
                        (stablePartCount > 1 ? $"; split into {stablePartCount} parts" : ""));
 
-            var tlsVerified = SelectCatalogueProfilesForCategory(catalogueProfiles, x => x.TlsVerified);
+            var tlsVerified = catalogueProfiles.Where(x =>
+                    x.TlsVerified && IsSharedTopOrVerifiedFeedEligible(x))
+                .OrderByDescending(x => x.Score)
+                .ThenByDescending(x => x.VerifiedStreak)
+                .ThenBy(x => x.SourceOrder)
+                .ToList();
             int tlsPartCount = await WriteSubscriptionPartsAsync(
                 Path.Combine(sub, "verified_tls"), tlsVerified.Select(x => x.Link));
             LogSuccess($"Saved verified_tls.txt ({tlsVerified.Count}) — distinct profiles with a current TLS handshake" +
@@ -124,7 +129,8 @@ namespace ProxyCollector.Collector
             // verified.txt is a strict current-run claim: every entry must have passed
             // the full Xray proxy round-trip (including the expected HTTP 204) in THIS
             // collection run. Never mix old successes into this feed.
-            var xrayVerified = SelectCatalogueProfilesForCategory(catalogueProfiles, x => x.XrayVerified)
+            var xrayVerified = SelectCatalogueProfilesForCategory(
+                    catalogueProfiles, x => x.XrayVerified && IsSharedTopOrVerifiedFeedEligible(x))
                 .OrderByDescending(x => ipv6Links.Contains(x.Link))
                 .ThenByDescending(x => x.XrayStreak)
                 .ThenByDescending(x => x.Score)
@@ -175,7 +181,8 @@ namespace ProxyCollector.Collector
             // Source testing can include Iran-specific checks, but the output stays useful
             // internationally and does not assume the GitHub runner matches the user.
             var curated = SelectCatalogueProfilesForCategory(
-                catalogueProfiles, x => x.IranTested || (x.IsStable && x.TlsVerified));
+                catalogueProfiles, x => IsSharedTopOrVerifiedFeedEligible(x) &&
+                    (x.IranTested || (x.IsStable && x.TlsVerified)));
             int curatedPartCount = await WriteSubscriptionPartsAsync(
                 Path.Combine(sub, "curated"), curated.Select(x => x.Link));
             LogSuccess($"Saved curated.txt ({curated.Count}) — Iran-tested source or stable+TLS-verified" +
@@ -246,6 +253,15 @@ namespace ProxyCollector.Collector
 
                 await WriteTxt(Path.Combine(sub, "protocols", key), g.ToList());
                 LogSuccess($"  → protocols/{key} ({g.Count()})");
+            }
+
+            // Combined convenience feed; the version-specific files remain separate.
+            var socksProfiles = SelectCatalogueProfilesForCategory(
+                catalogueProfiles, x => NormalizeProto(x.Proto) is "socks" or "socks4" or "socks4a" or "socks5");
+            if (socksProfiles.Count > 0)
+            {
+                await WriteTxt(Path.Combine(sub, "protocols", "socks"), socksProfiles);
+                LogSuccess($"  → protocols/socks ({socksProfiles.Count}; combined SOCKS versions)");
             }
 
             foreach (var g in catalogueProfiles.GroupBy(x => x.CountryCode))
@@ -662,7 +678,7 @@ namespace ProxyCollector.Collector
                 (proto != "wireguard" && !string.IsNullOrWhiteSpace(proxy.Pbk)))
                 return "reality";
             if (security == "tls" ||
-                proto is "trojan" or "hysteria" or "hysteria2" or "tuic" or
+                proto is "trojan" or "https" or "hysteria" or "hysteria2" or "tuic" or
                     "juicity" or "anytls" or "naive")
                 return "tls";
             if (security.Length == 0 || security is "none" or "false" or "0")
@@ -737,11 +753,18 @@ namespace ProxyCollector.Collector
             return score;
         }
 
+        // HTTP CONNECT, HTTPS CONNECT and SOCKS remain protocol-feed-only. Their
+        // tests/results must not leak into the shared Top or verification feeds.
+        internal static bool IsSharedTopOrVerifiedFeedEligible(FinalProxy proxy) =>
+            NormalizeProto(proxy.Proto) is not ("http" or "https" or "socks" or
+                "socks4" or "socks4a" or "socks5");
+
         internal static List<FinalProxy> RankTopCandidates(IEnumerable<FinalProxy> proxies) =>
             proxies
-                .Where(x => x.XrayVerified || x.TlsVerified || x.EdgeVerified || x.IranTested ||
-                    x.IsStable || x.SourceCount >= 2 ||
-                    (IsTopProbeLimitedProtocol(x) && x.SourceCount > 0))
+                .Where(x => IsSharedTopOrVerifiedFeedEligible(x) &&
+                    (x.XrayVerified || x.TlsVerified || x.EdgeVerified || x.IranTested ||
+                     x.IsStable || x.SourceCount >= 2 ||
+                     (IsTopProbeLimitedProtocol(x) && x.SourceCount > 0)))
                 .OrderBy(GetTopEvidenceLane)
                 .ThenByDescending(CalculateTopSelectionScore)
                 .ThenByDescending(x => x.SourceCount)
@@ -751,9 +774,10 @@ namespace ProxyCollector.Collector
 
         internal static List<FinalProxy> RankTopIpv6Candidates(IEnumerable<FinalProxy> proxies) =>
             proxies
-                .Where(x => x.XrayVerified || x.TlsVerified || x.EdgeVerified || x.IranTested ||
-                    x.IsStable || x.SourceCount >= 2 ||
-                    (IsTopProbeLimitedProtocol(x) && x.SourceCount > 0))
+                .Where(x => IsSharedTopOrVerifiedFeedEligible(x) &&
+                    (x.XrayVerified || x.TlsVerified || x.EdgeVerified || x.IranTested ||
+                     x.IsStable || x.SourceCount >= 2 ||
+                     (IsTopProbeLimitedProtocol(x) && x.SourceCount > 0)))
                 .OrderBy(GetTopEvidenceLane)
                 .ThenByDescending(CalculateTopSelectionScore)
                 .ThenByDescending(x => x.SourceCount)
@@ -1120,7 +1144,9 @@ namespace ProxyCollector.Collector
         internal static List<FinalProxy> SelectCatalogueProfilesForCategory(
             IEnumerable<FinalProxy> catalogueProfiles,
             Func<FinalProxy, bool> predicate)
-            => catalogueProfiles.Where(predicate).ToList();
+            // Every ordinary category inherits configured source priority. Top and
+            // verification feeds apply their own ranking after this catalogue projection.
+            => catalogueProfiles.OrderBy(x => x.SourceOrder).Where(predicate).ToList();
 
         internal static string GetCanonicalEndpointKey(FinalProxy proxy)
         {
@@ -1575,24 +1601,31 @@ namespace ProxyCollector.Collector
             await File.WriteAllTextAsync(samplePath, sampleCsv.ToString(), new UTF8Encoding(false));
 
             var summaryCsv = new StringBuilder();
-            summaryCsv.AppendLine("previous_score_band,retested_nodes,current_roundtrip_successes,current_roundtrip_failures,current_success_rate_percent,previous_roundtrip_successes,previous_successes_persisted,persistence_rate_percent");
+            summaryCsv.AppendLine("previous_xray_result,previous_score_band,retested_nodes,current_roundtrip_successes,current_roundtrip_failures,current_success_rate_percent,previous_roundtrip_successes,previous_successes_persisted,persistence_rate_percent");
             string[] bands = { "0-19", "20-39", "40-59", "60-79", "80-99", "100+" };
-            foreach (string band in bands)
+            foreach (bool previousXrayPassed in new[] { false, true })
             {
-                var group = samples.Where(s => GetScoreBand(s.Previous.Score) == band).ToList();
-                int count = group.Count;
-                int successes = group.Count(s => s.Current.XrayVerified);
-                int priorSuccesses = group.Count(s => s.Previous.XrayVerified);
-                int persisted = group.Count(s => s.Previous.XrayVerified && s.Current.XrayVerified);
-                string rate = count == 0 ? "" : (successes * 100.0 / count).ToString("0.0", CultureInfo.InvariantCulture);
-                string persistRate = priorSuccesses == 0 ? "" : (persisted * 100.0 / priorSuccesses).ToString("0.0", CultureInfo.InvariantCulture);
-                summaryCsv.AppendLine(string.Join(",", new[]
+                string cohort = previousXrayPassed ? "passed" : "failed";
+                foreach (string band in bands)
                 {
-                    band, count.ToString(CultureInfo.InvariantCulture), successes.ToString(CultureInfo.InvariantCulture),
-                    (count - successes).ToString(CultureInfo.InvariantCulture), rate,
-                    priorSuccesses.ToString(CultureInfo.InvariantCulture), persisted.ToString(CultureInfo.InvariantCulture),
-                    persistRate
-                }));
+                    var group = samples.Where(s =>
+                        s.Previous.XrayVerified == previousXrayPassed &&
+                        GetScoreBand(s.Previous.Score) == band).ToList();
+                    int count = group.Count;
+                    int successes = group.Count(s => s.Current.XrayVerified);
+                    int priorSuccesses = group.Count(s => s.Previous.XrayVerified);
+                    int persisted = group.Count(s => s.Previous.XrayVerified && s.Current.XrayVerified);
+                    string rate = count == 0 ? "" : (successes * 100.0 / count).ToString("0.0", CultureInfo.InvariantCulture);
+                    string persistRate = priorSuccesses == 0 ? "" : (persisted * 100.0 / priorSuccesses).ToString("0.0", CultureInfo.InvariantCulture);
+                    summaryCsv.AppendLine(string.Join(",", new[]
+                    {
+                        cohort, band, count.ToString(CultureInfo.InvariantCulture),
+                        successes.ToString(CultureInfo.InvariantCulture),
+                        (count - successes).ToString(CultureInfo.InvariantCulture), rate,
+                        priorSuccesses.ToString(CultureInfo.InvariantCulture),
+                        persisted.ToString(CultureInfo.InvariantCulture), persistRate
+                    }));
+                }
             }
             await File.WriteAllTextAsync(summaryPath, summaryCsv.ToString(), new UTF8Encoding(false));
 
@@ -1850,7 +1883,8 @@ namespace ProxyCollector.Collector
                     string key = group.Key?.Trim() ?? "";
                     return key.Length > 0 &&
                         !key.Equals("unknown", StringComparison.OrdinalIgnoreCase) &&
-                        !key.Equals("wireguard", StringComparison.OrdinalIgnoreCase);
+                        !key.Equals("wireguard", StringComparison.OrdinalIgnoreCase) &&
+                        !key.Equals("socks", StringComparison.OrdinalIgnoreCase);
                 })
                 .ToList();
 

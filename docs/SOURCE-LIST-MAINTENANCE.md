@@ -98,7 +98,7 @@ a guarantee of lasting uniqueness or successful FastNodes Xray verification.
 The next production runs must establish actual advertised, winner and
 corroboration contribution before this feed is reprioritized.
 
-The configured source list now contains 1,186 URLs.
+The source list contained 1,186 URLs immediately after this original cleanup and priority refresh. Later additions are tracked in the external-source audits below.
 
 ## Removed stale 10Dream exports (9 December 2026)
 
@@ -141,8 +141,9 @@ production observation.
 URL matching canonicalized equivalent GitHub web-raw and
 `raw.githubusercontent.com` forms, plus a trailing slash on root URLs.
 After the nine confirmed-deleted 10Dream paths above were removed, 1,185 of
-the 1,186 configured feeds had history; the new `maximilianfeix` SOCKS
-aggregate is the only feed without observations and remains last.
+the 1,186 configured feeds had history; at that point the new `maximilianfeix`
+SOCKS aggregate was the only feed without observations. This describes the
+original maintenance snapshot, before the later PR #126 source additions.
 The existing `robin.victoriacross.ir` and `v2.alicivil.workers.dev` feeds
 were matched to their historical root-URL records and moved into the
 history-backed ordering rather than treated as untracked.
@@ -178,6 +179,68 @@ above are the only removals in this maintenance change. The 51 surviving
 10Dream feeds remain configured. The source-list first-winner process remains
 active, while endpoint-auth identity, deduplication, WireGuard, verification
 and output contracts are unchanged.
+
+## External proxy-source directory audit (9 December 2026)
+
+Reviewed the live ranking at [proxy-scraper.de/sources](https://proxy-scraper.de/sources/).
+Its 9 December 2026 01:27 UTC snapshot compared 399 public repositories. Its
+"passed every check" metric uses a protocol handshake, confirms a second site
+sees the same exit IP, and checks that a test page arrives unchanged. It is an
+independent benchmark from one data-center vantage, not a guarantee that a
+proxy will pass FastNodes' later Xray roundtrip or work from every network.
+The benchmark treats all files from one repository as one source and counts
+a proxy found in multiple repositories for each source; therefore its
+repository-level pass share must not be read as a unique-proxy yield.
+
+Only two additional feeds passed the format, recency, independent-quality and
+coverage checks. Both are appended after all existing feeds, including the
+ProxMint and MADEVAL additions from PR #126. They cannot replace an existing
+first-source winner.
+
+| Added source | External benchmark | Selected raw snapshot | Update evidence |
+|---|---:|---|---|
+| [BlacKSnowDot0/Proxy-Pulse](https://github.com/BlacKSnowDot0/Proxy-Pulse) | 246/515 passed (47.7%) | 277 typed rows: 78 HTTP, 172 SOCKS4, 27 SOCKS5 | Successful scheduled refresh on 9 December at 10:55 UTC; repository workflow runs every six hours |
+| [LitportNet/free-proxy-list](https://github.com/LitportNet/free-proxy-list) | 765/6,368 passed (12.0%) | 1,449 typed rows: 777 HTTP, 391 SOCKS4, 281 SOCKS5 | Published snapshot pushed on 9 December at 13:27 UTC; upstream describes a five-minute primary publisher |
+
+The selected feed URLs are:
+
+- `https://raw.githubusercontent.com/BlacKSnowDot0/Proxy-Pulse/main/all.txt`
+- `https://raw.githubusercontent.com/LitportNet/free-proxy-list/main/proxies/all.txt`
+
+The two feeds are useful for HTTP and SOCKS4/5 coverage, not HTTPS. HTTPS
+coverage remains provided by the earlier typed sources already included in
+PR #126. The scanned snapshots contain protocol labels, so FastNodes does not
+need to guess a scheme from a bare endpoint.
+
+### Candidates deliberately not added
+
+- `SoraaaID/proxy-scraper`, `Thordata/awesome-free-proxy-list`,
+  `ProxyScrape/free-proxy-list`, and `xyzs996/free-proxy-health-list`
+  publish their main text snapshots as bare `IP:port` rows. They are not
+  imported because assigning HTTP, HTTPS or SOCKS from a port number would be
+  guesswork and could mislabel nodes.
+- `Ch4120N/Ch4120N-Proxy-List` has a typed aggregate and good benchmark
+  numbers, but its updater downloads the executable update script from a
+  secret-configured URL rather than keeping that script in the public
+  repository. It was not selected in this conservative pass.
+- `Denisyoya/Proxy-List-Gamt` has a strong benchmark ranking and typed output,
+  but its latest observed successful scheduled run was at 06:52 UTC; its
+  published snapshot was not as recent as the two selected feeds at review time.
+- `noctiro/getproxy` and `trio666/proxy-checker` both expose typed,
+  high-volume feeds, but their snapshots shared 13,127 endpoint/port pairs
+  in this scan. Their latest observed scheduled update was also earlier in
+  the day, so only one should be reconsidered after a fresh run rather than
+  adding both mirrors now.
+- `ExoticSecurityWeb/scraper-proxy` could not be resolved as a public GitHub
+  repository during the audit, so no source URL was inferred.
+
+The configured source list grows from 1,188 (the PR #126 baseline after the
+ProxMint and MADEVAL additions) to **1,190 URLs**. These two new feeds remain
+at the tail until FastNodes has enough of its own fetch, parse, advertised,
+first-winner and corroboration history to make a source-priority decision.
+External benchmark counts are screening evidence only; they do not override
+FastNodes' source-health history or its endpoint-auth identity and
+first-source-winner rules.
 
 ## Ongoing safeguards
 

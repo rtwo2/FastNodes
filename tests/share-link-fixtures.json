@@ -182,5 +182,40 @@
     "name": "socks5_valid",
     "valid": true,
     "uri": "socks5://example.net:1080"
+  },
+  {
+    "name": "http_proxy_unauthenticated_valid",
+    "valid": true,
+    "uri": "http://proxy.example.net:3128#http"
+  },
+  {
+    "name": "http_proxy_authenticated_valid",
+    "valid": true,
+    "uri": "http://alice:p%40ss@proxy.example.net:3128#http-auth"
+  },
+  {
+    "name": "https_proxy_authenticated_sni_valid",
+    "valid": true,
+    "uri": "https://alice:p%40ss@secure-proxy.example.net:8443?sni=front.example.net#https"
+  },
+  {
+    "name": "socks4a_userid_valid",
+    "valid": true,
+    "uri": "socks4a://legacy-user@proxy.example.net:1080#socks4a"
+  },
+  {
+    "name": "http_proxy_missing_port_invalid",
+    "valid": false,
+    "uri": "http://proxy.example.net#not-a-proxy"
+  },
+  {
+    "name": "https_subscription_path_invalid",
+    "valid": false,
+    "uri": "https://example.net/subscription.txt"
+  },
+  {
+    "name": "https_proxy_username_without_password_invalid",
+    "valid": false,
+    "uri": "https://alice@example.net:443#bad-auth"
   }
 ]

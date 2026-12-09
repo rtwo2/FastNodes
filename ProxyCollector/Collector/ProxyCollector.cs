@@ -82,7 +82,7 @@ namespace ProxyCollector.Collector
             "vmess", "vless", "trojan", "ss", "shadowsocks", "ssr",
             "hysteria", "hysteria2", "hy2", "tuic",
             "naive", "anytls", "brook", "snell", "juicity", "mieru", "mierus",
-            "wireguard", "wg", "socks5", "socks4", "socks"
+            "wireguard", "wg", "http", "https", "socks5", "socks4", "socks4a", "socks"
         };
 
         // One source of truth for scheme matching — previously the same alternation was
@@ -1640,6 +1640,8 @@ namespace ProxyCollector.Collector
             // This catches converted YAML/WireGuard entries whose source metadata was not
             // represented identically by the initial URI parser. All output files, including
             // per-protocol files and both WireGuard export formats, are built from this list.
+            int xrayVerifiedBeforeFinalAudit = finalProxies.Count(x => x.XrayVerified);
+            int cloudflareXrayDropped = finalProxies.Count(x => x.XrayVerified && IsCloudflareFinal(x));
             int finalCloudflareDropped = finalProxies.RemoveAll(IsCloudflareFinal);
             if (finalCloudflareDropped > 0)
                 LogWarning($"Final-output Cloudflare/WARP safety filter dropped {finalCloudflareDropped} converted entries before any files were written.");
@@ -1647,9 +1649,15 @@ namespace ProxyCollector.Collector
             // Final safety guard uses the same endpoint-auth node identity and keeps
             // the first source-order candidate; later evidence cannot replace that winner.
             int finalDuplicateCount = finalProxies.Count;
+            int xrayVerifiedBeforeDedup = finalProxies.Count(x => x.XrayVerified);
             finalProxies = DeduplicateFinalProxies(finalProxies);
             if (finalDuplicateCount != finalProxies.Count)
                 LogSuccess($"Final node-identity audit: discarded {finalDuplicateCount - finalProxies.Count} repeated endpoint-auth node entry(ies) before category generation.");
+            int xrayVerifiedAfterFinalAudit = finalProxies.Count(x => x.XrayVerified);
+            int identityXrayDropped = xrayVerifiedBeforeDedup - xrayVerifiedAfterFinalAudit;
+            LogInfo($"Final Xray-pass reconciliation: before final filters={xrayVerifiedBeforeFinalAudit}; " +
+                    $"Cloudflare/WARP rejected={cloudflareXrayDropped}; duplicate-identity rejected={identityXrayDropped}; " +
+                    $"retained for publication={xrayVerifiedAfterFinalAudit}.");
 
             await SaveAllCategories(finalProxies, sourceReportCsv);
             GroupEnd();
@@ -1927,7 +1935,8 @@ namespace ProxyCollector.Collector
         private static readonly TimeSpan XrayStageBudget = TimeSpan.FromMinutes(8); // 8 min hard budget prevents time-wasting
 
         private static bool IsXrayCandidate(ParsedProxy p) =>
-            NormalizeProto(p.Protocol) is "vless" or "vmess" or "trojan" or "ss";   // xray-supported only (no QUIC)
+            NormalizeProto(p.Protocol) is "vless" or "vmess" or "trojan" or "ss" or
+                "http" or "https" or "socks" or "socks5"; // Xray HTTP(S) and SOCKS5 outbounds; SOCKS4/4a are discovery-only.
 
         internal static List<ParsedProxy> RankXrayCandidates(
             IEnumerable<ParsedProxy> proxies,
@@ -2322,7 +2331,8 @@ namespace ProxyCollector.Collector
             var stream = new Dictionary<string, object?>();
             string network = string.IsNullOrEmpty(p.Network) ? "tcp" : p.Network.ToLowerInvariant();
             bool reality = !string.IsNullOrEmpty(p.Pbk) || p.Security.Equals("reality", StringComparison.OrdinalIgnoreCase);
-            bool tls = reality || p.Security.Equals("tls", StringComparison.OrdinalIgnoreCase) || proto == "trojan";
+            bool tls = reality || p.Security.Equals("tls", StringComparison.OrdinalIgnoreCase) ||
+                (proto is "trojan" or "https");
 
             // Xray-core rejects REALITY on WebSocket and HTTP/2 transports. One such
             // outbound makes the entire generated config fail at startup, wiping this
@@ -2476,6 +2486,42 @@ namespace ProxyCollector.Collector
                     };
                     break;
                 }
+                case "http":
+                case "https":
+                {
+                    var httpSettings = new Dictionary<string, object?>
+                    {
+                        ["address"] = endpointAddress,
+                        ["port"] = int.Parse(p.Port)
+                    };
+                    if (!string.IsNullOrEmpty(p.Credential))
+                    {
+                        int separator = p.Credential.IndexOf(':');
+                        if (separator <= 0) return null;
+                        httpSettings["user"] = p.Credential[..separator];
+                        httpSettings["pass"] = p.Credential[(separator + 1)..];
+                    }
+                    settings = httpSettings;
+                    break;
+                }
+                case "socks":
+                case "socks5":
+                {
+                    var socksSettings = new Dictionary<string, object?>
+                    {
+                        ["address"] = endpointAddress,
+                        ["port"] = int.Parse(p.Port)
+                    };
+                    if (!string.IsNullOrEmpty(p.Credential))
+                    {
+                        int separator = p.Credential.IndexOf(':');
+                        if (separator <= 0 || separator == p.Credential.Length - 1) return null;
+                        socksSettings["user"] = p.Credential[..separator];
+                        socksSettings["pass"] = p.Credential[(separator + 1)..];
+                    }
+                    settings = socksSettings;
+                    break;
+                }
                 case "ss":
                 {
                     int colon = p.Credential.IndexOf(':');
@@ -2500,7 +2546,9 @@ namespace ProxyCollector.Collector
             return new Dictionary<string, object?>
             {
                 ["tag"] = tag,
-                ["protocol"] = proto == "ss" ? "shadowsocks" : proto,
+                ["protocol"] = proto == "ss" ? "shadowsocks" :
+                    proto is "https" or "http" ? "http" :
+                    proto is "socks" or "socks5" ? "socks" : proto,
                 ["settings"] = settings,
                 ["streamSettings"] = stream
             };
@@ -3117,7 +3165,7 @@ namespace ProxyCollector.Collector
         {
             string protocol = NormalizeProto(p.Protocol);
             if (UsesUdpTransport(p)) return false; // QUIC/UDP: no TCP-TLS handshake probe
-            if (protocol is "trojan" or "anytls" or "naive") return true; // TLS by protocol definition
+            if (protocol is "trojan" or "https" or "anytls" or "naive") return true; // TLS by protocol definition
             return p.Security.Equals("tls", StringComparison.OrdinalIgnoreCase)
                 || p.Security.Equals("reality", StringComparison.OrdinalIgnoreCase)
                 || !string.IsNullOrEmpty(p.Pbk);
@@ -3782,6 +3830,7 @@ namespace ProxyCollector.Collector
                             "tuic" when !string.IsNullOrEmpty(uuid) && !string.IsNullOrEmpty(password) =>
                                 $"tuic://{Uri.EscapeDataString(uuid)}:{Uri.EscapeDataString(password)}@{uriServer}:{port}{OptionalQuery(("congestion_control", GetJsonString(ob, "congestion_control", "bbr")), ("udp_relay_mode", GetJsonString(ob, "udp_relay_mode", "native")), ("alpn", alpn), ("sni", sni), ("allowInsecure", allowInsecure ? "1" : ""), ("zero_rtt_handshake", zeroRttHandshake ? "1" : ""))}#{remark}",
                             "shadowsocks" => BuildSsLinkFromJson(ob, uriServer, port, remark),
+                            "http" => BuildHttpLinkFromJson(ob, uriServer, port, remark),
                             "socks" => BuildSocksLinkFromJson(ob, uriServer, port, remark),
                             _ => null
                         };
@@ -4045,24 +4094,85 @@ namespace ProxyCollector.Collector
             };
         }
 
+        // sing-box HTTP outbounds are exported only when explicitly configured for
+        // HTTP/1 CONNECT. Current sing-box defaults to HTTP/2 and supports HTTP/3;
+        // those modes, custom paths and headers cannot be represented by this share URI.
+        private static string? BuildHttpLinkFromJson(JsonElement ob, string server, int port, string remark)
+        {
+            string version = GetJsonString(ob, "version");
+            if (version != "1" || !string.IsNullOrEmpty(GetJsonString(ob, "path")))
+                return null;
+            if (ob.TryGetProperty("headers", out var headers) &&
+                headers.ValueKind == JsonValueKind.Object &&
+                headers.EnumerateObject().Any())
+                return null;
+
+            string username = GetJsonString(ob, "username");
+            string password = GetJsonString(ob, "password");
+            if ((username.Length == 0) != (password.Length == 0)) return null;
+
+            JsonElement tlsElement = default;
+            bool tls = ob.TryGetProperty("tls", out tlsElement) &&
+                tlsElement.ValueKind == JsonValueKind.Object &&
+                tlsElement.TryGetProperty("enabled", out var enabled) &&
+                enabled.ValueKind == JsonValueKind.True;
+            if (tls && tlsElement.TryGetProperty("insecure", out var insecure) &&
+                insecure.ValueKind == JsonValueKind.True)
+                return null; // There is no share-link option here that preserves insecure TLS.
+
+            string sni = tls && tlsElement.TryGetProperty("server_name", out var serverName) &&
+                serverName.ValueKind == JsonValueKind.String
+                ? serverName.GetString() ?? "" : "";
+            string fingerprint = "";
+            if (tls && tlsElement.TryGetProperty("utls", out var utls) &&
+                utls.ValueKind == JsonValueKind.Object &&
+                utls.TryGetProperty("fingerprint", out var fp) &&
+                fp.ValueKind == JsonValueKind.String)
+                fingerprint = fp.GetString() ?? "";
+            string alpn = "";
+            if (tls && tlsElement.TryGetProperty("alpn", out var alpnElement))
+            {
+                if (alpnElement.ValueKind == JsonValueKind.String)
+                    alpn = alpnElement.GetString() ?? "";
+                else if (alpnElement.ValueKind == JsonValueKind.Array)
+                    alpn = string.Join(",", alpnElement.EnumerateArray()
+                        .Where(x => x.ValueKind == JsonValueKind.String)
+                        .Select(x => x.GetString() ?? ""));
+            }
+
+            string auth = username.Length == 0 ? "" :
+                Uri.EscapeDataString(username) + ":" + Uri.EscapeDataString(password) + "@";
+            string scheme = tls ? "https" : "http";
+            var queryItems = new List<string>();
+            void AddQuery(string key, string value)
+            {
+                if (!string.IsNullOrEmpty(value))
+                    queryItems.Add(key + "=" + Uri.EscapeDataString(value));
+            }
+            if (tls)
+            {
+                AddQuery("sni", sni);
+                AddQuery("fp", fingerprint);
+                AddQuery("alpn", alpn);
+            }
+            string query = queryItems.Count == 0 ? "" : "?" + string.Join("&", queryItems);
+            return $"{scheme}://{auth}{server}:{port}{query}#{remark}";
+        }
+
         // sing-box represents SOCKS outbounds as structured fields rather than a URI.
-        // Convert them to the collector's accepted socks5:// form, preserving optional
-        // authentication and the outbound tag. A credential-less SOCKS proxy is valid.
+        // Preserve the actual SOCKS version and only use Xray verification for SOCKS5.
         private static string? BuildSocksLinkFromJson(JsonElement ob, string server, int port, string remark)
         {
-            // sing-box defaults SOCKS to version 5, but version 4 is also supported.
-            // Preserve that distinction; a SOCKS4 URI must not silently become SOCKS5.
             string version = GetJsonString(ob, "version", "5").Trim();
-            string scheme = version switch { "4" => "socks4", "5" => "socks5", _ => "" };
+            string scheme = version switch { "4" => "socks4", "4a" => "socks4a", "5" => "socks5", _ => "" };
             if (scheme.Length == 0) return null;
 
             string username = GetJsonString(ob, "username");
             string password = GetJsonString(ob, "password");
             string auth;
-            if (scheme == "socks4")
+            if (scheme is "socks4" or "socks4a")
             {
-                // SOCKS4 supports a user ID, not a password. Do not emit a broken or
-                // semantically altered link if the source supplies an unsupported password.
+                // SOCKS4/4a support a user ID, not a password.
                 if (password.Length > 0) return null;
                 auth = username.Length == 0 ? "" : Uri.EscapeDataString(username) + "@";
             }
@@ -4347,11 +4457,36 @@ namespace ProxyCollector.Collector
                     Q("insecure", allowInsecure ? "1" : "");
                     return $"anytls://{Uri.EscapeDataString(f["password"])}@{uriServer}:{port}?{string.Join("&", q)}#{remark}";
                 }
-                case "socks5" or "socks" or "socks4":
+                case "http":
                 {
                     string user = f.GetValueOrDefault("username", "");
                     string pass = f.GetValueOrDefault("password", "");
-                    string auth = user.Length > 0 ? Uri.EscapeDataString(user) + (pass.Length > 0 ? ":" + Uri.EscapeDataString(pass) : "") + "@" : "";
+                    if ((user.Length == 0) != (pass.Length == 0)) return null;
+                    if (f.Keys.Any(key => key.StartsWith("headers.", StringComparison.OrdinalIgnoreCase)) ||
+                        !string.IsNullOrEmpty(f.GetValueOrDefault("path")))
+                        return null;
+                    string auth = user.Length == 0 ? "" :
+                        Uri.EscapeDataString(user) + ":" + Uri.EscapeDataString(pass) + "@";
+                    string scheme = tls ? "https" : "http";
+                    if (tls)
+                    {
+                        Q("sni", sni);
+                        Q("fp", fp);
+                        Q("alpn", alpn);
+                    }
+                    string query = q.Count > 0 ? "?" + string.Join("&", q) : "";
+                    return $"{scheme}://{auth}{uriServer}:{port}{query}#{remark}";
+                }
+                case "socks5" or "socks" or "socks4" or "socks4a":
+                {
+                    string user = f.GetValueOrDefault("username", "");
+                    string pass = f.GetValueOrDefault("password", "");
+                    bool socks4 = type is "socks4" or "socks4a";
+                    if (socks4 && pass.Length > 0) return null;
+                    if (!socks4 && ((user.Length == 0) != (pass.Length == 0))) return null;
+                    string auth = user.Length == 0 ? "" :
+                        Uri.EscapeDataString(user) +
+                        (socks4 ? "" : ":" + Uri.EscapeDataString(pass)) + "@";
                     return $"{type}://{auth}{uriServer}:{port}#{remark}";
                 }
                 case "ss" or "shadowsocks" when f.ContainsKey("cipher") && f.ContainsKey("password"):

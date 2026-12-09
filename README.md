@@ -162,7 +162,7 @@ Dual-stack hostnames can appear in both. These lists describe DNS address-family
 
 Browse the [protocol directory](https://github.com/rtwo2/FastNodes/tree/outputs/sub/protocols).
 
-**VLESS · VMess · Trojan · Shadowsocks · ShadowsocksR · Hysteria · Hysteria2 · TUIC · Naive · AnyTLS · Brook · Snell · Juicity · Mieru · SOCKS · WireGuard**
+**VLESS · VMess · Trojan · Shadowsocks · ShadowsocksR · HTTP · HTTPS · SOCKS4/4a/5 · Hysteria · Hysteria2 · TUIC · Naive · AnyTLS · Brook · Snell · Juicity · Mieru · WireGuard**
 
 Example:
 
@@ -174,6 +174,18 @@ WireGuard also has two additional exports:
 
 - [Clash-compatible YAML](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/protocols/wireguard.txt)
 - [Individual WireGuard configuration files](https://github.com/rtwo2/FastNodes/tree/outputs/sub/wireguard), for compatible WireGuard clients
+
+HTTP and HTTPS proxy outbounds are published separately as
+[`protocols/http.txt`](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/protocols/http.txt)
+and [`protocols/https.txt`](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/protocols/https.txt).
+HTTPS means an HTTP CONNECT proxy protected by TLS, not an ordinary website URL.
+[`protocols/socks.txt`](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/protocols/socks.txt)
+combines SOCKS4, SOCKS4a, SOCKS5 and unversioned SOCKS entries; version-specific
+feeds remain available when a source provides them. HTTP(S) and SOCKS5 can receive
+full Xray round-trip verification at the probe layer, but HTTP, HTTPS and every
+SOCKS version are intentionally kept out of the shared `top*`, `verified*` and
+`curated.txt` feeds. Use their protocol-specific feeds instead. This separation
+applies even when a node has test results or corroborating sources.
 
 ### By country & continent
 
@@ -207,6 +219,16 @@ Examples:
 **Important:** `ws` and `tcp` are transports, not encryption methods. `security/none` means no *outer* TLS/REALITY layer; a VLESS profile in that feed can still use the independent VLESS Encryption layer. The `mlkem768x25519plus` method is the hybrid ML-KEM-768 + X25519 VLESS Encryption handshake. Its final authentication token can use either X25519 (32 decoded bytes) or ML-KEM-768 (1,184 decoded bytes); both remain within the post-quantum handshake mode, but only the latter uses ML-KEM for the server-authentication key.
 
 These feeds are projections of the selected node catalogue. Transport and security labels remain useful for browsing, but two entries with the same endpoint and secure authentication collapse to the first source-list winner even when their transport, outer security, SNI, or path differs. Different credentials or server-authentication keys remain separate across all supported protocol families.
+
+### Source priority and part ordering
+
+The master catalogue and ordinary category feeds retain configured source-list
+winner order. The first valid occurrence from the highest-priority source wins,
+and that order carries through protocol, country, continent, transport, security,
+VLESS-encryption, profile, address-family and WireGuard outputs. When an ordinary
+feed is split, its base `.txt` file contains the earliest source-priority entries;
+`_part2.txt` and later parts continue in that same order. Top and verification
+feeds retain their dedicated evidence/ranking order instead.
 
 ### Big feeds, little pieces
 

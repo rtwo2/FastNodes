@@ -3,7 +3,7 @@
 import base64, html, ipaddress, json, pathlib, re, sys
 from urllib.parse import parse_qs, unquote, urlsplit
 
-URI_RE = re.compile(r"(?i)\b(vless|vmess|trojan|ss|shadowsocks|ssr|hysteria2?|hy2|tuic|naive|anytls|brook|snell|juicity|mierus|socks5?|socks4?|wireguard|wg)://([^\s<>\"']+)")
+URI_RE = re.compile(r"(?i)\b(vless|vmess|trojan|ss|shadowsocks|ssr|hysteria2?|hy2|tuic|naive|anytls|brook|snell|juicity|mierus|http|https|socks5?|socks4a?|wireguard|wg)://([^\s<>\"']+)")
 WARP_RE = re.compile(r"(?i)(?<![a-z0-9])warp(?:\+)?(?![a-z0-9])")
 TRANSPORT_RE = re.compile(r"(?i)(?:^|[?&;])\s*(host|sni|server_name|servername|authority)\s*=\s*([^&;#\s]+)")
 KV_RE = re.compile(r"(?i)^\s*(server|server-host|server_host|endpoint|address|remote|host|sni|server_name|servername|authority)\s*[:=]\s*(.*?)\s*$")
@@ -277,8 +277,11 @@ def self_test():
     assert has_forbidden_transport_host("ss://auth@example.net:443?plugin=v2ray-plugin%3Bmode%3Dwebsocket%3Bhost%3Dedge.pages.dev#US")
     assert has_forbidden_transport_host("vless://uuid@example.net:443?host=www.speedtest.net.ns.cloudflare.com.try.cloudflare.com.attacker.test#US")
     assert not has_forbidden_transport_host("vless://uuid@example.net:443?ech=cloudflare-ech.com#US")
-    for scheme in ("naive", "anytls", "brook", "snell", "juicity", "mierus", "socks", "socks4"):
+    for scheme in ("naive", "anytls", "brook", "snell", "juicity", "mierus",
+                   "http", "https", "socks", "socks4", "socks4a", "socks5"):
         assert uri_endpoints(f"{scheme}://user@example.net:443") == ["example.net"]
+    assert uri_endpoints("http://user:pass@api.pages.dev:3128#http") == ["api.pages.dev"]
+    assert uri_endpoints("https://api.pages.dev:8443#https") == ["api.pages.dev"]
     # The binary protobuf scheme is intentionally unsupported and must not be
     # mistaken for an ordinary URI endpoint.
     assert uri_endpoints("mieru://QmFzZTY0UHJvdG9idWY=") == []

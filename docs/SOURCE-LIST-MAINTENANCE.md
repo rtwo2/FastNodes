@@ -98,7 +98,36 @@ a guarantee of lasting uniqueness or successful FastNodes Xray verification.
 The next production runs must establish actual advertised, winner and
 corroboration contribution before this feed is reprioritized.
 
-The configured source list now contains 1,195 URLs.
+The configured source list now contains 1,186 URLs.
+
+## Removed stale 10Dream exports (9 December 2026)
+
+The latest collection reported repeated HTTP 404 responses for nine
+`10Dream/sub-mod` exports. The upstream repository's current `main` tree
+(`845effca098d061e1c1ebdae0a1d5f465d459540`) no longer contains any of these
+paths, confirming they are deleted rather than temporarily unavailable:
+
+| Removed export |
+|---|
+| `sub/clash/Delta-Kronecker_ss.yaml` |
+| `sub/base64/Delta-Kronecker_vmess` |
+| `sub/base64/Delta-Kronecker_trojan` |
+| `sub/base64/Delta-Kronecker_ss` |
+| `sub/base64/Delta_Kronecker_vless` |
+| `sub/normal/Delta-Kronecker_trojan` |
+| `sub/normal/Delta-Kronecker_ss` |
+| `sub/normal/Delta_Kronecker_vless` |
+| `sub/normal/Delta-Kronecker_vmess` |
+
+Only these nine missing files were removed. The other 51 configured
+`10Dream/sub-mod` URLs, including its split feeds and still-present protocol
+exports, remain in their original positions. This is a path-level availability
+cleanup, not a repository-wide source removal or a change to source priority.
+
+The AetrisVPN GitVerse URL was intentionally retained. Its 429 response is
+rate limiting, not a confirmed missing resource; prior source-health evidence
+records 209 parsed configurations, 169 first-winner associations and 33
+corroboration associations. It remains at the existing low-priority tail.
 
 ## Ongoing safeguards
 

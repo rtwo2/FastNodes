@@ -1313,6 +1313,13 @@ jobs:
             https://raw.githubusercontent.com/proxmint/free-proxy-list/main/proxies/all.txt
             # Daily rebuilt mixed feed; scheme-tagged entries are accepted, bare IP:port rows are ignored.
             https://raw.githubusercontent.com/MADEVAL/free-proxy-list/main/mix.txt
+            # 9 Dec 2026: selected from proxy-scraper.de's independent hourly source benchmark.
+            # Only typed URI aggregates are accepted; these stay after every history-backed feed.
+            # Proxy-Pulse: 47.7% repository-level pass share; all.txt snapshot 277 typed HTTP/SOCKS rows.
+            # LitportNet: 12.0% repository-level pass share; all.txt snapshot 1,449 typed HTTP/SOCKS rows.
+            # Keep both at the tail until FastNodes source-health history confirms contribution.
+            https://raw.githubusercontent.com/BlacKSnowDot0/Proxy-Pulse/main/all.txt
+            https://raw.githubusercontent.com/LitportNet/free-proxy-list/main/proxies/all.txt
       - name: Record current endpoint-auth node identity policy
         if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}
         shell: bash

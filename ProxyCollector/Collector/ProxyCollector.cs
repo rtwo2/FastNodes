@@ -4140,9 +4140,19 @@ namespace ProxyCollector.Collector
             string auth = username.Length == 0 ? "" :
                 Uri.EscapeDataString(username) + ":" + Uri.EscapeDataString(password) + "@";
             string scheme = tls ? "https" : "http";
-            string query = tls
-                ? OptionalQuery(("sni", sni), ("fp", fingerprint), ("alpn", alpn))
-                : "";
+            var queryItems = new List<string>();
+            void AddQuery(string key, string value)
+            {
+                if (!string.IsNullOrEmpty(value))
+                    queryItems.Add(key + "=" + Uri.EscapeDataString(value));
+            }
+            if (tls)
+            {
+                AddQuery("sni", sni);
+                AddQuery("fp", fingerprint);
+                AddQuery("alpn", alpn);
+            }
+            string query = queryItems.Count == 0 ? "" : "?" + string.Join("&", queryItems);
             return $"{scheme}://{auth}{server}:{port}{query}#{remark}";
         }
 

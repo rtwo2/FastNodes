@@ -18,7 +18,7 @@ build, test, collect, validate, and publish the feeds.
 ## Cloudflare setup
 
 Create or use the dedicated Worker named **fastnodes-collection-scheduler**.
-Deploy the source from cloudflare/collection-scheduler.js.
+Deploy the source from cloudflare/collection-scheduler.mjs.
 
 Add one Worker secret:
 

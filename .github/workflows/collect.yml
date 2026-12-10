@@ -2,7 +2,7 @@ name: Collect Proxies
 
 on:
   # Run a fresh collection after collector code changes on main.
-  # Tests, validators, and workflow-only edits use CI; scheduled runs refresh data.
+  # Tests, validators, and workflow-only edits use CI; Cloudflare triggers hourly production refreshes.
   push:
     branches: [main]
     paths:

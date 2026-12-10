@@ -23,7 +23,7 @@ on:
 
 concurrency:
   group: collect
-  # A fresh code push supersedes obsolete work; scheduled/manual runs do not cancel active runs.
+  # A fresh code push supersedes obsolete work; manual runs do not cancel active runs.
   cancel-in-progress: ${{ github.event_name == 'push' }}
 
 permissions:

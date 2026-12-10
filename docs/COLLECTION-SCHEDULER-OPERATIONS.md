@@ -4,7 +4,7 @@
 
 The collection scheduler is a dedicated Cloudflare Worker named
 **fastnodes-collection-scheduler**. It triggers the production GitHub Actions
-workflow once per UTC hour, with five-minute checks to recover from a missed
+workflow on an hourly target, with five-minute checks to recover from a missed
 or temporarily failed dispatch attempt.
 
 This is separate from the existing FastNodes edge-verification Worker
@@ -43,8 +43,9 @@ Cron Trigger on the collection scheduler Worker in the Cloudflare dashboard:
     */5 * * * *
 
 Cloudflare Cron uses UTC. This runs a scheduler check every five minutes;
-it does NOT run the proxy collection every five minutes. The worker's
-per-UTC-hour guard permits at most one dispatch in an hour.
+it does NOT run the proxy collection every five minutes. Before dispatching,
+the worker checks GitHub history and avoids another dispatch when a current-hour
+collection run is already visible.
 
 Do not add this Cron Trigger to the existing edge-verification Worker.
 Manage this dashboard-created trigger in the dashboard unless the deployment

@@ -113,8 +113,8 @@ export function createFastNodesCollectionScheduler(options = {}) {
       return { status: "skipped-active", run: activeRun.run_number };
     }
 
-    // At most one collection workflow run may be created in each UTC hour.
-    // This also prevents a duplicate if a manual or push-triggered run already started.
+    // Avoid another dispatch when a current-hour collection run is already visible in GitHub.
+    // This also recognizes manual and code-push collection runs.
     const currentHourRun = runs.find(run => {
       const createdAt = Date.parse(run.created_at);
       return Number.isFinite(createdAt) &&

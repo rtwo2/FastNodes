@@ -7,9 +7,8 @@ on:
     branches: [main]
     paths:
       - "ProxyCollector/**"
-  schedule:
-    # Run hourly at the top of each hour.
-    - cron: '0 * * * *'
+  # Hourly production scheduling is handled by the separate Cloudflare collection scheduler.
+  # Keep manual dispatch and collector-source-change push triggers available.
   workflow_dispatch:
     inputs:
       source_limit:

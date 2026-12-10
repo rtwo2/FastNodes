@@ -36,6 +36,8 @@ jobs:
         run: python3 scripts/validate_outputs.py --self-test
       - name: Test Cloudflare Worker core
         run: node --test cloudflare/worker-core.test.mjs
+      - name: Test Cloudflare collection scheduler
+        run: node --test cloudflare/collection-scheduler.test.mjs
       - name: Test collection health safeguards
         run: python3 scripts/check_collection_health.py --self-test
       - name: Test source health summary

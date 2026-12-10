@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { createFastNodesCollectionScheduler } from "./collection-scheduler.js";
+import { createFastNodesCollectionScheduler } from "./collection-scheduler.mjs";
 
 const NOW = "2026-12-11T09:18:00.000Z";
 const QUIET_LOGGER = { log() {} };

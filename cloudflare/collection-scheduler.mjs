@@ -29,6 +29,7 @@ async function githubRequest(fetchImpl, path, token, options = {}) {
     headers: {
       Accept: "application/vnd.github+json",
       Authorization: "Bearer " + token,
+      "User-Agent": "FastNodes-Collection-Scheduler/1.0 (+https://github.com/rtwo2/FastNodes)",
       "X-GitHub-Api-Version": API_VERSION,
       ...(options.headers || {})
     }

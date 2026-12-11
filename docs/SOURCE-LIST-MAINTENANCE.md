@@ -166,8 +166,9 @@ First-winner `unique` counts are not a ranking input because they depend on
 the very source order being refreshed.
 
 Two recurring GitVerse fetch-failure feeds remain at the tail rather than
-being deleted: MishaLan fetched in 7/14 snapshots and AetrisVPN in 8/14;
-AetrisVPN returned HTTP 429 in run #1241. Their prior value is retained
+being deleted: MishaLan and AetrisVPN each fetched in 8/14 snapshots.
+Both fetched successfully in the latest snapshot, run #1259; AetrisVPN had
+previously returned HTTP 429 in run #1241. Their prior value is retained
 without allowing intermittent availability to outrank consistently healthy
 feeds. The DeamNet Telegram feed fetched 14/14 snapshots but remained
 unparsed in all 14, so it is held after those feeds. The new SOCKS aggregate

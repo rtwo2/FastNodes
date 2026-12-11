@@ -1238,6 +1238,40 @@ internal static class Program
         };
         Checks.That(CollectorType.BuildXrayOutbound(invalidRealityNode, "invalid-reality-key") is null,
             "malformed REALITY material is skipped rather than poisoning the entire Xray batch");
+
+        var unsupportedTlsFingerprint = CollectorType.ParseProxyLine(
+            $"vless://{validVlessUuid}@unknown-fingerprint.example.net:443?security=tls&fp=chrome_133")!;
+        var unsupportedTlsOutbound = CollectorType.BuildXrayOutbound(
+            unsupportedTlsFingerprint, "unsupported-tls-fingerprint")!;
+        var unsupportedTlsStream =
+            (Dictionary<string, object?>)unsupportedTlsOutbound["streamSettings"]!;
+        var unsupportedTlsSettings =
+            (Dictionary<string, object?>)unsupportedTlsStream["tlsSettings"]!;
+        Checks.Equal("chrome", (string)unsupportedTlsSettings["fingerprint"]!,
+            "fingerprints newer than the pinned Xray version fall back to its supported Chrome preset");
+        Checks.That(unsupportedTlsFingerprint.BaseLink.Contains("fp=chrome_133", StringComparison.Ordinal),
+            "probe-only fingerprint fallback does not rewrite the source profile or generated feed");
+
+        var aliasedTlsFingerprint = CollectorType.ParseProxyLine(
+            $"vless://{validVlessUuid}@alias-fingerprint.example.net:443?security=tls&fp=chrome_120")!;
+        var aliasedTlsOutbound = CollectorType.BuildXrayOutbound(
+            aliasedTlsFingerprint, "aliased-tls-fingerprint")!;
+        var aliasedTlsStream = (Dictionary<string, object?>)aliasedTlsOutbound["streamSettings"]!;
+        var aliasedTlsSettings = (Dictionary<string, object?>)aliasedTlsStream["tlsSettings"]!;
+        Checks.Equal("hellochrome_120", (string)aliasedTlsSettings["fingerprint"]!,
+            "common short browser fingerprint aliases are mapped to the names accepted by pinned Xray");
+
+        var unsupportedRealityFingerprint = CollectorType.ParseProxyLine(
+            $"vless://{validVlessUuid}@reality-fingerprint.example.net:443?security=reality&type=tcp&pbk={Uri.EscapeDataString(validRealityPublicKey)}&sid=0123&fp=chrome_133")!;
+        var unsupportedRealityOutbound = CollectorType.BuildXrayOutbound(
+            unsupportedRealityFingerprint, "unsupported-reality-fingerprint")!;
+        var unsupportedRealityStream =
+            (Dictionary<string, object?>)unsupportedRealityOutbound["streamSettings"]!;
+        var unsupportedRealitySettings =
+            (Dictionary<string, object?>)unsupportedRealityStream["realitySettings"]!;
+        Checks.Equal("chrome", (string)unsupportedRealitySettings["fingerprint"]!,
+            "unsupported REALITY fingerprints fall back to a valid uTLS fingerprint instead of poisoning the batch");
+
         var validUdp443Flow = new ProxyCollector.Collector.ParsedProxy
         {
             Protocol = "vless", Host = "udp443-flow.example.net", Port = "443",

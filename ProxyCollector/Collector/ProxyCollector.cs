@@ -2317,6 +2317,59 @@ namespace ProxyCollector.Collector
                shortId.Length % 2 == 0 &&
                shortId.All(Uri.IsHexDigit);
 
+        // Keep this list aligned with the Xray-core version pinned by collect.yml.
+        // Xray rejects unknown fingerprints while parsing its configuration, which
+        // previously caused one source profile to crash every outbound in a batch.
+        private static readonly HashSet<string> XrayProbeFingerprints = new(StringComparer.Ordinal)
+        {
+            "chrome", "firefox", "safari", "ios", "android", "edge", "360", "qq",
+            "random", "randomized", "randomizednoalpn", "unsafe",
+            "hellofirefox_99", "hellofirefox_102", "hellofirefox_105", "hellofirefox_120",
+            "hellochrome_83", "hellochrome_87", "hellochrome_96", "hellochrome_100",
+            "hellochrome_102", "hellochrome_106_shuffle", "hellochrome_120", "hellochrome_131",
+            "helloios_13", "helloios_14", "helloedge_85", "helloedge_106",
+            "hellosafari_16_0", "hello360_11_0", "helloqq_11_1",
+            "hellogolang", "hellorandomized", "hellorandomizedalpn", "hellorandomizednoalpn",
+            "hellofirefox_auto", "hellofirefox_55", "hellofirefox_56", "hellofirefox_63",
+            "hellofirefox_65", "hellochrome_auto", "hellochrome_58", "hellochrome_62",
+            "hellochrome_70", "hellochrome_72", "helloios_auto", "helloios_11_1",
+            "helloios_12_1", "helloandroid_11_okhttp", "helloedge_auto", "hellosafari_auto",
+            "hello360_auto", "hello360_7_5", "helloqq_auto", "hellochrome_100_psk",
+            "hellochrome_112_psk_shuf", "hellochrome_114_padding_psk_shuf",
+            "hellochrome_115_pq", "hellochrome_115_pq_psk", "hellochrome_120_pq"
+        };
+
+        internal static string NormalizeXrayProbeFingerprint(string? fingerprint, bool reality)
+        {
+            string candidate = (fingerprint ?? "").Trim().ToLowerInvariant();
+            if (candidate.Length == 0)
+                return "chrome"; // Xray's default ClientHello fingerprint.
+
+            if (candidate == "randomized-noalpn")
+                candidate = "randomizednoalpn";
+            else
+            {
+                candidate = candidate.Replace('-', '_');
+                foreach (string browser in new[]
+                         { "chrome_", "firefox_", "safari_", "ios_", "android_", "edge_", "360_", "qq_" })
+                {
+                    if (candidate.StartsWith(browser, StringComparison.Ordinal))
+                    {
+                        candidate = "hello" + candidate;
+                        break;
+                    }
+                }
+            }
+
+            // REALITY needs a uTLS fingerprint; these two Xray TLS modes cannot
+            // supply one for the REALITY handshake, so use the supported Chrome preset.
+            if (!XrayProbeFingerprints.Contains(candidate) ||
+                (reality && candidate is "unsafe" or "hellogolang"))
+                return "chrome";
+
+            return candidate;
+        }
+
         internal static Dictionary<string, object?>? BuildXrayOutbound(
             ParsedProxy p, string tag, string? connectAddress = null)
         {
@@ -2386,10 +2439,10 @@ namespace ProxyCollector.Collector
                 string fp = proto == "vmess" && vmessJson is not null
                     ? GetVmessJsonString(vmessJson, "fp")
                     : q.GetValueOrDefault("fp", "");
+                fp = NormalizeXrayProbeFingerprint(fp, reality);
                 string alpn = proto == "vmess" && vmessJson is not null
                     ? GetVmessJsonAlpn(vmessJson)
                     : q.GetValueOrDefault("alpn", "");
-                if (string.IsNullOrEmpty(fp) && reality) fp = "chrome";   // REALITY requires a uTLS fingerprint
                 if (reality)
                 {
                     // Xray requires a 32-byte X25519 public key and an even-length
@@ -2410,9 +2463,11 @@ namespace ProxyCollector.Collector
                 else
                 {
                     stream["security"] = "tls";
-                    var tlsSettings = new Dictionary<string, object?> { ["serverName"] = sni };
-                    if (!string.IsNullOrWhiteSpace(fp))
-                        tlsSettings["fingerprint"] = fp;
+                    var tlsSettings = new Dictionary<string, object?>
+                    {
+                        ["serverName"] = sni,
+                        ["fingerprint"] = fp
+                    };
                     if (!string.IsNullOrWhiteSpace(alpn))
                         tlsSettings["alpn"] = alpn.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
                     // "allowInsecure" was removed in Xray 26.x; the deep check intentionally

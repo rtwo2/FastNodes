@@ -1,6 +1,6 @@
 # Source-list maintenance
 
-_Last reviewed: 9 December 2026_
+_Last reviewed: 11 December 2026_
 
 ## Scope and method
 
@@ -242,6 +242,81 @@ first-winner and corroboration history to make a source-priority decision.
 External benchmark counts are screening evidence only; they do not override
 FastNodes' source-health history or its endpoint-auth identity and
 first-source-winner rules.
+
+## Source priority refresh (11 December 2026)
+
+The source order was refreshed from the latest complete 14-snapshot source-health
+window ending with production run #1259, captured at 2026-12-11 10:31:54 UTC.
+The source list contains 1,193 URLs, and every configured URL matched one current
+trend record after canonicalizing equivalent GitHub raw URL routes and terminal
+slashes on host-root feeds. No URLs were added or removed.
+
+The comparison used successful production runs #1249, #1253, #1254 and #1259.
+The largest first-winner contributors remained stable across those runs, but
+first-winner counts are deliberately not used to calculate priority: they depend
+on which feed appears first and would make a reordering score circular. The
+order-independent advertised-profile and independent source-group corroboration
+metrics are used instead. The latest run #1259 had 1,172 of 1,193 feeds yield
+parsed configurations, with 9 fetch failures, 11 empty responses and one feed
+whose extracted lines were all rejected. Run #1254 had 1,178 parsed-yielding
+feeds, 2 fetch failures, 12 empty responses and one rejected feed.
+
+### Priority calculation
+
+For each source, first blend its historical and latest coverage:
+
+- advertised coverage = 80% 14-snapshot average + 20% latest advertised unique profiles;
+- corroboration = 80% 14-snapshot average + 20% latest independent source-group corroborations.
+
+The base score is the log-scaled coverage blend, with 75% weight on advertised
+coverage and 25% on corroboration, multiplied by fetch-success rate, parse-success
+rate among successful fetches, and nested-provider success rate. Sorting is greedy:
+at each position choose the highest remaining base score after subtracting 2.3
+points for each already placed URL from the same upstream family (GitHub repository,
+Telegram channel, or non-GitHub host). Ties keep the previous relative order.
+Sources with zero advertised coverage and zero corroboration are placed after
+all sources with measured profile value. This reduces mirror concentration without
+letting empty feeds outrank sources that have actually supplied distinct or
+independently corroborated profiles.
+
+The score excludes first-winner `unique` and `parsed_zero_unique_runs` entirely.
+Both are affected by first-source-wins attribution and therefore change when the
+list is reordered. This is important: the source order chooses which feed gets
+credit for a duplicate endpoint/auth identity, but that attribution must not be
+mistaken for order-independent source quality. The endpoint/IP + remote-port +
+secure-auth identity and the first-source-winner implementation were not changed.
+
+### Resulting priority corrections
+
+| Feed | Previous position | Refreshed position | Evidence |
+|---|---:|---:|---|
+| sevcator VLESS | 17 | 1 | 14/14 successful fetch/parse snapshots; strongest advertised coverage and corroboration |
+| nikita29a mirror/20 | in mirror family | 2 | 14/14; high advertised coverage and independent corroboration |
+| noctiro/getproxy aggregate | 1,192 | 10 | 10/10; 18,709 parsed, 13,930 advertised profiles and 8,151 corroborations in #1259 |
+| Denisyoya aggregate | 1,191 | 53 | 10/10; 2,740 parsed and 2,674 advertised profiles in #1259 |
+| LitportNet aggregate | 1,190 | 54 | 10/10; 1,495 parsed, 1,330 advertised and 1,152 corroborations in #1259 |
+| ProxMint aggregate | 1,187 | 64 | 10/10; 1,199 parsed and 1,180 advertised profiles in #1259 |
+| maximilianfeix aggregate | 1,186 | 108 | 12/12; 458 parsed and 428 advertised profiles in #1259 |
+| Proxy-Pulse aggregate | 1,189 | 111 | 10/10; 334 parsed, 331 advertised and 280 corroborations in #1259 |
+| MishaLan GitVerse | 1,183 | 200 | retained: 8/14 fetches, latest success, 815 parsed / 710 advertised / 131 corroborated |
+| AetrisVPN GitVerse | 1,184 | 296 | retained: 8/14 fetches, latest success, 209 parsed / 189 advertised / 58 corroborated |
+
+MishaLan and AetrisVPN were not deleted or treated as dead: both delivered useful
+profiles in #1259 despite intermittent availability. Their reliability lowers
+priority, but their measured coverage and corroboration keep them in the active
+source set. Conversely, the DeamNet Telegram page fetched in all 14 snapshots
+but its 15 extracted lines were rejected in every run. SoliSpirit Subscribes
+sub10.txt through sub20.txt repeatedly returned empty bodies and had no parsed
+profiles in the latest trend window. These non-contributors were retained at the
+end for possible upstream recovery, not allowed to displace sources with measured
+value. Other Au1rxx exports with isolated latest 404s were retained and demoted
+according to their remaining history rather than deleting the entire repository's
+protocol-specific coverage.
+
+The refresh changes only source-list priority and this maintenance record. It
+does not change the endpoint/auth identity, deduplication, WireGuard handling,
+source winner semantics, output minimums, top/verified evidence policy, validation,
+or Cloudflare/WARP publication audit.
 
 ## Ongoing safeguards
 

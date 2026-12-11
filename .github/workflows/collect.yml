@@ -1301,7 +1301,7 @@ jobs:
             https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub140.txt
             https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub110.txt
             # Recurring fetch-failure feeds are retained for historical value but kept at the tail.
-            # 14-run history: MishaLan fetched 7/14 runs; AetrisVPN fetched 8/14 and failed the latest run.
+            # 14-run trend through #1259: MishaLan and AetrisVPN each fetched 8/14 snapshots; both fetched successfully in #1259, while AetrisVPN had returned HTTP 429 in #1241.
             https://gitverse.ru/api/repos/MishaLan/MishaLan/raw/branch/master/MishaLan.txt
             https://gitverse.ru/api/repos/flaafix/AetrisVPN_Black_list/raw/branch/master/configs.txt
             # This Telegram feed fetched in all 14 runs but produced no parsed proxy records in any run.

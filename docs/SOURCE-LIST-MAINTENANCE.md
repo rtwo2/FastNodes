@@ -296,10 +296,10 @@ secure-auth identity and the first-source-winner implementation were not changed
 | Denisyoya aggregate | 1,191 | 53 | 10/10; 2,740 parsed and 2,674 advertised profiles in #1259 |
 | LitportNet aggregate | 1,190 | 54 | 10/10; 1,495 parsed, 1,330 advertised and 1,152 corroborations in #1259 |
 | ProxMint aggregate | 1,187 | 64 | 10/10; 1,199 parsed and 1,180 advertised profiles in #1259 |
-| maximilianfeix aggregate | 1,186 | 108 | 12/12; 458 parsed and 428 advertised profiles in #1259 |
+| maximilianfeix aggregate | 1,186 | 100 | 12/12; 458 parsed and 428 advertised profiles in #1259 |
 | Proxy-Pulse aggregate | 1,189 | 111 | 10/10; 334 parsed, 331 advertised and 280 corroborations in #1259 |
-| MishaLan GitVerse | 1,183 | 200 | retained: 8/14 fetches, latest success, 815 parsed / 710 advertised / 131 corroborated |
-| AetrisVPN GitVerse | 1,184 | 296 | retained: 8/14 fetches, latest success, 209 parsed / 189 advertised / 58 corroborated |
+| MishaLan GitVerse | 1,183 | 187 | retained: 8/14 fetches, latest success, 815 parsed / 710 advertised / 131 corroborated |
+| AetrisVPN GitVerse | 1,184 | 306 | retained: 8/14 fetches, latest success, 209 parsed / 189 advertised / 58 corroborated |
 
 MishaLan and AetrisVPN were not deleted or treated as dead: both delivered useful
 profiles in #1259 despite intermittent availability. Their reliability lowers

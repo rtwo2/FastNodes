@@ -1,0 +1,340 @@
+# Source-list maintenance
+
+_Last reviewed: 11 December 2026_
+
+## Scope and method
+
+The Sources environment block in .github/workflows/collect.yml is a
+maintenance-managed priority snapshot. It is intentionally not rewritten
+automatically by production runs.
+
+> **Historical snapshot:** The figures and per-feed endpoint terminology below describe run #1216, before the later source-alias cleanup and the `connection-profile-v3` identity migration. Treat them as a record of that review, not as current source counts or directly comparable values for the current profile-based source-health reports.
+
+This review compared:
+
+- the 1,206 configured source URLs;
+- the 14-snapshot per-source history in
+  sub/diagnostics/source-health-trends.csv;
+- per-feed endpoint coverage and corroboration in
+  sub/diagnostics/source-health.csv; and
+- the latest completed collection's source-health artifact (run #1216).
+
+The latest run's source-health stage reported all 1,206 feeds as healthy. Its
+later output-validation failure was unrelated to source fetching; see
+production run #1216:
+https://github.com/rtwo2/FastNodes/actions/runs/46547722660
+
+The cleanup rule was deliberately conservative. A URL was removed only when
+another configured URL addressed the exact same GitHub repository, branch and
+file, and the history showed the duplicate alias never added first-winner
+contribution or independent corroboration. We did not use first-winner counts
+alone to remove a distinct feed.
+
+## Removed alias-only entries
+
+Each removed URL below is an alternate spelling of the retained URL. The pair
+had the same parsed and advertised-unique counts in the source-health snapshot;
+the removed spelling was classified as overlap-only, with 14/14 successful
+fetches, 14/14 zero first-winner contributions, and zero corroboration in the
+bounded history.
+
+| Removed duplicate URL | Retained equivalent URL |
+|---|---|
+| https://raw.githubusercontent.com/Mahdi0024/ProxyCollector/master/sub/proxies.txt | https://raw.githubusercontent.com/Mahdi0024/ProxyCollector/refs/heads/master/sub/proxies.txt |
+| https://raw.githubusercontent.com/mohamadfg-dev/telegram-v2ray-configs-collector/main/category/vless.txt | https://raw.githubusercontent.com/mohamadfg-dev/telegram-v2ray-configs-collector/refs/heads/main/category/vless.txt |
+| https://raw.githubusercontent.com/miladtahanian/V2RayCFGDumper/main/sub.txt | https://raw.githubusercontent.com/miladtahanian/V2RayCFGDumper/refs/heads/main/sub.txt |
+| https://raw.githubusercontent.com/NiREvil/vless/main/sub/exclave-wg.txt | https://raw.githubusercontent.com/NiREvil/vless/refs/heads/main/sub/exclave-wg.txt |
+| https://raw.githubusercontent.com/Pawdroid/Free-servers/main/sub | https://raw.githubusercontent.com/Pawdroid/Free-servers/refs/heads/main/sub |
+| https://raw.githubusercontent.com/Leon406/SubCrawler/main/sub/share/a11 | https://raw.githubusercontent.com/Leon406/SubCrawler/refs/heads/main/sub/share/a11 |
+| https://raw.githubusercontent.com/NiREvil/vless/main/sub/v2rayng-wg.txt | https://raw.githubusercontent.com/NiREvil/vless/refs/heads/main/sub/v2rayng-wg.txt |
+| https://raw.githubusercontent.com/FLAT447/v2ray-lists/main/BLACK_FULL.txt | https://raw.githubusercontent.com/FLAT447/v2ray-lists/refs/heads/main/BLACK_FULL.txt |
+| https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/refs/heads/main/subscriptions/v2ray/all_sub.txt | https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/all_sub.txt |
+| https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/refs/heads/main/subscriptions/v2ray/super-sub.txt | https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/super-sub.txt |
+| https://raw.githubusercontent.com/aqayerez/MatnOfficial-VPN/refs/heads/main/MatnOfficial#MatnOfficial | https://raw.githubusercontent.com/aqayerez/MatnOfficial-VPN/refs/heads/main/MatnOfficial |
+| https://raw.githubusercontent.com/AzadNetCH/Clash/main/AzadNet.txt#(AzadNet.t.me) | https://raw.githubusercontent.com/AzadNetCH/Clash/refs/heads/main/AzadNet.txt |
+
+Result of that 1 December review: 12 alias URLs removed, leaving 1,194
+configured source URLs at that time. No distinct repository/file feed was removed.
+
+## Feeds deliberately retained
+
+Several sources were flagged by historical fetch-failure rates but recovered
+in the latest run. They were retained because their current contribution was
+material:
+
+- gitverse.ru/.../MishaLan.txt: latest run parsed 815 configurations,
+  advertised 780 distinct endpoint associations, and added 224 corroboration
+  associations.
+- free-sub.indevs.in/star: latest run parsed 41 configurations, advertised
+  38 endpoint associations, and contributed 29 first-winner plus 9
+  corroboration associations.
+- gitverse.ru/.../AetrisVPN_Black_list/configs.txt: latest run parsed 209
+  configurations, advertised 202 endpoint associations, and contributed 169
+  first-winner plus 33 corroboration associations.
+
+These examples are why the review did not automatically remove sources based
+on a historical failure label.
+
+## New external SOCKS feed (9 December 2026)
+
+Added `https://raw.githubusercontent.com/maximilianfeix/free-proxy-list/main/all.txt`
+from `maximilianfeix/free-proxy-list`. The upstream publishes an hourly
+refreshed `type://ip:port` aggregate. Its 9 December 2026 01:27 UTC snapshot
+reported 350 entries: 147 HTTP, 118 SOCKS4 and 85 SOCKS5.
+
+FastNodes currently recognizes SOCKS4/SOCKS5 URI schemes but not HTTP proxy
+URIs, so only the 203 SOCKS records are eligible for import; the 147 HTTP
+records are ignored by the existing parser. At review time, those 203 records
+normalized to 176 endpoint-auth identities. Twenty-seven records collapsed
+because the same endpoint was present under both SOCKS4 and SOCKS5. Comparing
+those identities with the published SOCKS protocol projections found 98
+already present and 78 not present in that snapshot.
+
+The new URL is appended after the existing history-backed and untracked feeds.
+It cannot displace an existing source-list winner. The endpoint-auth identity,
+first-source winner replay, deduplication and verification rules are unchanged.
+The 78 not-yet-present identities are a one-snapshot coverage measurement, not
+a guarantee of lasting uniqueness or successful FastNodes Xray verification.
+The next production runs must establish actual advertised, winner and
+corroboration contribution before this feed is reprioritized.
+
+The source list contained 1,186 URLs immediately after this original cleanup and priority refresh. Later additions are tracked in the external-source audits below.
+
+## Removed stale 10Dream exports (9 December 2026)
+
+The latest collection reported repeated HTTP 404 responses for nine
+`10Dream/sub-mod` exports. The upstream repository's current `main` tree
+(`845effca098d061e1c1ebdae0a1d5f465d459540`) no longer contains any of these
+paths, confirming they are deleted rather than temporarily unavailable:
+
+| Removed export |
+|---|
+| `sub/clash/Delta-Kronecker_ss.yaml` |
+| `sub/base64/Delta-Kronecker_vmess` |
+| `sub/base64/Delta-Kronecker_trojan` |
+| `sub/base64/Delta-Kronecker_ss` |
+| `sub/base64/Delta_Kronecker_vless` |
+| `sub/normal/Delta-Kronecker_trojan` |
+| `sub/normal/Delta-Kronecker_ss` |
+| `sub/normal/Delta_Kronecker_vless` |
+| `sub/normal/Delta-Kronecker_vmess` |
+
+Only these nine missing files were removed. The other 51 configured
+`10Dream/sub-mod` URLs, including its split feeds and still-present protocol
+exports, remain configured. Their positions are refreshed by the source-priority
+review below; this is a path-level availability cleanup, not a repository-wide
+source removal.
+
+The AetrisVPN GitVerse URL was intentionally retained. Its 429 response is
+rate limiting, not a confirmed missing resource; prior source-health evidence
+records 209 parsed configurations, 169 first-winner associations and 33
+corroboration associations. It remains at the existing low-priority tail.
+
+## Source priority refresh (9 December 2026)
+
+The source order was refreshed using the latest completed production collection,
+run #1241 (8 December 2026), and its `source-health.csv` plus the
+14-snapshot `source-health-trends.csv` window ending at 17:09:01 UTC.
+The subsequent run #1242 was cancelled and is not treated as a completed
+production observation.
+
+URL matching canonicalized equivalent GitHub web-raw and
+`raw.githubusercontent.com` forms, plus a trailing slash on root URLs.
+After the nine confirmed-deleted 10Dream paths above were removed, 1,185 of
+the 1,186 configured feeds had history; at that point the new `maximilianfeix`
+SOCKS aggregate was the only feed without observations. This describes the
+original maintenance snapshot, before the later PR #126 source additions.
+The existing `robin.victoriacross.ir` and `v2.alicivil.workers.dev` feeds
+were matched to their historical root-URL records and moved into the
+history-backed ordering rather than treated as untracked.
+
+### Priority calculation
+
+For each history-backed feed, the sort blends the 14-run average with the
+latest snapshot (80% average, 20% latest). Within each part,
+`advertised_unique` receives 75% weight and cross-group `corroborated`
+receives 25%, using `log(1 + count)` so very large feeds do not dominate
+linearly. The score is multiplied by fetch and parse reliability, then
+penalized for unparsed runs, parsed runs with zero advertised identities,
+and nested-provider failures.
+
+To retain repository/host diversity, each already-placed feed from the same
+upstream family reduces the next feed's priority by 2.3 score points.
+Equivalent GitHub raw URL forms are grouped by repository; Telegram feeds
+by channel; other sources by host. Ties preserve their prior relative order.
+First-winner `unique` counts are not a ranking input because they depend on
+the very source order being refreshed.
+
+Two recurring GitVerse fetch-failure feeds remain at the tail rather than
+being deleted: MishaLan and AetrisVPN each fetched in 8/14 snapshots.
+Both fetched successfully in the latest snapshot, run #1259; AetrisVPN had
+previously returned HTTP 429 in run #1241. Their prior value is retained
+without allowing intermittent availability to outrank consistently healthy
+feeds. The DeamNet Telegram feed fetched 14/14 snapshots but remained
+unparsed in all 14, so it is held after those feeds. The new SOCKS aggregate
+remains last until it accumulates collection evidence.
+
+The refresh reorders the 1,186 currently configured feeds; it does not
+remove any additional source. The nine deleted 10Dream exports documented
+above are the only removals in this maintenance change. The 51 surviving
+10Dream feeds remain configured. The source-list first-winner process remains
+active, while endpoint-auth identity, deduplication, WireGuard, verification
+and output contracts are unchanged.
+
+## External proxy-source directory audit (9 December 2026)
+
+Reviewed the live ranking at [proxy-scraper.de/sources](https://proxy-scraper.de/sources/).
+Its 9 December 2026 01:27 UTC snapshot compared 399 public repositories. Its
+"passed every check" metric uses a protocol handshake, confirms a second site
+sees the same exit IP, and checks that a test page arrives unchanged. It is an
+independent benchmark from one data-center vantage, not a guarantee that a
+proxy will pass FastNodes' later Xray roundtrip or work from every network.
+The benchmark treats all files from one repository as one source and counts
+a proxy found in multiple repositories for each source; therefore its
+repository-level pass share must not be read as a unique-proxy yield.
+
+Only two additional feeds passed the format, recency, independent-quality and
+coverage checks. Both are appended after all existing feeds, including the
+ProxMint and MADEVAL additions from PR #126. They cannot replace an existing
+first-source winner.
+
+| Added source | External benchmark | Selected raw snapshot | Update evidence |
+|---|---:|---|---|
+| [BlacKSnowDot0/Proxy-Pulse](https://github.com/BlacKSnowDot0/Proxy-Pulse) | 246/515 passed (47.7%) | 277 typed rows: 78 HTTP, 172 SOCKS4, 27 SOCKS5 | Successful scheduled refresh on 9 December at 10:55 UTC; repository workflow runs every six hours |
+| [LitportNet/free-proxy-list](https://github.com/LitportNet/free-proxy-list) | 765/6,368 passed (12.0%) | 1,449 typed rows: 777 HTTP, 391 SOCKS4, 281 SOCKS5 | Published snapshot pushed on 9 December at 13:27 UTC; upstream describes a five-minute primary publisher |
+
+The selected feed URLs are:
+
+- `https://raw.githubusercontent.com/BlacKSnowDot0/Proxy-Pulse/main/all.txt`
+- `https://raw.githubusercontent.com/LitportNet/free-proxy-list/main/proxies/all.txt`
+
+The two feeds are useful for HTTP and SOCKS4/5 coverage, not HTTPS. HTTPS
+coverage remains provided by the earlier typed sources already included in
+PR #126. The scanned snapshots contain protocol labels, so FastNodes does not
+need to guess a scheme from a bare endpoint.
+
+### Candidates deliberately not added
+
+- `SoraaaID/proxy-scraper`, `Thordata/awesome-free-proxy-list`,
+  `ProxyScrape/free-proxy-list`, and `xyzs996/free-proxy-health-list`
+  publish their main text snapshots as bare `IP:port` rows. They are not
+  imported because assigning HTTP, HTTPS or SOCKS from a port number would be
+  guesswork and could mislabel nodes.
+- `Ch4120N/Ch4120N-Proxy-List` has a typed aggregate and good benchmark
+  numbers, but its updater downloads the executable update script from a
+  secret-configured URL rather than keeping that script in the public
+  repository. It was not selected in this conservative pass.
+- `Denisyoya/Proxy-List-Gamt` has a strong benchmark ranking and typed output,
+  but its latest observed successful scheduled run was at 06:52 UTC; its
+  published snapshot was not as recent as the two selected feeds at review time.
+- `noctiro/getproxy` and `trio666/proxy-checker` both expose typed,
+  high-volume feeds, but their snapshots shared 13,127 endpoint/port pairs
+  in this scan. Their latest observed scheduled update was also earlier in
+  the day, so only one should be reconsidered after a fresh run rather than
+  adding both mirrors now.
+- `ExoticSecurityWeb/scraper-proxy` could not be resolved as a public GitHub
+  repository during the audit, so no source URL was inferred.
+
+The configured source list grows from 1,188 (the PR #126 baseline after the
+ProxMint and MADEVAL additions) to **1,190 URLs**. These two new feeds remain
+at the tail until FastNodes has enough of its own fetch, parse, advertised,
+first-winner and corroboration history to make a source-priority decision.
+External benchmark counts are screening evidence only; they do not override
+FastNodes' source-health history or its endpoint-auth identity and
+first-source-winner rules.
+
+## Source priority refresh (11 December 2026)
+
+The source order was refreshed from the latest complete 14-snapshot source-health
+window ending with production run #1259, captured at 2026-12-11 10:31:54 UTC.
+The source list contains 1,193 URLs, and every configured URL matched one current
+trend record after canonicalizing equivalent GitHub raw URL routes and terminal
+slashes on host-root feeds. No URLs were added or removed.
+
+The comparison used successful production runs #1249, #1253, #1254 and #1259.
+The largest first-winner contributors remained stable across those runs, but
+first-winner counts are deliberately not used to calculate priority: they depend
+on which feed appears first and would make a reordering score circular. The
+order-independent advertised-profile and independent source-group corroboration
+metrics are used instead. The latest run #1259 had 1,172 of 1,193 feeds yield
+parsed configurations, with 9 fetch failures, 11 empty responses and one feed
+whose extracted lines were all rejected. Run #1254 had 1,178 parsed-yielding
+feeds, 2 fetch failures, 12 empty responses and one rejected feed.
+
+### Priority calculation
+
+For each source, first blend its historical and latest coverage:
+
+- advertised coverage = 80% 14-snapshot average + 20% latest advertised unique profiles;
+- corroboration = 80% 14-snapshot average + 20% latest independent source-group corroborations.
+
+The base score is the log-scaled coverage blend, with 75% weight on advertised
+coverage and 25% on corroboration, multiplied by fetch-success rate, parse-success
+rate among successful fetches, and nested-provider success rate. Sorting is greedy:
+at each position choose the highest remaining base score after subtracting 2.3
+points for each already placed URL from the same upstream family (GitHub repository,
+Telegram channel, or non-GitHub host). Ties keep the previous relative order.
+Sources with zero advertised coverage and zero corroboration are placed after
+all sources with measured profile value. This reduces mirror concentration without
+letting empty feeds outrank sources that have actually supplied distinct or
+independently corroborated profiles.
+
+The score excludes first-winner `unique` and `parsed_zero_unique_runs` entirely.
+Both are affected by first-source-wins attribution and therefore change when the
+list is reordered. This is important: the source order chooses which feed gets
+credit for a duplicate endpoint/auth identity, but that attribution must not be
+mistaken for order-independent source quality. The endpoint/IP + remote-port +
+secure-auth identity and the first-source-winner implementation were not changed.
+
+### Resulting priority corrections
+
+| Feed | Previous position | Refreshed position | Evidence |
+|---|---:|---:|---|
+| sevcator VLESS | 17 | 1 | 14/14 successful fetch/parse snapshots; strongest advertised coverage and corroboration |
+| nikita29a mirror/20 | in mirror family | 2 | 14/14; high advertised coverage and independent corroboration |
+| noctiro/getproxy aggregate | 1,192 | 10 | 10/10; 18,709 parsed, 13,930 advertised profiles and 8,151 corroborations in #1259 |
+| Denisyoya aggregate | 1,191 | 53 | 10/10; 2,740 parsed and 2,674 advertised profiles in #1259 |
+| LitportNet aggregate | 1,190 | 54 | 10/10; 1,495 parsed, 1,330 advertised and 1,152 corroborations in #1259 |
+| ProxMint aggregate | 1,187 | 64 | 10/10; 1,199 parsed and 1,180 advertised profiles in #1259 |
+| maximilianfeix aggregate | 1,186 | 100 | 12/12; 458 parsed and 428 advertised profiles in #1259 |
+| Proxy-Pulse aggregate | 1,189 | 111 | 10/10; 334 parsed, 331 advertised and 280 corroborations in #1259 |
+| MishaLan GitVerse | 1,183 | 187 | retained: 8/14 fetches, latest success, 815 parsed / 710 advertised / 131 corroborated |
+| AetrisVPN GitVerse | 1,184 | 306 | retained: 8/14 fetches, latest success, 209 parsed / 189 advertised / 58 corroborated |
+
+MishaLan and AetrisVPN were not deleted or treated as dead: both delivered useful
+profiles in #1259 despite intermittent availability. Their reliability lowers
+priority, but their measured coverage and corroboration keep them in the active
+source set. Conversely, the DeamNet Telegram page fetched in all 14 snapshots
+but its 15 extracted lines were rejected in every run. SoliSpirit Subscribes
+sub10.txt through sub20.txt repeatedly returned empty bodies and had no parsed
+profiles in the latest trend window. These non-contributors were retained at the
+end for possible upstream recovery, not allowed to displace sources with measured
+value. Other Au1rxx exports with isolated latest 404s were retained and demoted
+according to their remaining history rather than deleting the entire repository's
+protocol-specific coverage.
+
+The refresh changes only source-list priority and this maintenance record. It
+does not change the endpoint/auth identity, deduplication, WireGuard handling,
+source winner semantics, output minimums, top/verified evidence policy, validation,
+or Cloudflare/WARP publication audit.
+
+## Ongoing safeguards
+
+scripts/check_source_list.py checks for duplicate GitHub raw-file aliases
+in both CI and the collection preflight. It normalizes equivalent
+/main/, /refs/heads/main/, and GitHub web /raw/ routes, and ignores URL
+fragments because HTTP does not send them to the server. Branch names,
+file-path case and query strings remain significant.
+
+For future source maintenance:
+
+1. Review the latest source-health CSV and 14-run trend history together.
+2. Consider order-independent advertised coverage and cross-repository
+   corroboration, not only first-winner contribution.
+3. Review endpoint/profile limitations before deleting protocol-specific
+   feeds. Host/port health counts do not measure every distinct connection
+   profile, credential, SNI, transport or WireGuard key.
+4. Keep useful independent corroborators even when they add few first-winner
+   nodes.
+5. Remove exact aliases without waiting for a production run to rediscover
+   the duplicated download.

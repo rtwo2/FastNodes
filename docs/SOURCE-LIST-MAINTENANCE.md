@@ -1,6 +1,6 @@
 # Source-list maintenance
 
-_Last reviewed: 11 December 2026_
+_Last reviewed: 15 December 2026_
 
 ## Scope and method
 
@@ -338,3 +338,154 @@ For future source maintenance:
    nodes.
 5. Remove exact aliases without waiting for a production run to rediscover
    the duplicated download.
+
+
+## 15 December 2026 — submitted catalogue review
+
+A user-submitted catalogue listed hundreds of mixed and protocol-specific feeds.
+Comparing its direct-feed GitHub repositories with the current source list showed
+that 105 of the 107 repositories represented by those feed URLs were already
+present in FastNodes. The catalogue therefore was not imported wholesale: many
+entries are alternate protocol views, mirrors, or dated snapshots from source
+families that are already collected.
+
+One genuinely new repository was suitable for a monitored trial:
+
+- `ermaozi/get_subscribe` — `subscribe/v2ray.txt`. The repository's latest
+  commit at review time was 14 December 2026. Its current response contained
+  380 non-empty share-link entries: 150 VLESS, 111 Shadowsocks, 55 Hysteria2,
+  25 HTTPS, 21 Trojan, 13 VMess and 5 AnyTLS. Ten of the 13 VMess entries
+  advertised the loopback address `127.0.0.53`; the existing private/reserved
+  endpoint validation remains responsible for rejecting those entries. This
+  is a fetch/content inventory, not a claim that the advertised remote proxies
+  are reachable.
+- The feed was appended after all sources in the 11 December scored priority
+  snapshot. It has no 14-run source-health history yet. Keeping it last avoids
+  changing any established first-source winner before measured fetch, parse,
+  advertised-profile and corroboration results accumulate.
+- `bamdad23/JavidnamanIran` was not added. The candidate is a static sing-box
+  profile containing eight Hysteria2 outbounds, and its latest repository
+  update was 13 June 2025; that is too stale to justify a new recurring source.
+
+The new feed goes through the normal parser and endpoint safety checks. It does
+not receive special treatment in node identity or deduplication, and it cannot
+enter `top.txt` or `verified.txt` without the existing current-run full Xray
+proxy round-trip success. HTTPS and other protocol outputs remain governed by
+their existing category handling.
+
+No source-priority algorithm, normalized server/IP + remote-port + secure-auth
+identity, first-source-winner behavior, WireGuard handling, output minimum,
+Top/Verified selection, validation, or Cloudflare/WARP audit logic was changed.
+
+
+## 15 December 2026 — second source-catalogue review
+
+A second user-submitted file contained 8,960 distinct URL strings across 676
+hostnames. Parsing direct GitHub raw/CDN/Gist references identified 436
+repository-or-Gist identities; 91 were already represented in the 11 December
+FastNodes source set, leaving 345 not currently represented. The list also
+contained many individualized subscription/API-token endpoints, country and
+protocol variants of the same upstreams, mirrors, and old snapshots. These were
+not imported as a bulk source dump.
+
+Three additional repositories passed the first quality screen and were added
+as low-priority trials after the existing scored sources:
+
+- `YawStar/Proxy-Hunter/configs/proxy_configs_tested.txt`: 300 share-link
+  entries (63 VLESS, 96 Shadowsocks, 2 Trojan and 134 VMess). The upstream
+  README documents a two-stage Xray and sing-box testing pipeline, source
+  performance monitoring and automatic suppression of low-scoring sources.
+  Its repository was updated several times on 14 December 2026.
+- `LeilaoMi/AutoMergePublicNodes-Optimized/output/global.txt`: a 300-entry
+  base64 feed (110 VLESS, 147 Shadowsocks, 11 Hysteria2, 20 HTTPS and 12
+  Trojan). The upstream README documents six-hour collection cycles and
+  sing-box real-proxy traffic tests. This is external evidence only; it does
+  not confer FastNodes' `verified.txt` status. HTTPS entries continue through
+  the existing HTTPS category path and remain outside Top/Verified.
+- `Barabama/FreeNodes/nodes/merged.txt`: 2,443 share-link entries across
+  VLESS, VMess, Trojan, Shadowsocks, Hysteria, Hysteria2, AnyTLS, TUIC,
+  WireGuard and SOCKS. The upstream project publishes daily crawler updates.
+  Its volume is useful for discovery, but entries are not treated as verified
+  until FastNodes tests them independently.
+
+The trial ordering places the two externally tested feeds before the broad
+daily crawler. All three are appended after the existing source-priority
+snapshot; none can displace an established first-source winner before source
+health trends are collected.
+
+Other notable candidates were deliberately held back:
+
+- `grisha-seleznev/free-vless-keys-russia` was initially held because its
+  Hysteria2 links request `insecure=1`; it has since been accepted as a
+  low-priority trial after the user requested inclusion. Its `keys.txt` feed
+  contained 123 share links at review (65 VLESS and 58 Hysteria2). The README
+  reports hourly refresh checks and real-traffic testing from Russia using
+  Xray or sing-box. Of the 58 Hysteria2 links, 52 carry `insecure=1`.
+  This is a client-side certificate-verification opt-out in clients that honor
+  it; obfuscation or a separate authentication layer does not neutralize that
+  risk. FastNodes' Xray 26.x deep-probe configuration deliberately omits
+  `allowInsecure`, so the collector's own Xray test still uses strict
+  certificate validation. Original source links can retain this parameter in
+  ordinary subscription outputs, so the feed is not a security certification.
+- `Firmfox/proxify` advertises HTTP/SOCKS coverage, but its README-linked
+  SOCKS5 feed returned 404 during this review. Its accessible protocol feed
+  was Hysteria2-only, so it was not selected for HTTP/SOCKS expansion.
+- `blueheartme/p-c` reported 395 profiles and 49 tested across 32 countries,
+  but its current catalogue is fragmented into many country-specific paths;
+  no single comprehensive tested feed was established.
+- The large `giromo/Collector` and `happ-tmn/happ-tmn-subscriptions`
+  aggregates were initially held for overlap/source-contribution review, then
+  accepted as low-priority trials after the user confirmed that high volume is
+  not itself a reason to exclude a source. Their duplicates remain subject to
+  the existing endpoint/auth identity and first-source-winner process. The `longlon/v2ray-config` and `30yami/V2r` lists identify their
+  profile as Barry-far, already represented by configured Barry-far sources.
+  The large Alireza786 package republishes 0xRadikal-labelled FAST/SECURE
+  outputs, also already represented by configured 0xRadikal sources.
+- Tokenized account/subscription links and malformed URL variants were not
+  imported as repository-level sources.
+
+The three new feeds use the unchanged parser, validation, endpoint/auth
+identity, and first-source-winner policy. The normalized server/IP + remote
+port + secure authentication material layer, WireGuard handling, output
+minimums, Top/Verified selection, and Cloudflare/WARP publication audit were
+not modified. The new feeds cannot place entries in Top/Verified without
+FastNodes' own current-run full Xray proxy round-trip success.
+
+## 15 December 2026 — user-approved high-volume and security-layer trials
+
+Three more repository feeds were appended after the four trials above, at the
+very end of the source list. The total is now 1,200 configured URLs: the 1,193
+feeds in the 11 December scored priority snapshot plus seven unscored trials.
+These additions do not alter the historical priority calculation or allow any
+new feed to take first-source credit ahead of an existing configured source.
+
+| Added source | Current feed inventory | Update / quality notes |
+|---|---:|---|
+| `grisha-seleznev/free-vless-keys-russia/keys.txt` | 123 share links: 65 VLESS and 58 Hysteria2 | README reports hourly refresh checks and real-traffic tests from Russia with Xray or sing-box; latest README snapshot at review was 15 December 2026 00:32 MSK. 52 of 58 Hysteria2 links include `insecure=1`. |
+| `giromo/Collector/All_Configs_Sub.txt` | 32,388 non-empty lines; 10,042,919 bytes | Upstream workflow publishes on a 43-minute cron. Its README warns that collected configurations are not guaranteed secure; treat it as untrusted discovery input. |
+| `happ-tmn/happ-tmn-subscriptions/sub/all.txt` | 22,408 entries; 5,494,029 bytes | README reports a three-hour refresh cycle and a 14 December 2026 14:17:05 UTC snapshot; upstream says it removed 193 duplicate entries in that build. Its counts are configuration rows, not a guarantee of working servers. |
+
+The Giromo and Happ-TMN aggregates are deliberately kept as one flat file each;
+their current sizes are not a reason to split or exclude them. FastNodes applies
+its normal parser and endpoint/auth identity deduplication to every row. The
+new feeds are placed after the previous priority snapshot and earlier four
+trials, so overlap cannot change an established first-source winner. Upstream
+duplicate removal is supplementary only and does not replace FastNodes'
+deduplication.
+
+**TLS caveat for imported links:** the inspected Grisha, Giromo and Happ-TMN
+snapshots contain share links with `insecure=1`. Clients that honor this
+parameter may skip TLS certificate verification for those links. This is not
+made safe by VLESS encryption, Hysteria obfuscation or other independent
+security layers. FastNodes' own Xray 26.x deep probe does not set
+`allowInsecure` and continues to validate certificates strictly; this source
+addition makes no change to that behavior. The original source URI can retain
+its query options in ordinary output feeds, so downstream clients may still
+honor the upstream opt-out. Such upstream labels or checks never grant
+FastNodes `verified.txt` or `top.txt` status: those require the existing
+current-run full Xray proxy round-trip success.
+
+The normalized server/IP + remote-port + secure-auth identity, the existing
+deduplication layer, source-list priority semantics, WireGuard handling,
+output minimums, Top/Verified selection and Cloudflare/WARP publication audit
+remain unchanged.

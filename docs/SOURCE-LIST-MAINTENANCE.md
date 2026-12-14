@@ -415,10 +415,18 @@ health trends are collected.
 
 Other notable candidates were deliberately held back:
 
-- `grisha-seleznev/free-vless-keys-russia` is frequently refreshed and
-  documents real-traffic tests from Russia, but its Hysteria2 entries request
-  `insecure=1`. It was not added while certificate-validation implications
-  remain unconfirmed.
+- `grisha-seleznev/free-vless-keys-russia` was initially held because its
+  Hysteria2 links request `insecure=1`; it has since been accepted as a
+  low-priority trial after the user requested inclusion. Its `keys.txt` feed
+  contained 123 share links at review (65 VLESS and 58 Hysteria2). The README
+  reports hourly refresh checks and real-traffic testing from Russia using
+  Xray or sing-box. Of the 58 Hysteria2 links, 52 carry `insecure=1`.
+  This is a client-side certificate-verification opt-out in clients that honor
+  it; obfuscation or a separate authentication layer does not neutralize that
+  risk. FastNodes' Xray 26.x deep-probe configuration deliberately omits
+  `allowInsecure`, so the collector's own Xray test still uses strict
+  certificate validation. Original source links can retain this parameter in
+  ordinary subscription outputs, so the feed is not a security certification.
 - `Firmfox/proxify` advertises HTTP/SOCKS coverage, but its README-linked
   SOCKS5 feed returned 404 during this review. Its accessible protocol feed
   was Hysteria2-only, so it was not selected for HTTP/SOCKS expansion.
@@ -426,8 +434,10 @@ Other notable candidates were deliberately held back:
   but its current catalogue is fragmented into many country-specific paths;
   no single comprehensive tested feed was established.
 - The large `giromo/Collector` and `happ-tmn/happ-tmn-subscriptions`
-  aggregates were held back pending a dedicated overlap/source-contribution
-  review. The `longlon/v2ray-config` and `30yami/V2r` lists identify their
+  aggregates were initially held for overlap/source-contribution review, then
+  accepted as low-priority trials after the user confirmed that high volume is
+  not itself a reason to exclude a source. Their duplicates remain subject to
+  the existing endpoint/auth identity and first-source-winner process. The `longlon/v2ray-config` and `30yami/V2r` lists identify their
   profile as Barry-far, already represented by configured Barry-far sources.
   The large Alireza786 package republishes 0xRadikal-labelled FAST/SECURE
   outputs, also already represented by configured 0xRadikal sources.
@@ -440,3 +450,42 @@ port + secure authentication material layer, WireGuard handling, output
 minimums, Top/Verified selection, and Cloudflare/WARP publication audit were
 not modified. The new feeds cannot place entries in Top/Verified without
 FastNodes' own current-run full Xray proxy round-trip success.
+
+## 15 December 2026 — user-approved high-volume and security-layer trials
+
+Three more repository feeds were appended after the four trials above, at the
+very end of the source list. The total is now 1,200 configured URLs: the 1,193
+feeds in the 11 December scored priority snapshot plus seven unscored trials.
+These additions do not alter the historical priority calculation or allow any
+new feed to take first-source credit ahead of an existing configured source.
+
+| Added source | Current feed inventory | Update / quality notes |
+|---|---:|---|
+| `grisha-seleznev/free-vless-keys-russia/keys.txt` | 123 share links: 65 VLESS and 58 Hysteria2 | README reports hourly refresh checks and real-traffic tests from Russia with Xray or sing-box; latest README snapshot at review was 15 December 2026 00:32 MSK. 52 of 58 Hysteria2 links include `insecure=1`. |
+| `giromo/Collector/All_Configs_Sub.txt` | 32,388 non-empty lines; 10,042,919 bytes | Upstream workflow publishes on a 43-minute cron. Its README warns that collected configurations are not guaranteed secure; treat it as untrusted discovery input. |
+| `happ-tmn/happ-tmn-subscriptions/sub/all.txt` | 22,408 entries; 5,494,029 bytes | README reports a three-hour refresh cycle and a 14 December 2026 14:17:05 UTC snapshot; upstream says it removed 193 duplicate entries in that build. Its counts are configuration rows, not a guarantee of working servers. |
+
+The Giromo and Happ-TMN aggregates are deliberately kept as one flat file each;
+their current sizes are not a reason to split or exclude them. FastNodes applies
+its normal parser and endpoint/auth identity deduplication to every row. The
+new feeds are placed after the previous priority snapshot and earlier four
+trials, so overlap cannot change an established first-source winner. Upstream
+duplicate removal is supplementary only and does not replace FastNodes'
+deduplication.
+
+**TLS caveat for imported links:** the inspected Grisha, Giromo and Happ-TMN
+snapshots contain share links with `insecure=1`. Clients that honor this
+parameter may skip TLS certificate verification for those links. This is not
+made safe by VLESS encryption, Hysteria obfuscation or other independent
+security layers. FastNodes' own Xray 26.x deep probe does not set
+`allowInsecure` and continues to validate certificates strictly; this source
+addition makes no change to that behavior. The original source URI can retain
+its query options in ordinary output feeds, so downstream clients may still
+honor the upstream opt-out. Such upstream labels or checks never grant
+FastNodes `verified.txt` or `top.txt` status: those require the existing
+current-run full Xray proxy round-trip success.
+
+The normalized server/IP + remote-port + secure-auth identity, the existing
+deduplication layer, source-list priority semantics, WireGuard handling,
+output minimums, Top/Verified selection and Cloudflare/WARP publication audit
+remain unchanged.

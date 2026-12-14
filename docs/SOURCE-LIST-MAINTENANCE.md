@@ -376,3 +376,67 @@ their existing category handling.
 No source-priority algorithm, normalized server/IP + remote-port + secure-auth
 identity, first-source-winner behavior, WireGuard handling, output minimum,
 Top/Verified selection, validation, or Cloudflare/WARP audit logic was changed.
+
+
+## 15 December 2026 — second source-catalogue review
+
+A second user-submitted file contained 8,960 distinct URL strings across 676
+hostnames. Parsing direct GitHub raw/CDN/Gist references identified 436
+repository-or-Gist identities; 91 were already represented in the 11 December
+FastNodes source set, leaving 345 not currently represented. The list also
+contained many individualized subscription/API-token endpoints, country and
+protocol variants of the same upstreams, mirrors, and old snapshots. These were
+not imported as a bulk source dump.
+
+Three additional repositories passed the first quality screen and were added
+as low-priority trials after the existing scored sources:
+
+- `YawStar/Proxy-Hunter/configs/proxy_configs_tested.txt`: 300 share-link
+  entries (63 VLESS, 96 Shadowsocks, 2 Trojan and 134 VMess). The upstream
+  README documents a two-stage Xray and sing-box testing pipeline, source
+  performance monitoring and automatic suppression of low-scoring sources.
+  Its repository was updated several times on 14 December 2026.
+- `LeilaoMi/AutoMergePublicNodes-Optimized/output/global.txt`: a 300-entry
+  base64 feed (110 VLESS, 147 Shadowsocks, 11 Hysteria2, 20 HTTPS and 12
+  Trojan). The upstream README documents six-hour collection cycles and
+  sing-box real-proxy traffic tests. This is external evidence only; it does
+  not confer FastNodes' `verified.txt` status. HTTPS entries continue through
+  the existing HTTPS category path and remain outside Top/Verified.
+- `Barabama/FreeNodes/nodes/merged.txt`: 2,443 share-link entries across
+  VLESS, VMess, Trojan, Shadowsocks, Hysteria, Hysteria2, AnyTLS, TUIC,
+  WireGuard and SOCKS. The upstream project publishes daily crawler updates.
+  Its volume is useful for discovery, but entries are not treated as verified
+  until FastNodes tests them independently.
+
+The trial ordering places the two externally tested feeds before the broad
+daily crawler. All three are appended after the existing source-priority
+snapshot; none can displace an established first-source winner before source
+health trends are collected.
+
+Other notable candidates were deliberately held back:
+
+- `grisha-seleznev/free-vless-keys-russia` is frequently refreshed and
+  documents real-traffic tests from Russia, but its Hysteria2 entries request
+  `insecure=1`. It was not added while certificate-validation implications
+  remain unconfirmed.
+- `Firmfox/proxify` advertises HTTP/SOCKS coverage, but its README-linked
+  SOCKS5 feed returned 404 during this review. Its accessible protocol feed
+  was Hysteria2-only, so it was not selected for HTTP/SOCKS expansion.
+- `blueheartme/p-c` reported 395 profiles and 49 tested across 32 countries,
+  but its current catalogue is fragmented into many country-specific paths;
+  no single comprehensive tested feed was established.
+- The large `giromo/Collector` and `happ-tmn/happ-tmn-subscriptions`
+  aggregates were held back pending a dedicated overlap/source-contribution
+  review. The `longlon/v2ray-config` and `30yami/V2r` lists identify their
+  profile as Barry-far, already represented by configured Barry-far sources.
+  The large Alireza786 package republishes 0xRadikal-labelled FAST/SECURE
+  outputs, also already represented by configured 0xRadikal sources.
+- Tokenized account/subscription links and malformed URL variants were not
+  imported as repository-level sources.
+
+The three new feeds use the unchanged parser, validation, endpoint/auth
+identity, and first-source-winner policy. The normalized server/IP + remote
+port + secure authentication material layer, WireGuard handling, output
+minimums, Top/Verified selection, and Cloudflare/WARP publication audit were
+not modified. The new feeds cannot place entries in Top/Verified without
+FastNodes' own current-run full Xray proxy round-trip success.

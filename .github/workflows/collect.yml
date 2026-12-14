@@ -108,8 +108,8 @@ jobs:
             # Maintenance-managed priority snapshot; production runs record trends but never
             # rewrite this static source order.
             # Refreshed 11 December 2026 from the 14-snapshot window ending in successful
-            # production run #1259 (captured 2026-12-11T10:31:54Z); all 1,193 configured
-            # feeds matched a current trend record after canonicalizing GitHub raw aliases.
+            # production run #1259 (captured 2026-12-11T10:31:54Z); all 1,193 feeds in
+            # that scored snapshot matched a current trend record after canonicalizing aliases.
             # Score blends log-scaled advertised profile coverage (75%) and independent
             # cross-source-group corroboration (25%): 80% 14-run average + 20% latest.
             # The score is multiplied by fetch, parse and nested-provider reliability.
@@ -118,7 +118,7 @@ jobs:
             # First-winner unique counts and parsed-zero-unique penalties are excluded because
             # both depend on the source order being selected. Feeds with zero advertised and
             # corroborated coverage remain last; intermittent but useful sources are retained.
-            # No source URLs were added or removed in this refresh (1,193 total).
+            # The 11 December refresh itself made no URL additions or removals (1,193 feeds).
             # Duplicate GitHub raw-file aliases are rejected by scripts/check_source_list.py.
             # Earlier source remains the deterministic winner for duplicate endpoint identities.
             https://raw.githubusercontent.com/sevcator/5ubscrpt10n/main/protocols/vl.txt
@@ -1314,6 +1314,10 @@ jobs:
             https://raw.githubusercontent.com/SoliSpirit/SolVPN/main/Subscribes/sub17.txt
             https://raw.githubusercontent.com/SoliSpirit/SolVPN/main/Subscribes/sub11.txt
             https://t.me/s/DeamNet_proxy
+            # Trial addition 15 December 2026: current multi-protocol feed, updated upstream
+            # on 14 December. It has no 14-run source-health history yet, so it stays last
+            # until real collection trends justify any priority change.
+            https://raw.githubusercontent.com/ermaozi/get_subscribe/main/subscribe/v2ray.txt
       - name: Record current endpoint-auth node identity policy
         if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}
         shell: bash

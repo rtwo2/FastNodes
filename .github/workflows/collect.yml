@@ -1318,6 +1318,14 @@ jobs:
             # on 14 December. It has no 14-run source-health history yet, so it stays last
             # until real collection trends justify any priority change.
             https://raw.githubusercontent.com/ermaozi/get_subscribe/main/subscribe/v2ray.txt
+            # YawStar Proxy-Hunter: mixed feed published after Xray + sing-box checks;
+            # upstream refreshes source metrics and configs several times per day.
+            https://raw.githubusercontent.com/YawStar/Proxy-Hunter/main/configs/proxy_configs_tested.txt
+            # LeilaoMi: 300-entry global feed; upstream documents real sing-box traffic tests.
+            # It is base64-encoded and remains a candidate feed, not FastNodes verification.
+            https://raw.githubusercontent.com/LeilaoMi/AutoMergePublicNodes-Optimized/main/output/global.txt
+            # Barabama FreeNodes: daily multi-protocol merged feed from an established crawler.
+            https://raw.githubusercontent.com/Barabama/FreeNodes/main/nodes/merged.txt
       - name: Record current endpoint-auth node identity policy
         if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}
         shell: bash

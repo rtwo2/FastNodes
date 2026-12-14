@@ -1,6 +1,6 @@
 # Source-list maintenance
 
-_Last reviewed: 11 December 2026_
+_Last reviewed: 15 December 2026_
 
 ## Scope and method
 
@@ -338,3 +338,41 @@ For future source maintenance:
    nodes.
 5. Remove exact aliases without waiting for a production run to rediscover
    the duplicated download.
+
+
+## 15 December 2026 — submitted catalogue review
+
+A user-submitted catalogue listed hundreds of mixed and protocol-specific feeds.
+Comparing its direct-feed GitHub repositories with the current source list showed
+that 105 of the 107 repositories represented by those feed URLs were already
+present in FastNodes. The catalogue therefore was not imported wholesale: many
+entries are alternate protocol views, mirrors, or dated snapshots from source
+families that are already collected.
+
+One genuinely new repository was suitable for a monitored trial:
+
+- `ermaozi/get_subscribe` — `subscribe/v2ray.txt`. The repository's latest
+  commit at review time was 14 December 2026. Its current response contained
+  380 non-empty share-link entries: 150 VLESS, 111 Shadowsocks, 55 Hysteria2,
+  25 HTTPS, 21 Trojan, 13 VMess and 5 AnyTLS. Ten of the 13 VMess entries
+  advertised the loopback address `127.0.0.53`; the existing private/reserved
+  endpoint validation remains responsible for rejecting those entries. This
+  is a fetch/content inventory, not a claim that the advertised remote proxies
+  are reachable.
+- The feed was appended after all sources in the 11 December scored priority
+  snapshot. It has no 14-run source-health history yet. Keeping it last avoids
+  changing any established first-source winner before measured fetch, parse,
+  advertised-profile and corroboration results accumulate.
+- `bamdad23/JavidnamanIran` was not added. The candidate is a static sing-box
+  profile containing eight Hysteria2 outbounds, and its latest repository
+  update was 13 June 2025; that is too stale to justify a new recurring source.
+
+The new feed goes through the normal parser and endpoint safety checks. It does
+not receive special treatment in node identity or deduplication, and it cannot
+enter `top.txt` or `verified.txt` without the existing current-run full Xray
+proxy round-trip success. HTTPS and other protocol outputs remain governed by
+their existing category handling.
+
+No source-priority algorithm, normalized server/IP + remote-port + secure-auth
+identity, first-source-winner behavior, WireGuard handling, output minimum,
+Top/Verified selection, validation, or Cloudflare/WARP audit logic was changed.

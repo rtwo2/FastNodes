@@ -1495,3 +1495,15 @@ jobs:
             echo "::error::outputs branch changed during collection; refusing to overwrite the newer publication. Rerun the workflow."
             exit 1
           fi
+
+      - name: Test Telegram publisher
+        if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}
+        run: python3 scripts/telegram_publish.py --self-test
+
+      - name: Publish collection summary to Telegram
+        if: ${{ success() && (inputs.source_limit == '' || inputs.source_limit == '0') }}
+        continue-on-error: true
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+        run: python3 scripts/telegram_publish.py --root sub

@@ -1,11 +1,12 @@
 name: Publish Telegram configs
 
 on:
-  workflow_run:
-    workflows: ["Collect Proxies"]
-    types: [completed]
-    branches: [main]
   workflow_dispatch:
+    inputs:
+      collection_run_id:
+        description: "Optional successful production collection run ID being published"
+        required: false
+        type: string
 
 permissions:
   contents: write

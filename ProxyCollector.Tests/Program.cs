@@ -3724,23 +3724,23 @@ internal static class Program
 
     private static void TestCloudflareWarpIpv6TraceParsing()
     {
-        const string validTrace = "fl=abc123\\nip=2a09:bac5:c82b:32b4::50d:74\\nwarp=on\\n";
+        const string validTrace = "fl=abc123\nip=2a09:bac5:c82b:32b4::50d:74\nwarp=on\n";
         Checks.That(CloudflareWarpIpv6Egress.TryParseCloudflareTrace(validTrace, out string address),
             "Cloudflare trace must prove WARP is on and expose a public IPv6 egress address");
         Checks.Equal("2a09:bac5:c82b:32b4::50d:74", address,
             "Cloudflare WARP trace preserves the observed IPv6 egress address");
 
         Checks.That(!CloudflareWarpIpv6Egress.TryParseCloudflareTrace(
-                "ip=2a09:bac5:c82b:32b4::50d:74\\nwarp=off\\n", out _),
+                "ip=2a09:bac5:c82b:32b4::50d:74\nwarp=off\n", out _),
             "Cloudflare trace with WARP off cannot enable the IPv6 lane");
         Checks.That(!CloudflareWarpIpv6Egress.TryParseCloudflareTrace(
-                "ip=198.51.100.10\\nwarp=on\\n", out _),
+                "ip=198.51.100.10\nwarp=on\n", out _),
             "IPv4 egress cannot satisfy the IPv6 WARP preflight");
         Checks.That(!CloudflareWarpIpv6Egress.TryParseCloudflareTrace(
-                "ip=fe80::1\\nwarp=on\\n", out _),
+                "ip=fe80::1\nwarp=on\n", out _),
             "link-local IPv6 cannot satisfy the public WARP egress preflight");
         Checks.That(!CloudflareWarpIpv6Egress.TryParseCloudflareTrace(
-                "ip=2a09:bac5:c82b:32b4::50d:74\\n", out _),
+                "ip=2a09:bac5:c82b:32b4::50d:74\n", out _),
             "a trace without an explicit warp=on marker cannot enable IPv6 verification");
     }
 

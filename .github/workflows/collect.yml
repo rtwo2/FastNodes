@@ -1475,4 +1475,4 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
-          gh workflow run telegram-publish.yml --repo "$REPOSITORY" --ref main --field collection_run_id="$GITHUB_RUN_ID"
+          gh workflow run telegram-publish.yml --repo "$REPOSITORY" --ref main

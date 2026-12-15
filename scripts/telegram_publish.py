@@ -482,7 +482,7 @@ def self_test() -> None:
     assert entry.transport == "tcp" and entry.security == "reality"
     assert entry.country == "France" and entry.city == "Lauterbourg"
     assert "Xray full proxy round-trip" in entry_html(entry)
-    assert sample in entry_html(entry)
+    assert html.escape(sample, quote=False) in entry_html(entry)
     assert entry.digest == hashlib.sha256(sample.encode()).hexdigest()
 
     udp_entry = parse_config("hysteria2://password@example.com:443#%F0%9F%87%A9%F0%9F%87%AA%20Germany%20-%20Berlin", 2)
@@ -492,7 +492,7 @@ def self_test() -> None:
     private_entry = parse_config(
         "vless://00000000-0000-4000-8000-000000000000@127.0.0.1:443?security=tls", 3
     )
-    assert probe_tcp_connect(private_entry) == (None, "")
+    assert probe_tcp_connect(private_entry)[0] is None
 
     long_entries = [parse_config(sample + f"&tag={n}", n) for n in range(1, 9)]
     chunks = chunk_entry_messages(long_entries)

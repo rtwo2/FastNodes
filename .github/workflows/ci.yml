@@ -56,6 +56,32 @@ jobs:
         run: |
           python3 scripts/check_source_list.py --self-test
           python3 scripts/check_source_list.py --workflow .github/workflows/collect.yml
+      - name: Validate optional IPv6 verification gateway
+        run: |
+          python3 scripts/check_ipv6_egress.py --self-test
+          bash -n scripts/setup_fastnodes_ipv6_gateway.sh
+          python3 - <<'PY'
+          from pathlib import Path
+
+          collect = Path(".github/workflows/collect.yml").read_text(encoding="utf-8")
+          required = [
+              "if: github.ref == 'refs/heads/main'",
+              "vars.FASTNODES_IPV6_WG_ENABLED == 'true'",
+              "FASTNODES_IPV6_WG_PRIVATE_KEY",
+              "FASTNODES_IPV6_WG_SERVER_PUBLIC_KEY",
+              "FASTNODES_IPV6_WG_ENDPOINT",
+              "sudo wg-quick up fastnodes-ipv6",
+              "python3 scripts/check_ipv6_egress.py",
+              "sudo wg-quick down fastnodes-ipv6",
+              "docs/IPV6-VERIFICATION-GATEWAY.md",
+          ]
+          missing = [item for item in required if item not in collect]
+          if missing:
+              raise SystemExit("IPv6 gateway workflow contract missing: " + ", ".join(missing))
+          if "\\n  pull_request:" in collect:
+              raise SystemExit("The collection workflow must not run on pull requests.")
+          print("Optional IPv6 verification gateway contract passed.")
+          PY
       - name: Validate validator self-tests
         run: python3 scripts/validate_outputs.py --self-test
       - name: Test Cloudflare Worker core

@@ -153,3 +153,14 @@ If a collection run fails before publication, the previous `outputs` branch rema
 available. Fix the source or workflow on `main`, run the collection again, and let
 the validated output tree replace the previous snapshot. Do not manually force-push
 to `main` to repair generated data.
+
+
+## Free Cloudflare WARP IPv6 verification
+
+The production collector uses the free consumer Cloudflare WARP Linux client as a temporary IPv6 egress route for the dedicated Xray IPv6 lane. No VPS, self-hosted runner, paid Workers plan, Zero Trust organization, or repository secret is required.
+
+The collection workflow installs and registers WARP on the ephemeral GitHub-hosted runner but leaves it disconnected during source retrieval, parsing, safety checks, and ordinary IPv4 Xray verification. The collector connects only immediately before the IPv6-priority lane and first requires an IPv6-only HTTPS request to Cloudflare's trace endpoint to report `warp=on` and a public IPv6 egress address.
+
+After that preflight, the normal Xray SOCKS-to-HTTPS `generate_204` test runs against proxy endpoints pinned to resolved IPv6 literals. Only a complete successful Xray round-trip can set `XrayVerifiedIpv6` and qualify a profile for `top_ipv6.txt`. WARP preflight success alone is never node evidence.
+
+The collector disconnects WARP in a `finally` block; the workflow also performs best-effort cleanup after the collector exits. Setup or connectivity failure is fail-soft: the IPv6 lane is skipped, the collection continues, and candidates remain in IPv6 discovery feeds. See [IPV6-VERIFICATION-WARP.md](IPV6-VERIFICATION-WARP.md) for the full design and troubleshooting notes.

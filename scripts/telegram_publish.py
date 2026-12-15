@@ -24,12 +24,13 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from pathlib import Path
 
 TELEGRAM_API = "https://api.telegram.org"
 STATE_DEFAULT = Path("state/telegram-posted-config-messages-v2.sha256")
 MAX_MESSAGE_UNITS = 3700
+MESSAGE_INTERVAL_SECONDS = 3.2
+MAX_RATE_LIMIT_RETRIES = 5
 UDP_ONLY_PROTOCOLS = {"hysteria", "hysteria2", "hy2", "tuic", "wireguard", "wg"}
 TCP_PROBE_TIMEOUT_SECONDS = 1.0
 MAX_DNS_ADDRESSES = 3
@@ -47,6 +48,7 @@ class ConfigEntry:
     security: str
     country: str
     city: str
+    country_flag: str
     ip_family: str
     tcp_connect_ms: int | None = None
 
@@ -125,9 +127,13 @@ def parse_config(line: str, index: int) -> ConfigEntry:
 
     fragment = urllib.parse.unquote(parsed.fragment or "")
     label = fragment.split("|", 1)[0].strip()
-    country, city = "", ""
+    country, city, country_flag = "", "", ""
     if " - " in label:
         country_part, city_part = label.split(" - ", 1)
+        flag_match = re.match(r"^([\U0001F1E6-\U0001F1FF]{2})\s*", country_part.strip())
+        if flag_match:
+            country_flag = flag_match.group(1)
+            country_part = country_part[flag_match.end():]
         country = re.sub(r"^[^\w]+", "", country_part, flags=re.UNICODE).strip()
         city = city_part.strip()
         # Collector remarks may append an ASN/provider after the location.
@@ -160,6 +166,7 @@ def parse_config(line: str, index: int) -> ConfigEntry:
         security=security or "none",
         country=country,
         city=city,
+        country_flag=country_flag,
         ip_family=ip_family,
     )
 
@@ -223,7 +230,7 @@ def pretty(value: str) -> str:
     if not value:
         return ""
     aliases = {
-        "tcp": "TCP", "udp": "UDP", "ws": "WebSocket", "grpc": "gRPC",
+        "tcp": "TCP", "udp": "UDP", "ws": "WS", "grpc": "gRPC",
         "httpupgrade": "HTTPUpgrade", "xhttp": "XHTTP", "h2": "HTTP/2",
         "tls": "TLS", "reality": "REALITY", "none": "None",
     }
@@ -237,6 +244,13 @@ def location_text(entry: ConfigEntry) -> str:
 
 
 def entry_html(entry: ConfigEntry) -> str:
+    """Render a compact, consistent, copy-friendly post for one verified config."""
+    lines: list[str] = []
+    location = location_text(entry)
+    if location:
+        flag = f"{entry.country_flag} " if entry.country_flag else ""
+        lines.append(f"<b>{html.escape(flag + location)}</b>")
+
     headline = " · ".join(
         item for item in (
             pretty(entry.protocol),
@@ -244,20 +258,20 @@ def entry_html(entry: ConfigEntry) -> str:
             pretty(entry.security),
         ) if item
     )
-    lines = [f"<b>{html.escape(headline)}</b>"]
-    location = location_text(entry)
-    location_parts = [location] if location else []
+    if headline:
+        lines.append(f"<b>{html.escape(headline)}</b>")
+
+    metadata: list[str] = []
     if entry.ip_family:
-        location_parts.append(entry.ip_family)
-    if location_parts:
-        lines.append("📍 " + html.escape(" · ".join(location_parts)) + " (GeoIP estimate)")
+        metadata.append(f"🌐 {html.escape(entry.ip_family)}")
     if entry.tcp_connect_ms is not None:
-        lines.append(
-            f"⚡ TCP connect: <b>{entry.tcp_connect_ms} ms</b> "
-            "(GitHub Actions runner)"
-        )
-    lines.append("🛡 Xray full proxy round-trip: <b>PASS</b>")
-    lines.append(f"<code>{html.escape(entry.line, quote=False)}</code>")
+        metadata.append(f"⚡ TCP {entry.tcp_connect_ms} ms")
+    if metadata:
+        lines.append("  ·  ".join(metadata))
+
+    lines.append("✅ <b>Xray verified</b>")
+    lines.append("")
+    lines.append(f"<pre><code>{html.escape(entry.line, quote=False)}</code></pre>")
     return "\n".join(lines)
 
 
@@ -300,52 +314,73 @@ def mark_state_changed() -> None:
             output.write("state_changed=true\n")
 
 
-def telegram_call(token: str, method: str, fields: dict[str, str]) -> dict:
-    """Call a Telegram Bot API method using text form fields only (no file uploads)."""
+def telegram_call(
+    token: str,
+    method: str,
+    fields: dict[str, str],
+    *,
+    opener=urllib.request.urlopen,
+    pause=time.sleep,
+) -> dict:
+    """Call the text-only Telegram Bot API, honoring explicit rate-limit retries."""
     url = f"{TELEGRAM_API}/bot{token}/{method}"
     payload = urllib.parse.urlencode(fields).encode("utf-8")
-    content_type = "application/x-www-form-urlencoded"
+    headers = {"Content-Type": "application/x-www-form-urlencoded"}
 
-    request = urllib.request.Request(
-        url, data=payload, headers={"Content-Type": content_type}, method="POST"
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=45) as response:
-            result = json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        raw = exc.read().decode("utf-8", errors="replace")
+    for attempt in range(MAX_RATE_LIMIT_RETRIES + 1):
+        request = urllib.request.Request(url, data=payload, headers=headers, method="POST")
         try:
-            error_result = json.loads(raw)
-        except json.JSONDecodeError:
-            error_result = {}
-        # Telegram's 429 response explicitly says the request was rate limited.
-        # Retry only that response; a network timeout could have posted already.
-        retry_after = (
-            error_result.get("parameters", {}).get("retry_after")
-            if exc.code == 429 else None
-        )
-        if retry_after is not None:
-            time.sleep(min(max(int(retry_after), 1) + 1, 120))
-            request = urllib.request.Request(
-                url, data=payload, headers={"Content-Type": content_type}, method="POST"
-            )
+            with opener(request, timeout=45) as response:
+                result = json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            raw = exc.read().decode("utf-8", errors="replace")
             try:
-                with urllib.request.urlopen(request, timeout=45) as response:
-                    result = json.loads(response.read().decode("utf-8"))
-            except Exception as retry_exc:
-                raise RuntimeError(
-                    f"Telegram {method} retry failed: {type(retry_exc).__name__}"
-                ) from None
-        else:
-            description = str(error_result.get("description", "Telegram API rejected the request"))
-            raise RuntimeError(f"Telegram {method} failed (HTTP {exc.code}): {description}") from None
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
-        raise RuntimeError(f"Telegram {method} request failed: {type(exc).__name__}") from None
+                error_result = json.loads(raw)
+            except json.JSONDecodeError:
+                error_result = {}
 
-    if not isinstance(result, dict) or not result.get("ok"):
-        description = result.get("description", "unknown Telegram API error") if isinstance(result, dict) else "invalid API response"
-        raise RuntimeError(f"Telegram {method} failed: {description}")
-    return result
+            retry_after = (
+                error_result.get("parameters", {}).get("retry_after")
+                if exc.code == 429 else None
+            )
+            if retry_after is None:
+                description = str(
+                    error_result.get("description", "Telegram API rejected the request")
+                )
+                raise RuntimeError(
+                    f"Telegram {method} failed (HTTP {exc.code}): {description}"
+                ) from None
+            if attempt >= MAX_RATE_LIMIT_RETRIES:
+                raise RuntimeError(
+                    f"Telegram {method} exceeded {MAX_RATE_LIMIT_RETRIES} rate-limit retries"
+                ) from None
+            try:
+                wait_seconds = max(int(retry_after), 1) + 1
+            except (TypeError, ValueError):
+                raise RuntimeError("Telegram returned an invalid retry_after value") from None
+            print(
+                f"Telegram rate limited {method}; retrying in {wait_seconds}s "
+                f"({attempt + 1}/{MAX_RATE_LIMIT_RETRIES}).",
+                flush=True,
+            )
+            pause(wait_seconds)
+            continue
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+            # Do not retry an ambiguous network timeout: Telegram may have accepted
+            # the post even when the runner did not receive its response.
+            raise RuntimeError(
+                f"Telegram {method} request failed: {type(exc).__name__}"
+            ) from None
+
+        if not isinstance(result, dict) or not result.get("ok"):
+            description = (
+                result.get("description", "unknown Telegram API error")
+                if isinstance(result, dict) else "invalid API response"
+            )
+            raise RuntimeError(f"Telegram {method} failed: {description}")
+        return result
+
+    raise RuntimeError(f"Telegram {method} exhausted its retry budget")
 
 
 def send_entry_message(token: str, chat_id: str, message: str) -> None:
@@ -371,15 +406,22 @@ def publish_entries(
     pause=time.sleep,
     state_changed=mark_state_changed,
 ) -> None:
-    """Send and persist each config separately so successful posts can resume safely."""
+    """Send and checkpoint each config separately so interrupted runs can resume."""
+    print(
+        f"Telegram: publishing {len(entries)} individual configuration message(s).",
+        flush=True,
+    )
     for index, entry in enumerate(entries):
         sender(token, chat_id, build_entry_message(entry))
         posted.add(entry.digest)
         save_posted_hashes(state_path, posted)
         state_changed()
-        # Telegram advises avoiding more than one message per second in a single chat.
-        if index + 1 < len(entries):
-            pause(1.1)
+
+        completed = index + 1
+        if completed % 25 == 0 or completed == len(entries):
+            print(f"Telegram: confirmed {completed}/{len(entries)} posts.", flush=True)
+        if completed < len(entries):
+            pause(MESSAGE_INTERVAL_SECONDS)
 
 
 def read_entries(verified_path: Path) -> list[ConfigEntry]:
@@ -403,12 +445,19 @@ def self_test() -> None:
     assert entry.host == "example.com" and entry.port == 443
     assert entry.transport == "tcp" and entry.security == "reality"
     assert entry.country == "France" and entry.city == "Lauterbourg"
-    assert "Xray full proxy round-trip" in entry_html(entry)
-    assert html.escape(sample, quote=False) in entry_html(entry)
+    assert entry.country_flag == "🇫🇷"
+    formatted = entry_html(entry)
+    assert "🇫🇷 France · Lauterbourg" in formatted
+    assert "<b>VLESS · TCP · REALITY</b>" in formatted
+    assert "✅ <b>Xray verified</b>" in formatted
+    assert "<pre><code>" in formatted and "</code></pre>" in formatted
+    assert "(GeoIP estimate)" not in formatted
+    assert html.escape(sample, quote=False) in formatted
     assert entry.digest == hashlib.sha256(sample.encode()).hexdigest()
 
     udp_entry = parse_config("hysteria2://password@example.com:443#%F0%9F%87%A9%F0%9F%87%AA%20Germany%20-%20Berlin", 2)
     assert udp_entry.protocol == "hysteria2"
+    assert udp_entry.country_flag == "🇩🇪"
     assert probe_tcp_connect(udp_entry) == (None, "")
 
     private_entry = parse_config(
@@ -420,7 +469,7 @@ def self_test() -> None:
     individual_messages = [build_entry_message(item) for item in long_entries]
     assert len(individual_messages) == len(long_entries)
     assert all(utf16_units(message) <= MAX_MESSAGE_UNITS for message in individual_messages)
-    assert all(message.count("<code>") == 1 for message in individual_messages)
+    assert all(message.count("<pre><code>") == 1 for message in individual_messages)
     assert all(html.escape(item.line, quote=False) in message
                for item, message in zip(long_entries, individual_messages))
 
@@ -434,6 +483,7 @@ def self_test() -> None:
         parsed_entries = read_entries(verified)
         assert len(parsed_entries) == 2
         sent_messages: list[str] = []
+        delays: list[float] = []
         publish_entries(
             "test-token",
             "@test-channel",
@@ -441,14 +491,60 @@ def self_test() -> None:
             set(),
             state,
             sender=lambda _token, _chat_id, message: sent_messages.append(message),
-            pause=lambda _seconds: None,
+            pause=delays.append,
             state_changed=lambda: None,
         )
         assert len(sent_messages) == len(parsed_entries)
-        assert all(message.count("<code>") == 1 for message in sent_messages)
+        assert all(message.count("<pre><code>") == 1 for message in sent_messages)
         assert all(html.escape(item.line, quote=False) in message
                    for item, message in zip(parsed_entries, sent_messages))
+        assert delays == [MESSAGE_INTERVAL_SECONDS]
         assert len(load_posted_hashes(state)) == len(parsed_entries)
+
+        # A failed second post must leave the first post checkpointed for safe resume.
+        partial_state = Path(directory) / "state" / "partial.sha256"
+        calls = 0
+        def fail_second_post(_token, _chat_id, _message):
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                raise RuntimeError("simulated Telegram failure")
+        try:
+            publish_entries(
+                "test-token", "@test-channel", parsed_entries, set(),
+                partial_state, sender=fail_second_post, pause=lambda _seconds: None,
+                state_changed=lambda: None,
+            )
+        except RuntimeError as exc:
+            assert "simulated Telegram failure" in str(exc)
+        else:
+            raise AssertionError("publisher must propagate a failed post")
+        assert len(load_posted_hashes(partial_state)) == 1
+
+    # Telegram's explicit 429 retry_after is honored; ambiguous network failures
+    # are not retried because the API may already have accepted the post.
+    from io import BytesIO
+    attempts: list[int] = []
+    waits: list[int] = []
+    class FakeResponse:
+        def __enter__(self):
+            return self
+        def __exit__(self, _type, _value, _traceback):
+            return False
+        def read(self):
+            return b'{"ok":true,"result":{}}'
+    def fake_opener(request, timeout):
+        attempts.append(timeout)
+        if len(attempts) == 1:
+            raise urllib.error.HTTPError(
+                request.full_url, 429, "Too Many Requests", {},
+                BytesIO(b'{"ok":false,"parameters":{"retry_after":2},"description":"retry"}')
+            )
+        return FakeResponse()
+    telegram_call(
+        "test-token", "sendMessage", {}, opener=fake_opener, pause=waits.append
+    )
+    assert attempts == [45, 45] and waits == [3]
     print("Telegram publisher self-tests passed")
 
 
@@ -481,10 +577,16 @@ def main() -> int:
         print("Telegram publishing skipped: no newly eligible verified configurations.")
         return 0
 
-    print(f"Preparing {len(candidates)} newly eligible verified configuration(s) for Telegram.")
+    print(
+        f"Preparing {len(candidates)} newly eligible verified configuration(s) for Telegram.",
+        flush=True,
+    )
     enrich_entries(candidates)
     publish_entries(token, chat_id, candidates, posted, args.state)
-    print(f"Published {len(candidates)} configuration(s), one copyable config per Telegram message.")
+    print(
+        f"Published {len(candidates)} configuration(s), one copyable config per Telegram message.",
+        flush=True,
+    )
     return 0
 
 

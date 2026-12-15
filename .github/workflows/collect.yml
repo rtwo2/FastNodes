@@ -1460,6 +1460,45 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+
+      - name: Publish generated data to outputs branch
+        if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "GitHub Actions"
+          git config user.email "actions@github.com"
+
+          # Compare the generated tree and published documentation with the exact
+          # outputs snapshot restored at the start of this run.
+          git add -f -A -- sub state
+          git add README.md DATA-TERMS.md LICENSE docs/EDGE-WORKER-CONTRACT.md docs/REPOSITORY-OPERATIONS.md docs/FASTNODES-SOFTWARE-MANUAL.md docs/PRODUCTION-REVIEW-2026-11-29.md docs/SOURCE-LIST-MAINTENANCE.md
+          if git diff --cached --quiet refs/remotes/origin/outputs -- sub state README.md DATA-TERMS.md LICENSE docs/EDGE-WORKER-CONTRACT.md docs/REPOSITORY-OPERATIONS.md docs/FASTNODES-SOFTWARE-MANUAL.md docs/PRODUCTION-REVIEW-2026-11-29.md docs/SOURCE-LIST-MAINTENANCE.md; then
+            echo "No output changes — skipping publication"
+            exit 0
+          fi
+
+          shopt -s nullglob
+          EVERYTHING_FILES=(sub/everything*.txt)
+          PROXY_COUNT=$(awk 'END { print NR }' "${EVERYTHING_FILES[@]}")
+          OUTPUT_BASE_SHA=$(cat /tmp/fastnodes-output-base-sha)
+
+          # Publish the generated snapshot, persistent collector state, terms,
+          # operational notes and full manual. Source history remains intact on main.
+          git checkout --orphan fastnodes-output
+          git rm -rf --cached -q . || true
+          git add -f -A -- sub state
+          git add README.md DATA-TERMS.md LICENSE docs/EDGE-WORKER-CONTRACT.md docs/REPOSITORY-OPERATIONS.md docs/FASTNODES-SOFTWARE-MANUAL.md docs/PRODUCTION-REVIEW-2026-11-29.md docs/SOURCE-LIST-MAINTENANCE.md
+          git commit -m "FastNodes output update $(date +'%Y-%m-%d %H:%M UTC') — ${PROXY_COUNT} profiles"
+
+          git fetch origin outputs
+          if git push --force-with-lease="refs/heads/outputs:${OUTPUT_BASE_SHA}" origin fastnodes-output:outputs; then
+            echo "Output publication succeeded"
+          else
+            echo "::error::outputs branch changed during collection; refusing to overwrite the newer publication. Rerun the workflow."
+            exit 1
+          fi
+
   DispatchTelegram:
     name: Dispatch Telegram publishing
     needs: Collect

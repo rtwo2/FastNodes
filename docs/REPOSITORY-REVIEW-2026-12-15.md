@@ -2,7 +2,7 @@
 
 **Reviewed revision:** `8133d11e9841eaba9f7b6bfef1bec489418daba8` (main; PR #139 merge)  
 **Review type:** production-log and source-history review plus code-path review  
-**Status:** findings recorded; no collector behavior changed by this review
+**Status:** findings recorded; subsequent production evidence and source-cleanup follow-up are appended below
 
 ## 1. Executive summary
 
@@ -10,7 +10,7 @@ The core design is in good shape: source fetches are bounded and replayed in cur
 
 I did **not** confirm a defect that justifies weakening authentication deduplication, source priority, Cloudflare filtering, certificate validation, or the full-Xray requirement. In particular, do not solve the IPv6 shortage by treating an AAAA record, TCP connect, TLS handshake, or an external provider's "tested" label as an IPv6 proxy pass.
 
-The highest-priority unresolved item is operational: the PR #139 code passed CI, but the first production collection triggered by its merge was cancelled before the collector or the new IPv6 lane ran. A successful production run is still required to establish whether the GitHub runner has usable direct IPv6 egress and whether the dedicated lane can find and verify working IPv6 proxies.
+At the time of this initial review, the highest-priority unresolved item was operational: the PR #139 code passed CI, but the first production collection triggered by its merge was cancelled before the collector or the new IPv6 lane ran. The production follow-up below records the subsequent completed run #1366, which exercised the lane and established that the GitHub-hosted runner has no usable direct IPv6 route.
 
 ## 2. Scope and evidence
 
@@ -307,7 +307,7 @@ This review commit only adds this report. It does **not** change:
 - subscription output contracts, source priority or ranking weights;
 - Telegram publisher behavior, message format or delivery ledger.
 
-**Bottom line:** no evidence supports weakening verification or changing deduplication. The concrete cleanups are the 13 persistent SVM fetch failures and the recurring DeamNet parse failure. The major unanswered technical question is the runner's real IPv6 egress and the behavior of the merged native-IPv6 priority lane; the cancelled production run did not test it.
+**Bottom line at initial review time:** no evidence supported weakening verification or changing deduplication. The concrete source cleanups were the 13 persistent SVM fetch failures and the recurring DeamNet parse failure. The subsequent production follow-up below records the IPv6-priority lane test: its candidate selection ran, but the GitHub-hosted runner had no direct IPv6 route, so the remaining requirement is a separate IPv6-capable full-Xray verification vantage.
 
 
 ## Production follow-up — run #1366 (15 December 2026)

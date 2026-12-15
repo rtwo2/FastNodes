@@ -122,9 +122,7 @@ public static class CloudflareWarpIpv6Egress
             !IPAddress.TryParse(addressText, out IPAddress? address) ||
             address.AddressFamily != AddressFamily.InterNetworkV6 ||
             address.IsIPv4MappedToIPv6 ||
-            address.IsIPv6LinkLocal ||
-            address.IsIPv6SiteLocal ||
-            address.IsIPv6Multicast)
+            (address.GetAddressBytes()[0] & 0xE0) != 0x20)
             return false;
 
         egressAddress = address.ToString();

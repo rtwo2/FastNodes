@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Publish only new current-run Xray-verified FastNodes configurations to Telegram.
+"""Publish current-run Xray-verified FastNodes configurations as individual Telegram messages.
 
-The first successful publish sends the current verified.txt snapshot and a
-per-config metadata sidecar. Later runs send only exact config lines whose
-SHA-256 delivery fingerprint is not in the Telegram-only history file.
+Each message contains per-config metadata and exactly one copyable share link.
+No subscription files, CSV files, albums, or multi-config batch messages are sent.
+A SHA-256 delivery ledger prevents repeat posts and resumes after partial success.
 This ledger does not participate in or modify FastNodes node deduplication.
 """
 from __future__ import annotations
@@ -11,7 +11,6 @@ from __future__ import annotations
 import argparse
 import base64
 import concurrent.futures
-import csv
 import hashlib
 import html
 import ipaddress
@@ -20,7 +19,6 @@ import os
 import re
 import socket
 import sys
-import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -28,10 +26,9 @@ import urllib.request
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Iterable
 
 TELEGRAM_API = "https://api.telegram.org"
-STATE_DEFAULT = Path("state/telegram-posted-lines.sha256")
+STATE_DEFAULT = Path("state/telegram-posted-config-messages-v2.sha256")
 MAX_MESSAGE_UNITS = 3700
 UDP_ONLY_PROTOCOLS = {"hysteria", "hysteria2", "hy2", "tuic", "wireguard", "wg"}
 TCP_PROBE_TIMEOUT_SECONDS = 1.0
@@ -268,31 +265,14 @@ def utf16_units(value: str) -> int:
     return len(value.encode("utf-16-le")) // 2
 
 
-def chunk_entry_messages(entries: list[ConfigEntry]) -> list[tuple[str, list[ConfigEntry]]]:
-    messages: list[tuple[str, list[ConfigEntry]]] = []
-    current_text = ""
-    current_entries: list[ConfigEntry] = []
-    for entry in entries:
-        block = entry_html(entry)
-        candidate = block if not current_text else current_text + "\n\n────────────\n\n" + block
-        if utf16_units(candidate) > MAX_MESSAGE_UNITS:
-            if not current_entries:
-                raise ValueError(
-                    f"Configuration entry {entry.index} is too long for a Telegram message"
-                )
-            messages.append((current_text, current_entries))
-            current_text = block
-            current_entries = [entry]
-            if utf16_units(current_text) > MAX_MESSAGE_UNITS:
-                raise ValueError(
-                    f"Configuration entry {entry.index} is too long for a Telegram message"
-                )
-        else:
-            current_text = candidate
-            current_entries.append(entry)
-    if current_entries:
-        messages.append((current_text, current_entries))
-    return messages
+def build_entry_message(entry: ConfigEntry) -> str:
+    """Build one copyable Telegram post for exactly one verified config."""
+    message = entry_html(entry)
+    if utf16_units(message) > MAX_MESSAGE_UNITS:
+        raise ValueError(
+            f"Configuration entry {entry.index} is too long for a Telegram message"
+        )
+    return message
 
 
 def load_posted_hashes(path: Path) -> set[str]:
@@ -320,38 +300,11 @@ def mark_state_changed() -> None:
             output.write("state_changed=true\n")
 
 
-def telegram_call(
-    token: str,
-    method: str,
-    fields: dict[str, str],
-    files: list[tuple[str, str, bytes, str]] | None = None,
-) -> dict:
+def telegram_call(token: str, method: str, fields: dict[str, str]) -> dict:
+    """Call a Telegram Bot API method using text form fields only (no file uploads)."""
     url = f"{TELEGRAM_API}/bot{token}/{method}"
-    if files:
-        boundary = "----FastNodesTelegramBoundary7MA4YWxk"
-        body = bytearray()
-        for name, value in fields.items():
-            body.extend(f"--{boundary}\r\n".encode())
-            body.extend(
-                f'Content-Disposition: form-data; name="{name}"\r\n\r\n'.encode()
-            )
-            body.extend(value.encode("utf-8"))
-            body.extend(b"\r\n")
-        for field_name, filename, data, mime_type in files:
-            body.extend(f"--{boundary}\r\n".encode())
-            body.extend(
-                f'Content-Disposition: form-data; name="{field_name}"; '
-                f'filename="{filename}"\r\n'.encode()
-            )
-            body.extend(f"Content-Type: {mime_type}\r\n\r\n".encode())
-            body.extend(data)
-            body.extend(b"\r\n")
-        body.extend(f"--{boundary}--\r\n".encode())
-        payload = bytes(body)
-        content_type = f"multipart/form-data; boundary={boundary}"
-    else:
-        payload = urllib.parse.urlencode(fields).encode("utf-8")
-        content_type = "application/x-www-form-urlencoded"
+    payload = urllib.parse.urlencode(fields).encode("utf-8")
+    content_type = "application/x-www-form-urlencoded"
 
     request = urllib.request.Request(
         url, data=payload, headers={"Content-Type": content_type}, method="POST"
@@ -395,33 +348,6 @@ def telegram_call(
     return result
 
 
-def send_snapshot_album(
-    token: str, chat_id: str, raw_snapshot: bytes, metadata: bytes
-) -> None:
-    media = [
-        {
-            "type": "document",
-            "media": "attach://verified_configs",
-            "caption": (
-                "FastNodes · current-run Xray-verified configurations. "
-                "The companion CSV gives per-config GeoIP and TCP-connect metadata where available."
-            ),
-        },
-        {"type": "document", "media": "attach://verified_metadata"},
-    ]
-    result = telegram_call(
-        token,
-        "sendMediaGroup",
-        {"chat_id": chat_id, "media": json.dumps(media, ensure_ascii=False)},
-        [
-            ("verified_configs", "verified.txt", raw_snapshot, "text/plain"),
-            ("verified_metadata", "verified-metadata.csv", metadata, "text/csv"),
-        ],
-    )
-    if not isinstance(result.get("result"), list) or len(result["result"]) != 2:
-        raise RuntimeError("Telegram did not confirm both initial snapshot documents")
-
-
 def send_entry_message(token: str, chat_id: str, message: str) -> None:
     telegram_call(
         token,
@@ -434,30 +360,26 @@ def send_entry_message(token: str, chat_id: str, message: str) -> None:
         },
     )
 
-
-def build_metadata_csv(entries: list[ConfigEntry]) -> bytes:
-    from io import StringIO
-    stream = StringIO(newline="")
-    writer = csv.writer(stream)
-    writer.writerow([
-        "verified_file_entry", "delivery_fingerprint_12", "protocol", "transport",
-        "security", "geoip_country", "geoip_city", "ip_family",
-        "tcp_connect_ms_github_runner", "verification",
-    ])
-    for entry in entries:
-        writer.writerow([
-            entry.index,
-            entry.digest[:12],
-            entry.protocol,
-            entry.transport,
-            entry.security,
-            entry.country,
-            entry.city,
-            entry.ip_family,
-            entry.tcp_connect_ms if entry.tcp_connect_ms is not None else "",
-            "current-run Xray full proxy round-trip PASS",
-        ])
-    return stream.getvalue().encode("utf-8")
+def publish_entries(
+    token: str,
+    chat_id: str,
+    entries: list[ConfigEntry],
+    posted: set[str],
+    state_path: Path,
+    *,
+    sender=send_entry_message,
+    pause=time.sleep,
+    state_changed=mark_state_changed,
+) -> None:
+    """Send and persist each config separately so successful posts can resume safely."""
+    for index, entry in enumerate(entries):
+        sender(token, chat_id, build_entry_message(entry))
+        posted.add(entry.digest)
+        save_posted_hashes(state_path, posted)
+        state_changed()
+        # Telegram advises avoiding more than one message per second in a single chat.
+        if index + 1 < len(entries):
+            pause(1.1)
 
 
 def read_entries(verified_path: Path) -> list[ConfigEntry]:
@@ -495,9 +417,12 @@ def self_test() -> None:
     assert probe_tcp_connect(private_entry)[0] is None
 
     long_entries = [parse_config(sample + f"&tag={n}", n) for n in range(1, 9)]
-    chunks = chunk_entry_messages(long_entries)
-    assert len(chunks) >= 1
-    assert all(utf16_units(message) <= MAX_MESSAGE_UNITS for message, _ in chunks)
+    individual_messages = [build_entry_message(item) for item in long_entries]
+    assert len(individual_messages) == len(long_entries)
+    assert all(utf16_units(message) <= MAX_MESSAGE_UNITS for message in individual_messages)
+    assert all(message.count("<code>") == 1 for message in individual_messages)
+    assert all(html.escape(item.line, quote=False) in message
+               for item, message in zip(long_entries, individual_messages))
 
     with TemporaryDirectory() as directory:
         state = Path(directory) / "state" / "posted.sha256"
@@ -508,8 +433,22 @@ def self_test() -> None:
         verified.write_text(sample + "\n\n" + sample + "&tag=other\n", encoding="utf-8")
         parsed_entries = read_entries(verified)
         assert len(parsed_entries) == 2
-        metadata = build_metadata_csv(parsed_entries).decode("utf-8")
-        assert "geoip_country" in metadata and "France" in metadata
+        sent_messages: list[str] = []
+        publish_entries(
+            "test-token",
+            "@test-channel",
+            parsed_entries,
+            set(),
+            state,
+            sender=lambda _token, _chat_id, message: sent_messages.append(message),
+            pause=lambda _seconds: None,
+            state_changed=lambda: None,
+        )
+        assert len(sent_messages) == len(parsed_entries)
+        assert all(message.count("<code>") == 1 for message in sent_messages)
+        assert all(html.escape(item.line, quote=False) in message
+                   for item, message in zip(parsed_entries, sent_messages))
+        assert len(load_posted_hashes(state)) == len(parsed_entries)
     print("Telegram publisher self-tests passed")
 
 
@@ -537,34 +476,15 @@ def main() -> int:
         return 0
 
     posted = load_posted_hashes(args.state)
-    initial_seed = not posted
-    candidates = entries if initial_seed else [entry for entry in entries if entry.digest not in posted]
+    candidates = entries if not posted else [entry for entry in entries if entry.digest not in posted]
     if not candidates:
         print("Telegram publishing skipped: no newly eligible verified configurations.")
         return 0
 
     print(f"Preparing {len(candidates)} newly eligible verified configuration(s) for Telegram.")
     enrich_entries(candidates)
-
-    if initial_seed:
-        raw_snapshot = verified_path.read_bytes()
-        metadata = build_metadata_csv(candidates)
-        send_snapshot_album(token, chat_id, raw_snapshot, metadata)
-        posted.update(entry.digest for entry in candidates)
-        save_posted_hashes(args.state, posted)
-        mark_state_changed()
-        print("Initial verified snapshot and per-config metadata published.")
-        return 0
-
-    messages = chunk_entry_messages(candidates)
-    for index, (message, message_entries) in enumerate(messages):
-        send_entry_message(token, chat_id, message)
-        posted.update(entry.digest for entry in message_entries)
-        save_posted_hashes(args.state, posted)
-        mark_state_changed()
-        if index + 1 < len(messages):
-            time.sleep(1.1)
-    print(f"Published {len(candidates)} newly eligible verified configuration(s).")
+    publish_entries(token, chat_id, candidates, posted, args.state)
+    print(f"Published {len(candidates)} configuration(s), one copyable config per Telegram message.")
     return 0
 
 

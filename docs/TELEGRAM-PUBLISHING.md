@@ -1,6 +1,6 @@
 # Telegram channel publishing
 
-FastNodes publishes only current-run Xray-verified configurations to a public Telegram channel. The channel is intentionally config-only: no collection summaries, run announcements, source reports, or batch statistics.
+FastNodes publishes only current-run Xray-verified configurations to a public Telegram channel. Every configuration is a separate, copyable text message with its own information. The channel receives no subscription-file uploads, CSV files, media albums, multi-config messages, collection summaries, run announcements, source reports, or batch statistics.
 
 ## One-time Telegram setup
 
@@ -17,21 +17,22 @@ Never commit the bot token or put it in workflow YAML, logs, or issue comments. 
 
 ### First successful publish
 
-The publisher seeds the channel from the current `sub/verified.txt` produced by a successful full collection. This is the most complete strict-evidence feed for this purpose: every entry passed the full Xray proxy round-trip in that collection run. `top.txt` is a ranked subset, not a stronger verification tier. Historical `verified_last_good.txt` is not used.
+The publisher reads the current `sub/verified.txt` snapshot from a successful full collection, but **never uploads that file**. Every eligible line is sent as its own Telegram text message.
 
-The bot sends one Telegram document album containing:
-- `verified.txt`: the clean, importable subscription file with the exact generated config lines.
-- `verified-metadata.csv`: one metadata row per config, keyed by its one-based entry position and a short delivery fingerprint.
+Each post contains:
+- Information for that one config: protocol, transport, security, available GeoIP country/city, IP family, and optional TCP-connect timing.
+- The current-run Xray full proxy round-trip PASS label.
+- Exactly one complete share link in a copyable `<code>` field.
 
-The metadata CSV includes available GeoIP country/city, IP family, protocol, transport, security, and TCP-connect timing.
+There are no `.txt` or `.csv` attachments, no media albums, and no message containing multiple configs.
 
 ### Later workflow runs
 
-Only share-link lines not already recorded as posted are eligible. Each newly eligible config appears with its own information and full share link. Entries are packed into Telegram messages only to stay within Telegram's message-size limit; there are no batch counts or run summaries.
+Only exact share-link lines not already recorded by the Telegram message-delivery ledger are eligible. Each newly eligible configuration is published in the same one-config-per-message format. Posts are paced at 1.1 seconds to respect Telegram's guidance for messages sent to a single chat.
 
-The publisher keeps a separate Telegram delivery ledger at `state/telegram-posted-lines.sha256` on the `outputs` branch. It fingerprints the exact serialized share-link line with SHA-256, records entries only after Telegram confirms delivery, and persists successful partial batches so a later run can resume. If an exact line disappears and later returns, it is not reposted.
+The message-only ledger is `state/telegram-posted-config-messages-v2.sha256` on the `outputs` branch. It fingerprints the exact serialized share-link line with SHA-256, records an entry only after Telegram confirms its message delivery, and persists successful partial batches so a later run can resume. If an exact line disappears and later returns, it is not reposted.
 
-**This ledger is only for Telegram delivery idempotency.** It does not participate in, replace, or change FastNodes' normalized server/IP + port + secure-authentication node identity or source-priority deduplication.
+The `v2` ledger intentionally starts a fresh history: hashes from the previous ledger represented configs bundled inside a document upload, not individual copyable channel posts. The next successful production run therefore republishes the current-run verified snapshot as individual config messages. This ledger still does not participate in, replace, or change FastNodes' normalized server/IP + port + secure-authentication node identity or source-priority deduplication.
 
 ## Per-config information
 
@@ -50,4 +51,4 @@ The publisher keeps a separate Telegram delivery ledger at `state/telegram-poste
 - Telegram API errors do not fail the collection job. Successful messages are recorded individually; the history-persistence step retries its outputs-branch update.
 - CI runs `python3 scripts/telegram_publish.py --self-test`; the self-test makes no network requests.
 
-The publisher sends no overall collection statistics or status messages. The channel contains configuration files and configuration posts with their own metadata.
+The publisher sends no overall collection statistics or status messages. The channel contains only individual configuration messages, each with its own metadata and one copyable config link; no files or CSVs are posted.

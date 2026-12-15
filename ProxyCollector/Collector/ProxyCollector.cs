@@ -2114,6 +2114,8 @@ namespace ProxyCollector.Collector
                 candidates.Select(candidate => candidate.Host), StringComparer.OrdinalIgnoreCase);
             var ipv6AddressesByHost = new Dictionary<string, IPAddress>(StringComparer.OrdinalIgnoreCase);
             int ipv6CandidateHostsChecked = 0;
+            int ipv6CandidateNoAddress = 0, ipv6CandidateUnsafe = 0;
+            int ipv6CandidateNoIpv6 = 0, ipv6CandidateUnsupported = 0;
 
             foreach (var candidate in allRankedCandidates)
             {
@@ -2121,20 +2123,34 @@ namespace ProxyCollector.Collector
                 ipv6CandidateHostsChecked++;
 
                 IPAddress[] resolved = await Resolver.ResolveAllAsync(candidate.Host);
-                if (resolved.Length == 0 ||
-                    resolved.Any(ip => IsPrivateOrReservedIp(ip) ||
+                if (resolved.Length == 0)
+                {
+                    ipv6CandidateNoAddress++;
+                    continue;
+                }
+                if (resolved.Any(ip => IsPrivateOrReservedIp(ip) ||
                                        IsFireholBlacklisted(ip) ||
                                        IsCloudflareIp(ip)))
+                {
+                    ipv6CandidateUnsafe++;
                     continue;
+                }
 
                 var ipv6Address = resolved.FirstOrDefault(ip =>
                     ip.AddressFamily == AddressFamily.InterNetworkV6 && !ip.IsIPv4MappedToIPv6);
-                if (ipv6Address is null) continue;
+                if (ipv6Address is null)
+                {
+                    ipv6CandidateNoIpv6++;
+                    continue;
+                }
 
                 // Unsupported outbound conversion is not a probe and must not consume
                 // the dedicated lane. Actual success still requires the full HTTP 204 test.
                 if (BuildXrayOutbound(candidate, "ipv6-priority-candidate", ipv6Address.ToString()) is null)
+                {
+                    ipv6CandidateUnsupported++;
                     continue;
+                }
 
                 ipv6AddressesByHost[candidate.Host] = ipv6Address;
                 if (ipv6AddressesByHost.Count >= XrayIpv6ExtraCandidateLimit) break;
@@ -2145,7 +2161,9 @@ namespace ProxyCollector.Collector
                 XrayIpv6ExtraCandidateLimit);
 
             LogInfo($"Xray IPv6 priority lane: selected {ipv6PriorityTargets.Count} additional unique hosts " +
-                    $"after checking {ipv6CandidateHostsChecked} ranked hosts; " +
+                    $"after checking {ipv6CandidateHostsChecked} ranked hosts " +
+                    $"(no address {ipv6CandidateNoAddress}, unsafe {ipv6CandidateUnsafe}, no IPv6 {ipv6CandidateNoIpv6}, " +
+                    $"unsupported conversion {ipv6CandidateUnsupported}); " +
                     $"general candidate pool={candidates.Count}, additional limit={XrayIpv6ExtraCandidateLimit}.");
 
             if (primaryTargets.Count == 0 && ipv6PriorityTargets.Count == 0)
@@ -2189,8 +2207,10 @@ namespace ProxyCollector.Collector
                         stillNeededIpv6, xrayBin, stageSw, "IPv6-priority batch 1");
             }
 
-            int testedNodes = candidates.Count(node => node.XrayTested) +
-                ipv6PriorityTargets.Count(target => target.Node.XrayTested && !candidates.Contains(target.Node));
+            if (ipv6PriorityTargets.Count > 0 && stageSw.Elapsed >= XrayStageBudget)
+                LogWarning($"Xray IPv6 priority lane: {ipv6PriorityTargets.Count} selected targets were not started because the shared {XrayStageBudget.TotalMinutes:0}-minute stage budget was exhausted.");
+
+            int testedNodes = proxies.Count(node => node.XrayTested);
             int verifiedNodes = proxies.Count(node => node.XrayVerified);
             int verifiedIpv6Nodes = proxies.Count(node => node.XrayVerifiedIpv6);
             LogInfo($"Xray deep check: {verifiedNodes}/{testedNodes} nodes completed a FULL proxy roundtrip " +

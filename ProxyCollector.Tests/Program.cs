@@ -2835,6 +2835,40 @@ internal static class Program
                 deduplicatedProfiles.Any(selected => selected.Link == candidate.Link)),
             "each distinct endpoint-auth node remains eligible for ranking");
 
+        var ipv4OnlyFullPass = new ProxyCollector.Collector.FinalProxy
+        {
+            Link = "vless://dualstack@dualstack.example.net:443", Host = "dualstack.example.net",
+            Port = "443", Proto = "vless", XrayTested = true, XrayVerified = true
+        };
+        var ipv6FullPass = new ProxyCollector.Collector.FinalProxy
+        {
+            Link = "vless://native-v6@native-v6.example.net:443", Host = "native-v6.example.net",
+            Port = "443", Proto = "vless", XrayTested = true, XrayVerified = true,
+            XrayVerifiedIpv6 = true
+        };
+        var ipv6OnlyVerifiedRanked = CollectorType.RankTopIpv6Candidates(
+            new[] { ipv4OnlyFullPass, ipv6FullPass }.Where(x => x.XrayVerifiedIpv6));
+        Checks.Equal(1, ipv6OnlyVerifiedRanked.Count,
+            "top_ipv6 verified candidates require a full Xray round-trip over IPv6, not only DNS AAAA plus an IPv4 pass");
+        Checks.That(ipv6OnlyVerifiedRanked.All(x => x.XrayVerifiedIpv6),
+            "the IPv6 verified shortlist never promotes an any-family-only Xray success");
+
+        var v4PassedDualStack = new ProxyCollector.Collector.ParsedProxy { XrayVerified = true };
+        Checks.That(CollectorType.ShouldProbeXrayAddress(
+                v4PassedDualStack, IPAddress.Parse("2001:4860:4860::8888")),
+            "a successful IPv4 round-trip does not suppress the required IPv6 probe");
+        Checks.That(!CollectorType.ShouldProbeXrayAddress(
+                v4PassedDualStack, IPAddress.Parse("198.51.100.10")),
+            "other IPv4 addresses are skipped once the node has a full Xray pass");
+        v4PassedDualStack.XrayVerifiedIpv6 = true;
+        Checks.That(!CollectorType.ShouldProbeXrayAddress(
+                v4PassedDualStack, IPAddress.Parse("2001:4860:4860::8888")),
+            "one successful IPv6 round-trip is sufficient to stop further IPv6 alternates");
+        var unverifiedDualStack = new ProxyCollector.Collector.ParsedProxy();
+        Checks.That(CollectorType.ShouldProbeXrayAddress(
+                unverifiedDualStack, IPAddress.Parse("2001:4860:4860::8888")),
+            "an unverified node remains eligible for an IPv6 verification attempt");
+
         var freshNativeCandidate = new ProxyCollector.Collector.FinalProxy
         {
             Link = "hysteria2://fresh@fresh-native.example.net:443",
@@ -2860,7 +2894,7 @@ internal static class Program
             {
                 Link = $"vless://xray{i}@xray{i}.example.net:443", Host = $"xray{i}.example.net",
                 Port = "443", Proto = "vless", Network = "tcp", Security = "reality",
-                XrayTested = true, XrayVerified = true, Score = 1000 - i,
+                XrayTested = true, XrayVerified = true, XrayVerifiedIpv6 = true, Score = 1000 - i,
                 HostGroup = $"xray{i}.example.net"
             });
             stratifiedCandidates.Add(new ProxyCollector.Collector.FinalProxy
@@ -2939,8 +2973,8 @@ internal static class Program
             .ToHashSet(StringComparer.Ordinal);
         var stratifiedIpv6Top = CollectorType.SelectTopIpv6Profiles(
             stratifiedRanked, stratifiedIpv6Links, maxCount: 1000);
-        Checks.Equal(550, stratifiedIpv6Top.Count(x => x.XrayVerified),
-            "top_ipv6 keeps the full-roundtrip lane target instead of being filled entirely by Xray nodes");
+        Checks.Equal(550, stratifiedIpv6Top.Count(x => x.XrayVerifiedIpv6),
+            "the Xray lane in IPv6 selection represents full round-trips that actually used IPv6");
         Checks.Equal(300, stratifiedIpv6Top.Count(x => x.TlsVerified),
             "top_ipv6 also preserves its partial-connectivity lane");
         Checks.That(stratifiedIpv6Top.All(x => stratifiedIpv6Links.Contains(x.Link)),

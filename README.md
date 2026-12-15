@@ -43,8 +43,8 @@ A few useful feeds, without making you dig through the whole collection.
 | ⚡ **Top ranked** | Current-run full Xray round-trip passes, ranked with diversity-aware backfill | [top.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top.txt) |
 | 🛡️ **Xray verified** | The complete set of profiles that passed a current-run Xray proxy round-trip | [verified.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/verified.txt) |
 | 🔎 **Discovery** | A wider pool without a current-run full Xray pass | [top_discovery.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top_discovery.txt) |
-| 🌐 **Top IPv6** | Current-run Xray-passed profiles with IPv6-capable advertised hosts | [top_ipv6.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top_ipv6.txt) |
-| 🌐 **IPv6 discovery** | Wider IPv6-capable candidates without current Xray success | [top_ipv6_discovery.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top_ipv6_discovery.txt) |
+| 🌐 **Top IPv6** | Profiles that completed a current-run full Xray round-trip over an IPv6 address | [top_ipv6.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top_ipv6.txt) |
+| 🌐 **IPv6 discovery** | IPv6-capable candidates without an IPv6-specific Xray pass (some may have passed over IPv4) | [top_ipv6_discovery.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top_ipv6_discovery.txt) |
 | 📦 **Everything** | The broad collection after parsing and safety filters | [everything.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/everything.txt) |
 
 <details>

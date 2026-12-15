@@ -1624,6 +1624,7 @@ namespace ProxyCollector.Collector
                     IranTested = p.IranTested, IsStable = p.IsStable,
                     TlsTested = p.TlsTested, TlsVerified = p.TlsVerified,
                     XrayTested = p.XrayTested, XrayVerified = p.XrayVerified,
+                    XrayVerifiedIpv6 = p.XrayVerifiedIpv6,
                     EdgeTested = p.EdgeTested, EdgeVerified = p.EdgeVerified,
                     SourceCount = p.SourceCount, SourceGroup = p.SourceGroup,
                     SourceGroups = p.SourceGroups,
@@ -1925,6 +1926,20 @@ namespace ProxyCollector.Collector
         internal static IReadOnlyList<IPAddress> GetProbeAddressAttempts(IEnumerable<IPAddress> resolvedAddresses)
             => HappyEyeballsConnector.OrderAddresses(resolvedAddresses);
 
+        // A successful IPv4 route does not establish IPv6 reachability for a dual-stack
+        // hostname. Keep probing one IPv6 address until this node has its own IPv6 pass.
+        internal static bool ShouldProbeXrayAddress(ParsedProxy node, IPAddress address)
+        {
+            ArgumentNullException.ThrowIfNull(node);
+            ArgumentNullException.ThrowIfNull(address);
+            return address.AddressFamily switch
+            {
+                AddressFamily.InterNetworkV6 => !node.XrayVerifiedIpv6,
+                AddressFamily.InterNetwork => !node.XrayVerified,
+                _ => false
+            };
+        }
+
         // ====================== XRAY DEEP CHECK (v6.15) ======================
         // The strongest life signal that exists without a machine in Iran: run the REAL
         // xray-core binary with one socks-inbound + one outbound per candidate, and
@@ -1979,9 +1994,8 @@ namespace ProxyCollector.Collector
             }
 
             // Rank nodes once, but retain every vetted A/AAAA address for each node.
-            // Probe the preferred address first; if it fails, retry the same node through
-            // its other resolved addresses. This avoids treating a broken IPv4 answer as
-            // proof that a dual-stack node has no working IPv6 endpoint (or vice versa).
+            // A successful address proves general reachability only. Keep probing the
+            // other family until at least one native IPv6 address has its own full pass.
             var candidates = RankXrayCandidates(proxies, countryCache, XrayTopN);
             if (candidates.Count == 0) { LogInfo("Xray deep check: no candidates."); return; }
 
@@ -2025,16 +2039,18 @@ namespace ProxyCollector.Collector
             var stageSw = Stopwatch.StartNew();
             await RunXrayProbeBatchAsync(primaryTargets, xrayBin, stageSw, "preferred-address");
 
-            // Only retry alternate addresses for nodes that did not complete a full
-            // roundtrip through their preferred address. Chunking keeps each Xray config
-            // bounded to the existing 3,000-outbound scale.
-            var pendingAlternates = alternateTargets.Where(target => !target.Node.XrayVerified).ToList();
+            // Retry another IPv4 address only while no full pass exists; continue to
+            // probe IPv6 addresses until the separate IPv6-pass flag is set. Chunking
+            // keeps each Xray config bounded to the existing 3,000-outbound scale.
+            var pendingAlternates = alternateTargets
+                .Where(target => ShouldProbeXrayAddress(target.Node, target.Address)).ToList();
             int alternateBatches = 0;
             foreach (var batch in pendingAlternates.Chunk(XrayTopN))
             {
                 if (stageSw.Elapsed >= XrayStageBudget) break;
 
-                var stillNeeded = batch.Where(target => !target.Node.XrayVerified).ToList();
+                var stillNeeded = batch
+                    .Where(target => ShouldProbeXrayAddress(target.Node, target.Address)).ToList();
                 if (stillNeeded.Count == 0) continue;
 
                 alternateBatches++;
@@ -2044,10 +2060,11 @@ namespace ProxyCollector.Collector
 
             int testedNodes = candidates.Count(node => node.XrayTested);
             int verifiedNodes = candidates.Count(node => node.XrayVerified);
+            int verifiedIpv6Nodes = candidates.Count(node => node.XrayVerifiedIpv6);
             LogInfo($"Xray deep check: {verifiedNodes}/{testedNodes} nodes completed a FULL proxy roundtrip " +
-                    $"({stageSw.Elapsed.TotalSeconds:0}s; alternate batches {alternateBatches}; " +
-                    $"alternate address attempts queued {pendingAlternates.Count}; unresolved {noAddress}; " +
-                    $"unsafe address sets {unsafeAddressSet}). Failures are not drops.");
+                    $"({stageSw.Elapsed.TotalSeconds:0}s; IPv6 full-roundtrip nodes={verifiedIpv6Nodes}; " +
+                    $"alternate batches {alternateBatches}; alternate address attempts queued {pendingAlternates.Count}; " +
+                    $"unresolved {noAddress}; unsafe address sets {unsafeAddressSet}). Failures are not drops.");
         }
 
         private async Task<int> RunXrayProbeBatchAsync(
@@ -2061,7 +2078,7 @@ namespace ProxyCollector.Collector
             var outbounds = new List<object>
                 { new Dictionary<string, object?> { ["tag"] = "direct", ["protocol"] = "freedom" } };
             var rules = new List<object>();
-            var portMap = new Dictionary<int, ParsedProxy>();
+            var portMap = new Dictionary<int, (ParsedProxy Node, AddressFamily Family)>();
 
             foreach (var target in targets)
             {
@@ -2084,7 +2101,7 @@ namespace ProxyCollector.Collector
                     ["inboundTag"] = new List<string> { $"ib{localPort}" },
                     ["outboundTag"] = $"ob{localPort}"
                 });
-                portMap[localPort] = target.Node;
+                portMap[localPort] = (target.Node, target.Address.AddressFamily);
             }
 
             if (portMap.Count == 0) return 0;
@@ -2104,6 +2121,8 @@ namespace ProxyCollector.Collector
             Task<string>? drainOut = null;
             Task<string>? drainErr = null;
             int verified = 0, probed = 0;
+            int ipv4Verified = 0, ipv4Probed = 0;
+            int ipv6Verified = 0, ipv6Probed = 0;
             try
             {
                 var startInfo = new ProcessStartInfo
@@ -2171,18 +2190,33 @@ namespace ProxyCollector.Collector
                     {
                         if (stageSw.Elapsed >= XrayStageBudget) return;
 
-                        ParsedProxy node = portMap[localPort];
+                        var target = portMap[localPort];
+                        ParsedProxy node = target.Node;
+                        bool isIpv6 = target.Family == AddressFamily.InterNetworkV6;
                         node.XrayTested = true;
                         Interlocked.Increment(ref probed);
+                        if (isIpv6) Interlocked.Increment(ref ipv6Probed);
+                        else if (target.Family == AddressFamily.InterNetwork) Interlocked.Increment(ref ipv4Probed);
+
                         if (await XrayConnectivityProbe.ProbeViaSocksAsync(localPort, ct))
                         {
                             node.XrayVerified = true;
                             Interlocked.Increment(ref verified);
+                            if (isIpv6)
+                            {
+                                node.XrayVerifiedIpv6 = true;
+                                Interlocked.Increment(ref ipv6Verified);
+                            }
+                            else if (target.Family == AddressFamily.InterNetwork)
+                            {
+                                Interlocked.Increment(ref ipv4Verified);
+                            }
                         }
                     });
 
                 LogInfo($"Xray deep check ({batchLabel}): {verified}/{probed} address attempts completed a FULL proxy roundtrip " +
-                        $"({stageSw.Elapsed.TotalSeconds:0}s; {portMap.Count - probed} not started by budget).");
+                        $"(IPv4 {ipv4Verified}/{ipv4Probed}, IPv6 {ipv6Verified}/{ipv6Probed}; " +
+                        $"{stageSw.Elapsed.TotalSeconds:0}s; {portMap.Count - probed} not started by budget).");
                 return verified;
             }
             finally
@@ -4626,7 +4660,8 @@ namespace ProxyCollector.Collector
         public int    VerifiedStreak { get; set; }       // decaying successful TLS-check history (history.json)
         public int    XrayStreak     { get; set; }       // decaying successful Xray-check history (history.json)
         public bool   XrayTested    { get; set; }  // current-run end-to-end test actually attempted
-        public bool   XrayVerified  { get; set; }  // full proxy roundtrip completed (this run)
+        public bool   XrayVerified  { get; set; }  // full proxy roundtrip completed over any address family
+        public bool   XrayVerifiedIpv6 { get; set; } // full proxy roundtrip completed over native IPv6 this run
         public bool   EdgeTested    { get; set; }  // current-run edge probe returned a per-node result
         public bool   EdgeVerified  { get; set; }  // TLS verified from the CF edge vantage (this run)
         public string BaseLink    { get; set; } = "";
@@ -4668,6 +4703,7 @@ namespace ProxyCollector.Collector
         public bool    TlsVerified      { get; set; }
         public bool    XrayTested       { get; set; }
         public bool    XrayVerified     { get; set; }
+        public bool    XrayVerifiedIpv6 { get; set; }
         public bool    EdgeTested       { get; set; }
         public bool    EdgeVerified     { get; set; }
         public int     SourceCount      { get; set; } = 1;

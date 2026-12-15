@@ -50,6 +50,8 @@ class ConfigEntry:
     city: str
     country_flag: str
     ip_family: str
+    dns_families: str = ""
+    tcp_connect_family: str = ""
     tcp_connect_ms: int | None = None
 
 
@@ -96,21 +98,22 @@ def parse_config(line: str, index: int) -> ConfigEntry:
     except ValueError:
         port = None
 
-    # VMess commonly carries its endpoint inside a base64-encoded JSON object.
-    if protocol == "vmess" and (not host or port is None):
-        payload = parse_vmess_payload(parsed.netloc.split("#", 1)[0])
-        if payload:
-            host = str(payload.get("add") or payload.get("address") or host or "").strip() or None
+    # VMess commonly carries its endpoint and display remark inside Base64 JSON.
+    vmess_payload: dict | None = None
+    if protocol == "vmess":
+        vmess_payload = parse_vmess_payload(parsed.netloc.split("#", 1)[0])
+        if vmess_payload:
+            host = str(vmess_payload.get("add") or vmess_payload.get("address") or host or "").strip() or None
             try:
-                port = int(payload.get("port")) if payload.get("port") is not None else port
+                port = int(vmess_payload.get("port")) if vmess_payload.get("port") is not None else port
             except (TypeError, ValueError):
                 pass
-            if payload.get("net"):
-                query.setdefault("type", [str(payload["net"])])
-            if payload.get("tls"):
-                query.setdefault("security", [str(payload["tls"])])
-            if payload.get("sni"):
-                query.setdefault("sni", [str(payload["sni"])])
+            if vmess_payload.get("net"):
+                query.setdefault("type", [str(vmess_payload["net"])])
+            if vmess_payload.get("tls"):
+                query.setdefault("security", [str(vmess_payload["tls"])])
+            if vmess_payload.get("sni"):
+                query.setdefault("sni", [str(vmess_payload["sni"])])
 
     # Legacy Shadowsocks links may encode method:password@host:port as base64.
     if protocol in {"ss", "shadowsocks"} and port is None:
@@ -127,6 +130,15 @@ def parse_config(line: str, index: int) -> ConfigEntry:
 
     fragment = urllib.parse.unquote(parsed.fragment or "")
     label = fragment.split("|", 1)[0].strip()
+    # VMess stores its display remark in the JSON "ps" field (some exporters use "name").
+    # Read that remark when the ordinary URI fragment has no country/city label.
+    if " - " not in label and vmess_payload:
+        vmess_remark = str(
+            vmess_payload.get("ps") or vmess_payload.get("remark") or vmess_payload.get("name") or ""
+        ).strip()
+        if " - " in vmess_remark:
+            label = vmess_remark.split("|", 1)[0].strip()
+
     country, city, country_flag = "", "", ""
     if " - " in label:
         country_part, city_part = label.split(" - ", 1)
@@ -171,47 +183,79 @@ def parse_config(line: str, index: int) -> ConfigEntry:
     )
 
 
-def probe_tcp_connect(entry: ConfigEntry) -> tuple[int | None, str]:
-    """Measure TCP handshake time from the GitHub runner, not proxy RTT/user latency."""
-    if entry.protocol in UDP_ONLY_PROTOCOLS or not entry.host or not entry.port:
-        return None, entry.ip_family
+def format_address_families(addresses: list[ipaddress.IPv4Address | ipaddress.IPv6Address]) -> str:
+    """Describe globally routable DNS families without implying proxy reachability."""
+    versions = {address.version for address in addresses if address.is_global}
+    labels = [label for version, label in ((4, "IPv4"), (6, "IPv6")) if version in versions]
+    return " + ".join(labels)
+
+
+def probe_tcp_connect(entry: ConfigEntry) -> tuple[int | None, str, str]:
+    """Return runner TCP handshake time/family and the full public DNS family set."""
+    if not entry.host:
+        return None, "", ""
+
     try:
         infos = socket.getaddrinfo(
-            entry.host, entry.port, family=socket.AF_UNSPEC, type=socket.SOCK_STREAM
+            entry.host, entry.port or 0, family=socket.AF_UNSPEC, type=socket.SOCK_STREAM
         )
     except (OSError, UnicodeError):
-        return None, entry.ip_family
+        return None, "", ""
 
     seen: set[tuple[int, str]] = set()
-    attempted = 0
+    by_family: dict[int, list[tuple[int, int, int, tuple]]] = {
+        socket.AF_INET: [], socket.AF_INET6: []
+    }
+    public_addresses: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = []
     for family, socktype, proto, _canonname, sockaddr in infos:
+        if family not in by_family:
+            continue
         address_text = str(sockaddr[0]).split("%", 1)[0]
         try:
             address = ipaddress.ip_address(address_text)
         except ValueError:
             continue
-        # The feed is public data; never let metadata probing connect to private,
-        # loopback, link-local, reserved, or otherwise non-global destinations.
+        # Only globally routable addresses are shown or probed.
         if not address.is_global:
             continue
         key = (address.version, address.compressed)
         if key in seen:
             continue
         seen.add(key)
-        attempted += 1
-        if attempted > MAX_DNS_ADDRESSES:
-            break
+        public_addresses.append(address)
+        by_family[family].append((family, socktype, proto, sockaddr))
 
+    dns_families = format_address_families(public_addresses)
+    if entry.protocol in UDP_ONLY_PROTOCOLS or not entry.port:
+        return None, "", dns_families
+
+    # Interleave families so many A records cannot consume the bounded probe budget
+    # before an AAAA record gets a chance to establish the runner's TCP family.
+    first_family = next(
+        (family for family, *_ in infos if family in by_family and by_family[family]),
+        socket.AF_INET,
+    )
+    alternate_family = socket.AF_INET6 if first_family == socket.AF_INET else socket.AF_INET
+    preferred, alternate = by_family[first_family], by_family[alternate_family]
+    ordered: list[tuple[int, int, int, tuple]] = []
+    for index in range(max(len(preferred), len(alternate))):
+        if index < len(preferred):
+            ordered.append(preferred[index])
+        if index < len(alternate):
+            ordered.append(alternate[index])
+
+    for family, socktype, proto, sockaddr in ordered[:MAX_DNS_ADDRESSES]:
         started = time.perf_counter()
         try:
             with socket.socket(family, socktype, proto) as sock:
                 sock.settimeout(TCP_PROBE_TIMEOUT_SECONDS)
                 sock.connect(sockaddr)
             elapsed_ms = max(1, round((time.perf_counter() - started) * 1000))
-            return elapsed_ms, ("IPv6" if family == socket.AF_INET6 else "IPv4")
+            connected_family = "IPv6" if family == socket.AF_INET6 else "IPv4"
+            return elapsed_ms, connected_family, dns_families
         except OSError:
             continue
-    return None, entry.ip_family
+    return None, "", dns_families
 
 
 def enrich_entries(entries: list[ConfigEntry]) -> None:
@@ -219,10 +263,10 @@ def enrich_entries(entries: list[ConfigEntry]) -> None:
         return
     with concurrent.futures.ThreadPoolExecutor(max_workers=32) as executor:
         results = list(executor.map(probe_tcp_connect, entries))
-    for entry, (latency, family) in zip(entries, results):
+    for entry, (latency, connected_family, dns_families) in zip(entries, results):
         entry.tcp_connect_ms = latency
-        if family:
-            entry.ip_family = family
+        entry.tcp_connect_family = connected_family
+        entry.dns_families = dns_families
 
 
 def pretty(value: str) -> str:
@@ -263,9 +307,12 @@ def entry_html(entry: ConfigEntry) -> str:
 
     metadata: list[str] = []
     if entry.ip_family:
-        metadata.append(f"🌐 {html.escape(entry.ip_family)}")
+        metadata.append(f"🌐 Endpoint {html.escape(entry.ip_family)}")
+    elif entry.dns_families:
+        metadata.append(f"🌐 DNS {html.escape(entry.dns_families)}")
     if entry.tcp_connect_ms is not None:
-        metadata.append(f"⚡ Runner TCP {entry.tcp_connect_ms} ms")
+        via = f" via {html.escape(entry.tcp_connect_family)}" if entry.tcp_connect_family else ""
+        metadata.append(f"⚡ Runner TCP {entry.tcp_connect_ms} ms{via}")
     if metadata:
         lines.append("  ·  ".join(metadata))
 
@@ -455,10 +502,43 @@ def self_test() -> None:
     assert html.escape(sample, quote=False) in formatted
     assert entry.digest == hashlib.sha256(sample.encode()).hexdigest()
 
-    udp_entry = parse_config("hysteria2://password@example.com:443#%F0%9F%87%A9%F0%9F%87%AA%20Germany%20-%20Berlin", 2)
+    vmess_payload = {
+        "v": "2",
+        "ps": "🇩🇪 Germany - Frankfurt am Main | vmess.example.net:443",
+        "add": "vmess.example.net",
+        "port": "443",
+        "id": "00000000-0000-4000-8000-000000000000",
+        "aid": "0",
+        "net": "ws",
+        "tls": "tls",
+        "host": "cdn.example.net",
+        "path": "/ws",
+    }
+    vmess_encoded = base64.urlsafe_b64encode(
+        json.dumps(vmess_payload, ensure_ascii=False).encode("utf-8")
+    ).decode("ascii").rstrip("=")
+    vmess_entry = parse_config("vmess://" + vmess_encoded, 2)
+    assert vmess_entry.protocol == "vmess"
+    assert vmess_entry.host == "vmess.example.net" and vmess_entry.port == 443
+    assert vmess_entry.transport == "ws" and vmess_entry.security == "tls"
+    assert vmess_entry.country == "Germany" and vmess_entry.city == "Frankfurt am Main"
+    assert vmess_entry.country_flag == "🇩🇪"
+    assert "🇩🇪 Germany · Frankfurt am Main" in entry_html(vmess_entry)
+
+    udp_entry = parse_config("hysteria2://password@example.com:443#%F0%9F%87%A9%F0%9F%87%AA%20Germany%20-%20Berlin", 3)
     assert udp_entry.protocol == "hysteria2"
     assert udp_entry.country_flag == "🇩🇪"
-    assert probe_tcp_connect(udp_entry) == (None, "")
+    assert format_address_families([
+        ipaddress.ip_address("8.8.8.8"),
+        ipaddress.ip_address("2606:4700:4700::1111"),
+    ]) == "IPv4 + IPv6"
+    from unittest.mock import patch
+    fake_dns_infos = [
+        (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("8.8.8.8", 443)),
+        (socket.AF_INET6, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("2606:4700:4700::1111", 443, 0, 0)),
+    ]
+    with patch("socket.getaddrinfo", return_value=fake_dns_infos):
+        assert probe_tcp_connect(udp_entry) == (None, "", "IPv4 + IPv6")
 
     private_entry = parse_config(
         "vless://00000000-0000-4000-8000-000000000000@127.0.0.1:443?security=tls", 3

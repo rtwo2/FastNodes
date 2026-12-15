@@ -47,7 +47,8 @@ The message-only ledger is only for Telegram delivery idempotency. It does not p
 
 - **GeoIP:** country/city is extracted from the collector-generated config remark. These are database estimates of the advertised endpoint's network location, not proof of the server's physical location. Unknown or conflicting locations are omitted.
 - **TCP connect time:** for TCP-based protocols, the publisher measures the TCP connection handshake from the GitHub Actions runner after DNS resolution. The compact message label is `TCP 74 ms`, for example; it is **not** end-user ping, end-to-end proxy latency, or the Xray round-trip duration. The probe only attempts globally routable addresses. It is omitted when unavailable and skipped for UDP-based protocols such as Hysteria2, TUIC, and WireGuard.
-- **Protocol, transport, security, and IP family:** parsed from the config URI and, where possible, the endpoint used by a successful TCP probe.
+- **Endpoint/DNS family:** literal IP endpoints are labelled by their advertised address family. Hostnames show their globally routable DNS families (IPv4, IPv6, or both); a DNS AAAA record is not proof that the proxy works over IPv6.
+- **Runner TCP family:** when a TCP handshake succeeds, the post reports which address family the GitHub Actions runner used. This is separate from the endpoint's full DNS family set and is not end-user latency.
 - **Verification:** every config in these posts comes from the current-run `verified.txt`, so the Xray full proxy round-trip passed. This does not make an untrusted public proxy safe to use.
 
 ## Failure behavior and testing

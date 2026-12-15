@@ -1458,6 +1458,10 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+      - name: Test Telegram publisher
+        if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}
+        run: python3 scripts/telegram_publish.py --self-test
+
       - name: Publish generated data to outputs branch
         if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}
         shell: bash
@@ -1495,3 +1499,60 @@ jobs:
             echo "::error::outputs branch changed during collection; refusing to overwrite the newer publication. Rerun the workflow."
             exit 1
           fi
+
+      - name: Publish new verified configurations to Telegram
+        id: telegram_publish
+        if: ${{ success() && (inputs.source_limit == '' || inputs.source_limit == '0') }}
+        continue-on-error: true
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+        run: python3 scripts/telegram_publish.py --root sub --state state/telegram-posted-lines.sha256
+
+      - name: Persist Telegram posting history on outputs branch
+        if: ${{ always() && steps.telegram_publish.outputs.state_changed == 'true' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          STATE_FILE="state/telegram-posted-lines.sha256"
+          if [[ ! -s "$STATE_FILE" ]]; then
+            echo "::warning::Telegram reported a successful post but its delivery history file is missing."
+            exit 1
+          fi
+
+          cp "$STATE_FILE" /tmp/fastnodes-telegram-posted-lines.sha256
+          git fetch --no-tags origin refs/heads/outputs:refs/remotes/origin/outputs
+
+          WORKTREE="/tmp/fastnodes-telegram-state-worktree"
+          if [[ -e "$WORKTREE" ]]; then
+            git worktree remove --force "$WORKTREE" || true
+            rm -rf "$WORKTREE"
+          fi
+          git worktree add --detach "$WORKTREE" refs/remotes/origin/outputs
+          trap 'git worktree remove --force "$WORKTREE" >/dev/null 2>&1 || true' EXIT
+
+          mkdir -p "$WORKTREE/state"
+          cp /tmp/fastnodes-telegram-posted-lines.sha256 "$WORKTREE/$STATE_FILE"
+          git -C "$WORKTREE" config user.name "GitHub Actions"
+          git -C "$WORKTREE" config user.email "actions@github.com"
+          git -C "$WORKTREE" add "$STATE_FILE"
+          if git -C "$WORKTREE" diff --cached --quiet; then
+            echo "Telegram posting history is already persisted."
+            exit 0
+          fi
+          git -C "$WORKTREE" commit -m "Track Telegram-published configurations"
+
+          # Collect jobs are serialized. Retry a fast-forward push if outputs moved
+          # between the collection publication and this small state-only commit.
+          for attempt in 1 2 3; do
+            if git -C "$WORKTREE" push origin HEAD:refs/heads/outputs; then
+              echo "Telegram posting history persisted on outputs."
+              exit 0
+            fi
+            git -C "$WORKTREE" fetch --no-tags origin refs/heads/outputs:refs/remotes/origin/outputs
+            git -C "$WORKTREE" rebase refs/remotes/origin/outputs
+          done
+
+          echo "::warning::Could not persist Telegram posting history after three attempts; a later run may retry the most recent batch."
+          exit 1

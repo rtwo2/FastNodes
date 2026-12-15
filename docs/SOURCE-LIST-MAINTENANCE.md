@@ -541,3 +541,16 @@ The 14-snapshot trend file on the `outputs` branch is retained as historical
 evidence; it is not rewritten by this PR. Future reconsideration requires
 identifying a current upstream path or demonstrating accepted, independently
 corroborating content in a new source-health window.
+
+
+### Follow-up run #1367 (15 December 2026)
+
+A second manual collection on the same main revision, run #1367, completed
+source fetching and parsing and reproduced the 13 SVM fetch failures and the
+DeamNet rejected-content result. It was then cancelled during DNS and endpoint
+safety, before Xray verification, output validation or publication. Its source
+stage reported 1,179 feeds yielding parsed proxies, 13 fetch failures, 7 empty
+bodies and one extracted-but-rejected feed. Because the run did not complete,
+it is not counted as another source-health trend snapshot or as a production
+output result; the cleanup above is based on the completed #1366 trend snapshot.
+The cancellation log does not establish a technical failure reason.

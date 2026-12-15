@@ -265,7 +265,7 @@ def entry_html(entry: ConfigEntry) -> str:
     if entry.ip_family:
         metadata.append(f"🌐 {html.escape(entry.ip_family)}")
     if entry.tcp_connect_ms is not None:
-        metadata.append(f"⚡ TCP {entry.tcp_connect_ms} ms")
+        metadata.append(f"⚡ Runner TCP {entry.tcp_connect_ms} ms")
     if metadata:
         lines.append("  ·  ".join(metadata))
 

@@ -112,16 +112,16 @@ jobs:
       - name: Register and connect using free WARP
         run: |
           set -euo pipefail
-          sudo warp-cli registration new
-          sudo warp-cli mode warp+doh
-          sudo warp-cli connect
+          sudo warp-cli --accept-tos registration new
+          sudo warp-cli --accept-tos mode warp+doh
+          sudo warp-cli --accept-tos connect
           for attempt in $(seq 1 30); do
             if curl -4fsS --connect-timeout 3 https://www.cloudflare.com/cdn-cgi/trace | grep -q '^warp=on$'; then
               echo "WARP tunnel is connected."
               exit 0
             fi
             if [ "$attempt" -eq 30 ]; then
-              sudo warp-cli status || true
+              sudo warp-cli --accept-tos status || true
               exit 1
             fi
             sleep 2
@@ -141,5 +141,5 @@ jobs:
       - name: Disconnect WARP
         if: always()
         run: |
-          sudo warp-cli disconnect || true
+          sudo warp-cli --accept-tos disconnect || true
           sudo systemctl stop warp-svc || true

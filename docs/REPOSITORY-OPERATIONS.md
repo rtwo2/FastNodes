@@ -153,3 +153,17 @@ If a collection run fails before publication, the previous `outputs` branch rema
 available. Fix the source or workflow on `main`, run the collection again, and let
 the validated output tree replace the previous snapshot. Do not manually force-push
 to `main` to repair generated data.
+
+
+## Full-Xray IPv6 verification gateway
+
+The standard GitHub-hosted runner may have no native IPv6 route. When a
+dual-stack VPS is available, FastNodes can optionally route IPv6 egress through
+a temporary WireGuard overlay while keeping the collector on an ephemeral
+GitHub-hosted runner. See [IPV6-VERIFICATION-GATEWAY.md](IPV6-VERIFICATION-GATEWAY.md)
+for the one-time VPS setup, repository secret/variable names, preflight and
+rollback steps.
+
+The tunnel is disabled by default. It must pass a live IPv6 TCP egress check
+before source fetching begins. It does not weaken the existing full-Xray
+HTTP 204 verification requirement, and it is not a self-hosted GitHub runner.

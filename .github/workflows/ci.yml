@@ -30,6 +30,28 @@ jobs:
           python-version: "3.x"
       - name: Test Telegram publisher
         run: python3 scripts/telegram_publish.py --self-test
+      - name: Verify production output publication contract
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          workflow = Path(".github/workflows/collect.yml").read_text(encoding="utf-8")
+          required = [
+              "- name: Publish generated data to outputs branch",
+              "git push --force-with-lease=",
+              "OUTPUT_BASE_SHA=$(cat /tmp/fastnodes-output-base-sha)",
+          ]
+          missing = [item for item in required if item not in workflow]
+          if missing:
+              raise SystemExit("Production output publication contract missing: " + ", ".join(missing))
+
+          publish_at = workflow.index(required[0])
+          telegram_at = workflow.index("  DispatchTelegram:")
+          if publish_at >= telegram_at:
+              raise SystemExit("Output publication must precede Telegram dispatch")
+
+          print("Production output publication contract passed.")
+          PY
       - name: Validate prioritized source list
         run: |
           python3 scripts/check_source_list.py --self-test

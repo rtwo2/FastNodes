@@ -351,3 +351,18 @@ list and per-feed evidence. The canonical endpoint/auth identity, first-source
 winner replay, deduplication, source-priority scoring, WireGuard behavior,
 full-Xray verification, Top/Verified selection, output contracts and
 Cloudflare/WARP audit remain unchanged.
+
+
+### Manual run #1367 cancellation
+
+Run #1367 was manually dispatched against the same main revision after #1366.
+It completed source fetching and parsing, reproducing the same broad source
+health picture (1,179 parsed-yielding feeds, 13 fetch failures, 7 empty bodies,
+and one extracted-but-rejected feed), then was cancelled during DNS and endpoint
+safety. Xray verification, final output validation, publication and the
+Telegram dispatch were skipped. The collector log records cancellation but does
+not establish a technical root cause. This partial run is not treated as a
+successful production result and does not add a completed source-health trend
+snapshot. The completed #1366 run remains the evidence base for the source
+cleanup and IPv6 assessment above.
+

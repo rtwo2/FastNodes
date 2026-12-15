@@ -78,7 +78,7 @@ jobs:
           missing = [item for item in required if item not in collect]
           if missing:
               raise SystemExit("IPv6 gateway workflow contract missing: " + ", ".join(missing))
-          if "\\n  pull_request:" in collect:
+          if "pull_request:" in collect:
               raise SystemExit("The collection workflow must not run on pull requests.")
           print("Optional IPv6 verification gateway contract passed.")
           PY

@@ -308,3 +308,46 @@ This review commit only adds this report. It does **not** change:
 - Telegram publisher behavior, message format or delivery ledger.
 
 **Bottom line:** no evidence supports weakening verification or changing deduplication. The concrete cleanups are the 13 persistent SVM fetch failures and the recurring DeamNet parse failure. The major unanswered technical question is the runner's real IPv6 egress and the behavior of the merged native-IPv6 priority lane; the cancelled production run did not test it.
+
+
+## Production follow-up — run #1366 (15 December 2026)
+
+After this review was written, successful production collection run #1366
+completed on main revision `e2246fcafa634a24bb5777a11cce47514c6c135f`:
+https://github.com/rtwo2/FastNodes/actions/runs/49542314823
+
+This run exercised the PR #139 IPv6-priority lane for the first time in a
+completed production collection. The lane selected 500 additional unique
+IPv6-capable hosts after evaluating 44,504 ranked hosts. All 500 IPv6 target
+attempts were started, but zero completed a full Xray proxy roundtrip over
+IPv6. Crucially, the runner's direct-egress diagnostic also failed to reach
+either public IPv6 TCP diagnostic target; both returned
+`NetworkUnreachable`, with 0/2 reachable and two explicit no-route errors.
+
+This makes the current empty `top_ipv6.txt` an infrastructure limitation of
+the GitHub-hosted runner's IPv6 route, not a diversity-cap rejection and not
+evidence that IPv6 discovery was omitted. Run #1366 still produced 3,791
+entries in `ipv6_only.txt` and 1,000 in `top_ipv6_discovery.txt`; strict
+`top_ipv6.txt` correctly remained empty because the full native-IPv6 Xray
+roundtrip gate was not met. The TLS-only Cloudflare edge Worker remains
+insufficient as a substitute for that gate. The correct follow-up is a
+separate IPv6-capable full-Xray verification vantage; do not lower the proof
+threshold or treat DNS AAAA, TCP reachability or TLS-only results as a pass.
+
+The source-health diagnostics from the same run also confirmed the 13 SVM
+paths listed under F-02 were fetch failures in 14/14 snapshots, with zero
+advertised profiles or corroborations. DeamNet was fetched in 14/14 snapshots
+but rejected in all 14, with zero accepted profiles or corroborations; run
+#1366 extracted 15 lines and accepted none. The source-list cleanup described
+in this PR removes only those 14 exact URLs. Remaining SVM feeds and all other
+sources retain their existing relative order.
+
+## Source-cleanup follow-up — PR branch
+
+The active source catalogue is reduced from 1,200 to 1,186 URLs by removing
+only the 13 persistent SVM fetch-failure paths and the DeamNet source-specific
+rejected-content feed. See `docs/SOURCE-LIST-MAINTENANCE.md` for the exact URL
+list and per-feed evidence. The canonical endpoint/auth identity, first-source
+winner replay, deduplication, source-priority scoring, WireGuard behavior,
+full-Xray verification, Top/Verified selection, output contracts and
+Cloudflare/WARP audit remain unchanged.

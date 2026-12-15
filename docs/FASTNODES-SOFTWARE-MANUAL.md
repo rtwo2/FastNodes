@@ -253,11 +253,11 @@ https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/
 |---|---|
 | ipv4_only.txt | Profiles with at least one resolved IPv4 address |
 | ipv6_only.txt | Profiles with at least one resolved IPv6 address |
-| top_ipv6.txt | Ranked shortlist selected only from the IPv6-capable pool |
+| top_ipv6.txt | Profiles with a current-run full Xray round-trip completed over an IPv6 address |
 
 A hostname can be present in both ipv4_only.txt and ipv6_only.txt when it resolves to both address families. These feeds describe DNS address-family support, not guaranteed end-to-end proxy reachability over that family.
 
-top_ipv6.txt contains current-run full Xray passes from the IPv6-capable pool. top_ipv6_discovery.txt contains the wider IPv6 candidate pool.
+top_ipv6.txt contains only profiles that completed a current-run full Xray proxy round-trip through a resolved IPv6 address. A general Xray pass through IPv4 does not qualify a dual-stack node for this feed. top_ipv6_discovery.txt contains the wider IPv6-capable candidate pool without an IPv6-specific Xray pass; some entries may have passed the general Xray check over IPv4.
 
 ## 4.3 Protocol feeds
 

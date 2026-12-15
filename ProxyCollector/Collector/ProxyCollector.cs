@@ -1940,6 +1940,38 @@ namespace ProxyCollector.Collector
             };
         }
 
+        // Add a bounded, family-specific lane so IPv6 endpoints are not starved by
+        // the general Xray ranking when the global top-N is dominated by IPv4 nodes.
+        // One additional profile per host prevents a single upstream from consuming
+        // the entire reserved IPv6 probe budget.
+        internal static List<(ParsedProxy Node, IPAddress Address)> SelectAdditionalIpv6XrayTargets(
+            IEnumerable<ParsedProxy> rankedCandidates,
+            ISet<ParsedProxy> alreadySelected,
+            IReadOnlyDictionary<string, IPAddress> ipv6AddressesByHost,
+            int maxCount)
+        {
+            ArgumentNullException.ThrowIfNull(rankedCandidates);
+            ArgumentNullException.ThrowIfNull(alreadySelected);
+            ArgumentNullException.ThrowIfNull(ipv6AddressesByHost);
+            if (maxCount <= 0) return new List<(ParsedProxy Node, IPAddress Address)>();
+
+            var selectedHosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var targets = new List<(ParsedProxy Node, IPAddress Address)>();
+            foreach (var node in rankedCandidates)
+            {
+                if (alreadySelected.Contains(node) ||
+                    !ipv6AddressesByHost.TryGetValue(node.Host, out var address) ||
+                    address.AddressFamily != AddressFamily.InterNetworkV6 ||
+                    address.IsIPv4MappedToIPv6 ||
+                    !selectedHosts.Add(node.Host))
+                    continue;
+
+                targets.Add((node, address));
+                if (targets.Count >= maxCount) break;
+            }
+            return targets;
+        }
+
         // ====================== XRAY DEEP CHECK (v6.15) ======================
         // The strongest life signal that exists without a machine in Iran: run the REAL
         // xray-core binary with one socks-inbound + one outbound per candidate, and
@@ -1947,6 +1979,7 @@ namespace ProxyCollector.Collector
         // authentication + end-to-end proxy of real traffic. Promotion-only: an
         // Azure-vantage failure says nothing about Iran, so failures never drop.
         private const int XrayTopN = 3000;   // v6.20: back to the proven size — ~2600 outbounds started fine on Aug 25; startup output scales with outbound count, and 50 parallel probes fit ~3000 in the budget anyway
+        private const int XrayIpv6ExtraCandidateLimit = 500; // Additional unique IPv6 hosts get a separate family-specific probe lane.
         private static readonly TimeSpan XrayStageBudget = TimeSpan.FromMinutes(8); // 8 min hard budget prevents time-wasting
 
         private static bool IsXrayCandidate(ParsedProxy p) =>
@@ -1983,6 +2016,47 @@ namespace ProxyCollector.Collector
             return selected;
         }
 
+        private static async Task LogIpv6DirectEgressDiagnosticAsync()
+        {
+            // This measures only the GitHub runner's direct IPv6 route, not proxy health.
+            // A missing route explains why even correctly configured IPv6 targets cannot
+            // earn a full Xray pass from this particular collection vantage.
+            var endpoints = new[]
+            {
+                IPAddress.Parse("2606:4700:4700::1111"),
+                IPAddress.Parse("2001:4860:4860::8888")
+            };
+            int connected = 0, noRoute = 0;
+            foreach (var address in endpoints)
+            {
+                try
+                {
+                    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+                    using var socket = new Socket(AddressFamily.InterNetworkV6, SocketType.Stream, ProtocolType.Tcp);
+                    await socket.ConnectAsync(new IPEndPoint(address, 443), timeout.Token);
+                    connected++;
+                    LogInfo($"IPv6 direct-egress diagnostic: TCP {address}:443 reachable from the runner.");
+                }
+                catch (SocketException ex)
+                {
+                    if (ex.SocketErrorCode is SocketError.NetworkUnreachable or SocketError.HostUnreachable)
+                        noRoute++;
+                    LogInfo($"IPv6 direct-egress diagnostic: TCP {address}:443 failed ({ex.SocketErrorCode}).");
+                }
+                catch (OperationCanceledException)
+                {
+                    LogInfo($"IPv6 direct-egress diagnostic: TCP {address}:443 timed out.");
+                }
+                catch (Exception ex)
+                {
+                    LogInfo($"IPv6 direct-egress diagnostic: TCP {address}:443 failed ({ex.GetType().Name}).");
+                }
+            }
+
+            LogInfo($"IPv6 direct-egress diagnostic summary: {connected}/{endpoints.Length} public IPv6 TCP targets reachable; " +
+                    $"{noRoute} explicit no-route errors. Diagnostic only; this does not count as proxy verification.");
+        }
+
         private async Task XrayVerifyAsync(List<ParsedProxy> proxies,
             ConcurrentDictionary<string, string> countryCache)
         {
@@ -1993,9 +2067,10 @@ namespace ProxyCollector.Collector
                 return;
             }
 
-            // Rank nodes once, but retain every vetted A/AAAA address for each node.
-            // A successful address proves general reachability only. Keep probing the
-            // other family until at least one native IPv6 address has its own full pass.
+            await LogIpv6DirectEgressDiagnosticAsync();
+
+            // Rank nodes once for the general Xray pool, but retain every vetted A/AAAA
+            // address for each node. A successful address proves general reachability only.
             var candidates = RankXrayCandidates(proxies, countryCache, XrayTopN);
             if (candidates.Count == 0) { LogInfo("Xray deep check: no candidates."); return; }
 
@@ -2030,18 +2105,62 @@ namespace ProxyCollector.Collector
                     alternateTargets.Add((p, addresses[i]));
             }
 
-            if (primaryTargets.Count == 0)
+            // The general pool is evidence-ranked across all protocols and address families.
+            // Add a separate IPv6 lane from the full ranked candidate set, otherwise a
+            // globally IPv4-heavy ranking can leave native IPv6 nodes untested indefinitely.
+            var generalCandidateSet = candidates.ToHashSet();
+            var allRankedCandidates = RankXrayCandidates(proxies, countryCache, int.MaxValue);
+            var checkedIpv6Hosts = new HashSet<string>(
+                candidates.Select(candidate => candidate.Host), StringComparer.OrdinalIgnoreCase);
+            var ipv6AddressesByHost = new Dictionary<string, IPAddress>(StringComparer.OrdinalIgnoreCase);
+            int ipv6CandidateHostsChecked = 0;
+
+            foreach (var candidate in allRankedCandidates)
+            {
+                if (!checkedIpv6Hosts.Add(candidate.Host)) continue;
+                ipv6CandidateHostsChecked++;
+
+                IPAddress[] resolved = await Resolver.ResolveAllAsync(candidate.Host);
+                if (resolved.Length == 0 ||
+                    resolved.Any(ip => IsPrivateOrReservedIp(ip) ||
+                                       IsFireholBlacklisted(ip) ||
+                                       IsCloudflareIp(ip)))
+                    continue;
+
+                var ipv6Address = resolved.FirstOrDefault(ip =>
+                    ip.AddressFamily == AddressFamily.InterNetworkV6 && !ip.IsIPv4MappedToIPv6);
+                if (ipv6Address is null) continue;
+
+                // Unsupported outbound conversion is not a probe and must not consume
+                // the dedicated lane. Actual success still requires the full HTTP 204 test.
+                if (BuildXrayOutbound(candidate, "ipv6-priority-candidate", ipv6Address.ToString()) is null)
+                    continue;
+
+                ipv6AddressesByHost[candidate.Host] = ipv6Address;
+                if (ipv6AddressesByHost.Count >= XrayIpv6ExtraCandidateLimit) break;
+            }
+
+            var ipv6PriorityTargets = SelectAdditionalIpv6XrayTargets(
+                allRankedCandidates, generalCandidateSet, ipv6AddressesByHost,
+                XrayIpv6ExtraCandidateLimit);
+
+            LogInfo($"Xray IPv6 priority lane: selected {ipv6PriorityTargets.Count} additional unique hosts " +
+                    $"after checking {ipv6CandidateHostsChecked} ranked hosts; " +
+                    $"general candidate pool={candidates.Count}, additional limit={XrayIpv6ExtraCandidateLimit}.");
+
+            if (primaryTargets.Count == 0 && ipv6PriorityTargets.Count == 0)
             {
                 LogInfo($"Xray deep check: no safe resolved candidates (unresolved {noAddress}, unsafe {unsafeAddressSet}).");
                 return;
             }
 
             var stageSw = Stopwatch.StartNew();
-            await RunXrayProbeBatchAsync(primaryTargets, xrayBin, stageSw, "preferred-address");
+            if (primaryTargets.Count > 0)
+                await RunXrayProbeBatchAsync(primaryTargets, xrayBin, stageSw, "preferred-address");
 
             // Retry another IPv4 address only while no full pass exists; continue to
-            // probe IPv6 addresses until the separate IPv6-pass flag is set. Chunking
-            // keeps each Xray config bounded to the existing 3,000-outbound scale.
+            // probe IPv6 addresses until the separate IPv6-pass flag is set.
+            // Chunking keeps each Xray config bounded to the existing 3,000-outbound scale.
             var pendingAlternates = alternateTargets
                 .Where(target => ShouldProbeXrayAddress(target.Node, target.Address)).ToList();
             int alternateBatches = 0;
@@ -2058,13 +2177,27 @@ namespace ProxyCollector.Collector
                     stillNeeded, xrayBin, stageSw, $"alternate-address batch {alternateBatches}");
             }
 
-            int testedNodes = candidates.Count(node => node.XrayTested);
-            int verifiedNodes = candidates.Count(node => node.XrayVerified);
-            int verifiedIpv6Nodes = candidates.Count(node => node.XrayVerifiedIpv6);
+            // These targets are explicitly pinned to a native IPv6 address, independent
+            // of DNS answer order. They are additional to the general top-N pool.
+            if (ipv6PriorityTargets.Count > 0 && stageSw.Elapsed < XrayStageBudget)
+            {
+                var stillNeededIpv6 = ipv6PriorityTargets
+                    .Where(target => !target.Node.XrayVerifiedIpv6)
+                    .ToList();
+                if (stillNeededIpv6.Count > 0)
+                    await RunXrayProbeBatchAsync(
+                        stillNeededIpv6, xrayBin, stageSw, "IPv6-priority batch 1");
+            }
+
+            int testedNodes = candidates.Count(node => node.XrayTested) +
+                ipv6PriorityTargets.Count(target => target.Node.XrayTested && !candidates.Contains(target.Node));
+            int verifiedNodes = proxies.Count(node => node.XrayVerified);
+            int verifiedIpv6Nodes = proxies.Count(node => node.XrayVerifiedIpv6);
             LogInfo($"Xray deep check: {verifiedNodes}/{testedNodes} nodes completed a FULL proxy roundtrip " +
                     $"({stageSw.Elapsed.TotalSeconds:0}s; IPv6 full-roundtrip nodes={verifiedIpv6Nodes}; " +
                     $"alternate batches {alternateBatches}; alternate address attempts queued {pendingAlternates.Count}; " +
-                    $"unresolved {noAddress}; unsafe address sets {unsafeAddressSet}). Failures are not drops.");
+                    $"IPv6-priority targets={ipv6PriorityTargets.Count}; " +
+                    $"unresolved {noAddress}, unsafe address sets {unsafeAddressSet}). Failures are not drops.");
         }
 
         private async Task<int> RunXrayProbeBatchAsync(

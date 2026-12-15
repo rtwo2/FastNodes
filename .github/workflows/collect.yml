@@ -47,7 +47,7 @@ jobs:
           printf '%s\n' "$OUTPUT_BASE_SHA" > /tmp/fastnodes-output-base-sha
           git checkout refs/remotes/origin/outputs -- sub state
           # Telegram delivery history is persisted on its own branch, not in collector outputs.
-          rm -f state/telegram-posted-lines.sha256 state/telegram-posted-config-messages-v2.sha256
+          rm -f state/telegram-posted-lines.sha256 state/telegram-posted-lines.sha256.tmp state/telegram-posted-config-messages-v2.sha256 state/telegram-posted-config-messages-v2.sha256.tmp
 
       - name: Setup .NET
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6

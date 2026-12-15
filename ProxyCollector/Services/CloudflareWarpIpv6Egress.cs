@@ -30,8 +30,8 @@ public static class CloudflareWarpIpv6Egress
         CancellationToken cancellationToken = default)
     {
         CommandResult connect = await RunCommandAsync(
-            "warp-cli",
-            new[] { "--accept-tos", "connect" },
+            "sudo",
+            new[] { "warp-cli", "--accept-tos", "connect" },
             ConnectCommandTimeout,
             cancellationToken);
 
@@ -88,8 +88,8 @@ public static class CloudflareWarpIpv6Egress
         CancellationToken cancellationToken = default)
     {
         CommandResult result = await RunCommandAsync(
-            "warp-cli",
-            new[] { "--accept-tos", "disconnect" },
+            "sudo",
+            new[] { "warp-cli", "--accept-tos", "disconnect" },
             TimeSpan.FromSeconds(15),
             cancellationToken);
 

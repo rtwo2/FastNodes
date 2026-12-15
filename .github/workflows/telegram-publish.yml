@@ -1,0 +1,107 @@
+name: Publish Telegram configs
+
+on:
+  workflow_run:
+    workflows: ["Collect Proxies"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# Only one sender may update the Telegram delivery ledger at a time.
+concurrency:
+  group: telegram-publisher
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout publisher code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.x"
+
+      - name: Restore verified snapshot and Telegram delivery state
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin refs/heads/outputs:refs/remotes/origin/outputs
+          git fetch --no-tags origin refs/heads/telegram-state:refs/remotes/origin/telegram-state
+          git checkout refs/remotes/origin/outputs -- sub/verified.txt
+          git checkout refs/remotes/origin/telegram-state -- state/telegram-posted-config-messages-v2.sha256
+          test -f sub/verified.txt
+          mkdir -p state
+
+      - name: Test Telegram publisher
+        run: python3 scripts/telegram_publish.py --self-test
+
+      - name: Publish individual verified configurations
+        id: telegram_publish
+        continue-on-error: true
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+        run: python3 scripts/telegram_publish.py --root sub --state state/telegram-posted-config-messages-v2.sha256
+
+      - name: Persist Telegram delivery state
+        if: ${{ always() && steps.telegram_publish.outputs.state_changed == 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          STATE_FILE="state/telegram-posted-config-messages-v2.sha256"
+          if [[ ! -s "$STATE_FILE" ]]; then
+            echo "::error::Telegram posted messages but the delivery ledger is missing."
+            exit 1
+          fi
+
+          cp "$STATE_FILE" /tmp/fastnodes-telegram-state.sha256
+          git fetch --no-tags origin refs/heads/telegram-state:refs/remotes/origin/telegram-state
+
+          WORKTREE="/tmp/fastnodes-telegram-state-worktree"
+          if [[ -e "$WORKTREE" ]]; then
+            git worktree remove --force "$WORKTREE" || true
+            rm -rf "$WORKTREE"
+          fi
+          git worktree add --detach "$WORKTREE" refs/remotes/origin/telegram-state
+          trap 'git worktree remove --force "$WORKTREE" >/dev/null 2>&1 || true' EXIT
+
+          mkdir -p "$WORKTREE/state"
+          cp /tmp/fastnodes-telegram-state.sha256 "$WORKTREE/$STATE_FILE"
+          git -C "$WORKTREE" config user.name "GitHub Actions"
+          git -C "$WORKTREE" config user.email "actions@github.com"
+          git -C "$WORKTREE" add -f "$STATE_FILE"
+          if git -C "$WORKTREE" diff --cached --quiet; then
+            echo "Telegram delivery ledger is already current."
+            exit 0
+          fi
+          git -C "$WORKTREE" commit -m "Track Telegram message deliveries"
+
+          for attempt in 1 2 3; do
+            if git -C "$WORKTREE" push origin HEAD:refs/heads/telegram-state; then
+              echo "Telegram delivery ledger persisted."
+              exit 0
+            fi
+            git -C "$WORKTREE" fetch --no-tags origin refs/heads/telegram-state:refs/remotes/origin/telegram-state
+            git -C "$WORKTREE" rebase refs/remotes/origin/telegram-state
+          done
+
+          echo "::error::Could not persist Telegram delivery history after three attempts."
+          exit 1
+
+      - name: Report publisher failure after saving partial progress
+        if: ${{ always() && (steps.telegram_publish.outcome == 'failure' || steps.persist_telegram_state.outcome == 'failure') }}
+        shell: bash
+        run: |
+          echo "::error::Telegram publishing did not complete; confirmed messages were checkpointed where possible."
+          exit 1

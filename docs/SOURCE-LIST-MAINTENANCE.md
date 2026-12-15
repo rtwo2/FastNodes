@@ -454,8 +454,9 @@ FastNodes' own current-run full Xray proxy round-trip success.
 ## 15 December 2026 — user-approved high-volume and security-layer trials
 
 Three more repository feeds were appended after the four trials above, at the
-very end of the source list. The total is now 1,200 configured URLs: the 1,193
-feeds in the 11 December scored priority snapshot plus seven unscored trials.
+very end of the source list. Before the later source-health cleanup, the total
+reached 1,200 configured URLs: the 1,193 feeds in the 11 December scored
+priority snapshot plus seven unscored trials.
 These additions do not alter the historical priority calculation or allow any
 new feed to take first-source credit ahead of an existing configured source.
 
@@ -489,3 +490,50 @@ The normalized server/IP + remote-port + secure-auth identity, the existing
 deduplication layer, source-list priority semantics, WireGuard handling,
 output minimums, Top/Verified selection and Cloudflare/WARP publication audit
 remain unchanged.
+
+## 15 December 2026 — persistent source failures and empty-feed cleanup
+
+Production collection run [#1369](https://github.com/rtwo2/FastNodes/actions/runs/49558400041) completed successfully on the 15 December source list. Its fetch log and the 14-snapshot source-health trend justified removing 18 URLs while preserving the relative order of every surviving source.
+
+### Thirteen SVM paths removed
+
+All 13 configured `sinavm/SVM` URLs had 14/14 failed fetches in the available trend window, with zero parsed configurations, zero advertised unique profiles and zero independent corroboration. Run #1369 returned HTTP 404 for every path. The GitHub API also returned 404 for the upstream `sinavm/SVM` repository, so no current replacement paths could be verified. The dead URLs were removed rather than replaced speculatively:
+
+```text
+https://raw.githubusercontent.com/sinavm/SVM/main/config.txt
+https://raw.githubusercontent.com/sinavm/SVM/main/docs/subscriptions/alive-stable
+https://raw.githubusercontent.com/sinavm/SVM/main/docs/subscriptions/mix
+https://raw.githubusercontent.com/sinavm/SVM/main/lite/config.txt
+https://raw.githubusercontent.com/sinavm/SVM/main/lite/docs/subscriptions/mix
+https://raw.githubusercontent.com/sinavm/SVM/main/subscriptions/location/base64/US
+https://raw.githubusercontent.com/sinavm/SVM/main/subscriptions/location/normal/US
+https://raw.githubusercontent.com/sinavm/SVM/main/subscriptions/singbox/mix.json
+https://raw.githubusercontent.com/sinavm/SVM/main/subscriptions/singbox/vless.json
+https://raw.githubusercontent.com/sinavm/SVM/main/subscriptions/xray/base64/mix
+https://raw.githubusercontent.com/sinavm/SVM/main/subscriptions/xray/base64/vless
+https://raw.githubusercontent.com/sinavm/SVM/main/subscriptions/xray/normal/mix
+https://raw.githubusercontent.com/sinavm/SVM/main/subscriptions/xray/normal/vless
+```
+
+### Seven empty-body feeds reviewed
+
+| Feed | 14-snapshot evidence | Decision |
+|---|---|---|
+| `Kolandone/v2raycollector/ss.txt` | Fetch succeeded 14/14; parsed profiles in 10/14 snapshots; average advertised unique profiles 21.29 and independent corroborations 21.29. The latest response in #1369 was empty. | **Keep.** Historical parsing and corroboration make this an intermittent source, not a dead feed. |
+| `Kolandone/v2raycollector/vless.txt` | Fetch succeeded 14/14; parsed profiles in 10/14 snapshots; average advertised unique profiles 61.71 and independent corroborations 61.36. The latest response in #1369 was empty. | **Keep.** It has substantial historical profile coverage and corroboration. |
+| `SoliSpirit/SolVPN/Subscribes/sub16.txt` | Fetch succeeded 14/14, but parsed profiles, advertised unique profiles and corroborations were all zero in every snapshot. | **Remove.** Persistently empty. |
+| `SoliSpirit/SolVPN/Subscribes/sub17.txt` | Fetch succeeded 14/14, but parsed profiles, advertised unique profiles and corroborations were all zero in every snapshot. | **Remove.** Persistently empty. |
+| `SoliSpirit/SolVPN/Subscribes/sub18.txt` | Fetch succeeded 14/14, but parsed profiles, advertised unique profiles and corroborations were all zero in every snapshot. | **Remove.** Persistently empty. |
+| `SoliSpirit/SolVPN/Subscribes/sub19.txt` | Fetch succeeded 14/14, but parsed profiles, advertised unique profiles and corroborations were all zero in every snapshot. | **Remove.** Persistently empty. |
+| `SoliSpirit/SolVPN/Subscribes/sub20.txt` | Fetch succeeded 14/14, but parsed profiles, advertised unique profiles and corroborations were all zero in every snapshot. | **Remove.** Persistently empty. |
+
+The five SoliSpirit paths still appeared in the upstream repository tree, but repeated successful HTTP fetches returned empty bodies; repository presence alone is not evidence of subscription value. The two Kolandone feeds remain in their existing positions so their historical independent source-group corroboration is not discarded.
+
+### Result and scope
+
+The active source list decreases from 1,200 to **1,182 configured URLs**: 13 persistent SVM fetch failures plus five persistently empty SoliSpirit feeds removed, with no replacement URLs added and no reordering of the remaining entries. The two intermittent Kolandone feeds are retained.
+
+The DeamNet Telegram page is not one of these seven empty-body feeds: it fetches content but its extracted candidates are rejected by the parser/validator. That separate format issue is unchanged by this cleanup.
+
+The normalized server/IP + remote-port + secure-auth identity, source-priority winner semantics, WireGuard support, verification tiers, full-Xray requirements, output minimums, Top/Verified selection and Cloudflare/WARP audit are unchanged.
+

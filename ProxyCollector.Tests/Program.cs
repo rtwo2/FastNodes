@@ -2869,6 +2869,34 @@ internal static class Program
                 unverifiedDualStack, IPAddress.Parse("2001:4860:4860::8888")),
             "an unverified node remains eligible for an IPv6 verification attempt");
 
+        var alreadyInGeneralXrayPool = new ProxyCollector.Collector.ParsedProxy
+            { Host = "already-probed.example.net" };
+        var firstAdditionalIpv6 = new ProxyCollector.Collector.ParsedProxy
+            { Host = "ipv6-one.example.net" };
+        var sameHostIpv6Variant = new ProxyCollector.Collector.ParsedProxy
+            { Host = "IPV6-ONE.EXAMPLE.NET" };
+        var secondAdditionalIpv6 = new ProxyCollector.Collector.ParsedProxy
+            { Host = "ipv6-two.example.net" };
+        var additionalIpv6Targets = CollectorType.SelectAdditionalIpv6XrayTargets(
+            new[] { alreadyInGeneralXrayPool, firstAdditionalIpv6, sameHostIpv6Variant, secondAdditionalIpv6 },
+            new HashSet<ProxyCollector.Collector.ParsedProxy> { alreadyInGeneralXrayPool },
+            new Dictionary<string, IPAddress>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["ipv6-one.example.net"] = IPAddress.Parse("2001:4860:4860::1"),
+                ["ipv6-two.example.net"] = IPAddress.Parse("2606:4700:4700::1")
+            },
+            maxCount: 2);
+        Checks.Equal(2, additionalIpv6Targets.Count,
+            "the dedicated IPv6 Xray lane fills from candidates outside the general top-N pool");
+        Checks.That(ReferenceEquals(additionalIpv6Targets[0].Node, firstAdditionalIpv6) &&
+                    ReferenceEquals(additionalIpv6Targets[1].Node, secondAdditionalIpv6),
+            "the IPv6 lane preserves evidence ranking while excluding already-selected profiles");
+        Checks.That(additionalIpv6Targets.All(target =>
+                target.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6),
+            "the dedicated IPv6 lane pins every probe to a native IPv6 address");
+        Checks.That(additionalIpv6Targets.All(target => target.Node != sameHostIpv6Variant),
+            "the IPv6 lane selects at most one additional profile per hostname");
+
         var freshNativeCandidate = new ProxyCollector.Collector.FinalProxy
         {
             Link = "hysteria2://fresh@fresh-native.example.net:443",

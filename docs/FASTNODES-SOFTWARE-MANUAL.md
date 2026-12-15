@@ -837,7 +837,9 @@ The high-confidence selector applies the effective source/provider/hostname/tran
 
 top_ipv6.txt is chosen from the IPv6-capable profiles with a current-run full Xray pass. The broader IPv6-capable population is available through top_ipv6_discovery.txt.
 
-It applies the same source/provider/hostname/transport/protocol diversity dimensions, with a maximum of 1,000 entries, but its input is restricted to current-run full Xray passes. Probe-limited QUIC and native-tunnel protocols without an Xray round trip remain in the IPv6 discovery feed instead.
+The general Xray top-N candidate pool is supplemented by a bounded IPv6-priority lane that probes up to 500 additional unique IPv6-capable hosts outside the general pool. Each additional probe pins the server connection to a native IPv6 address. This is a candidate-coverage reservation, not a weaker verification tier: a profile still needs the same complete Xray proxy round-trip, including the expected HTTPS HTTP 204 response, before it can enter top_ipv6.txt.
+
+The runner also logs a direct IPv6-egress preflight. It helps distinguish missing runner-level IPv6 connectivity from proxy-specific failures, but it is diagnostic only and never promotes a profile. The final feed applies the same source/provider/hostname/transport/protocol diversity dimensions, with a maximum of 1,000 entries. Probe-limited QUIC and native-tunnel protocols without an Xray round trip remain in the IPv6 discovery feed instead.
 
 ## 11.6 Probe-limited protocols
 

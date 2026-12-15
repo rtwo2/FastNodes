@@ -1507,7 +1507,6 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
-          GITHUB_OUTPUT: ${{ github.output }}
         run: python3 scripts/telegram_publish.py --root sub --state state/telegram-posted-lines.sha256
 
       - name: Persist Telegram posting history on outputs branch

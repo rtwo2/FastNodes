@@ -103,6 +103,8 @@ We keep different kinds of evidence separate. A TLS handshake is useful, but it 
 
 The selector uses evidence tiers when it is given a mixed candidate pool, but those tier targets are not a promise about the final feed percentages. **Top is deliberately stricter:** `top.txt` and `top_ipv6.txt` include only profiles that completed a full Xray proxy round-trip in the current run. Candidates with TLS-only, source, or stability evidence stay in the discovery feeds.
 
+The Xray verifier also reserves a separate, bounded IPv6-priority lane for up to 500 additional unique IPv6-capable hosts outside the general top-3,000 candidate pool. This improves family coverage without changing the pass criteria: `top_ipv6.txt` still requires the complete Xray proxy round-trip through a native IPv6 address. A direct runner IPv6-egress preflight is diagnostic only and never counts as proxy verification.
+
 Diversity limits are applied to source, provider, hostname, transport, and protocol groups. For the source dimension, a node may be credited to one of the distinct repositories/providers that corroborated it when its first-winner source is already at quota. This changes only diversity accounting: the first source-list winner's link and provenance remain unchanged, and each node is still selected once. Other caps are not bypassed to pad a shortlist, so Top can contain fewer than 1,000 entries when the verified candidates cannot satisfy those limits. The run diagnostics report which limits constrained the selection.
 
 ### Node identity and endpoint safety

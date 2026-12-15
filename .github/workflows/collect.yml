@@ -1459,3 +1459,20 @@ jobs:
             /tmp/fastnodes-source-health.csv
           if-no-files-found: warn
           retention-days: 7
+
+  DispatchTelegram:
+    name: Dispatch Telegram publishing
+    needs: Collect
+    if: ${{ needs.Collect.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.source_limit == '0') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    steps:
+      - name: Start the independent Telegram publisher
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh workflow run telegram-publish.yml --repo "$REPOSITORY" --ref main --field collection_run_id="$GITHUB_RUN_ID"

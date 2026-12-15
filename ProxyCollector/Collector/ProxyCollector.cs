@@ -2173,16 +2173,39 @@ namespace ProxyCollector.Collector
             }
 
             var stageSw = Stopwatch.StartNew();
-            if (primaryTargets.Count > 0)
-                await RunXrayProbeBatchAsync(primaryTargets, xrayBin, stageSw, "preferred-address");
+            bool useCloudflareWarpIpv6 = CloudflareWarpIpv6Egress.IsEnabled;
 
-            // Retry another IPv4 address only while no full pass exists; continue to
-            // probe IPv6 addresses until the separate IPv6-pass flag is set.
-            // Chunking keeps each Xray config bounded to the existing 3,000-outbound scale.
+            // When the free WARP route is enabled, keep all ordinary Xray traffic on
+            // the runner's original route. Defer IPv6 endpoint attempts to the isolated
+            // family-specific lane below, after WARP proves IPv6 HTTPS egress.
+            var primaryProbeTargets = useCloudflareWarpIpv6
+                ? primaryTargets.Where(target => target.Address.AddressFamily != AddressFamily.InterNetworkV6).ToList()
+                : primaryTargets;
+            if (primaryProbeTargets.Count > 0)
+                await RunXrayProbeBatchAsync(primaryProbeTargets, xrayBin, stageSw, "preferred-address");
+
+            // Retry alternate IPv4 addresses in the ordinary lane. IPv6 alternatives
+            // are retained for the dedicated WARP lane so a missing runner route cannot
+            // consume their verification attempt before the tunnel is active.
             var pendingAlternates = alternateTargets
                 .Where(target => ShouldProbeXrayAddress(target.Node, target.Address)).ToList();
+            var generalIpv6Targets = useCloudflareWarpIpv6
+                ? primaryTargets.Concat(alternateTargets)
+                    .Where(target =>
+                        target.Address.AddressFamily == AddressFamily.InterNetworkV6 &&
+                        !target.Address.IsIPv4MappedToIPv6 &&
+                        ShouldProbeXrayAddress(target.Node, target.Address))
+                    .GroupBy(target => target.Node.NodeIdentityKey, StringComparer.Ordinal)
+                    .Select(group => group.First())
+                    .ToList()
+                : new List<(ParsedProxy Node, IPAddress Address)>();
+
+            var generalAlternateTargets = useCloudflareWarpIpv6
+                ? pendingAlternates.Where(target => target.Address.AddressFamily != AddressFamily.InterNetworkV6).ToList()
+                : pendingAlternates;
+
             int alternateBatches = 0;
-            foreach (var batch in pendingAlternates.Chunk(XrayTopN))
+            foreach (var batch in generalAlternateTargets.Chunk(XrayTopN))
             {
                 if (stageSw.Elapsed >= XrayStageBudget) break;
 
@@ -2195,20 +2218,87 @@ namespace ProxyCollector.Collector
                     stillNeeded, xrayBin, stageSw, $"alternate-address batch {alternateBatches}");
             }
 
-            // These targets are explicitly pinned to a native IPv6 address, independent
-            // of DNS answer order. They are additional to the general top-N pool.
-            if (ipv6PriorityTargets.Count > 0 && stageSw.Elapsed < XrayStageBudget)
-            {
-                var stillNeededIpv6 = ipv6PriorityTargets
+            // IPv6 endpoints are explicitly pinned to resolved IPv6 literals. With
+            // WARP enabled, this includes candidates from both the general top-N pool
+            // and the additional 500-host reservation; distinct secure node identities
+            // remain distinct even when they share a hostname.
+            var ipv6TargetsForLane = useCloudflareWarpIpv6
+                ? generalIpv6Targets.Concat(ipv6PriorityTargets)
                     .Where(target => !target.Node.XrayVerifiedIpv6)
-                    .ToList();
-                if (stillNeededIpv6.Count > 0)
-                    await RunXrayProbeBatchAsync(
-                        stillNeededIpv6, xrayBin, stageSw, "IPv6-priority batch 1");
+                    .GroupBy(target => target.Node.NodeIdentityKey, StringComparer.Ordinal)
+                    .Select(group => group.First())
+                    .ToList()
+                : ipv6PriorityTargets.Where(target => !target.Node.XrayVerifiedIpv6).ToList();
+
+            if (ipv6TargetsForLane.Count > 0 && stageSw.Elapsed < XrayStageBudget)
+            {
+                if (useCloudflareWarpIpv6 &&
+                    XrayStageBudget - stageSw.Elapsed < TimeSpan.FromSeconds(60))
+                {
+                    LogWarning("Cloudflare WARP IPv6 lane was not started because less than 60 seconds remained in the shared Xray stage budget.");
+                }
+                else if (useCloudflareWarpIpv6)
+                {
+                    try
+                    {
+                        CloudflareWarpIpv6Result egress =
+                            await CloudflareWarpIpv6Egress.ConnectAndVerifyAsync();
+
+                        if (!egress.Connected)
+                        {
+                            LogWarning("Cloudflare WARP IPv6 egress was unavailable; IPv6 candidates remain unverified and stay in discovery feeds. " + egress.Detail);
+                        }
+                        else
+                        {
+                            LogSuccess($"Cloudflare WARP IPv6 egress verified ({egress.EgressAddress}); starting full Xray IPv6 round-trip checks.");
+                            int ipv6BatchNumber = 0;
+                            foreach (var batch in ipv6TargetsForLane.Chunk(XrayTopN))
+                            {
+                                if (stageSw.Elapsed >= XrayStageBudget) break;
+
+                                var stillNeededIpv6 = batch
+                                    .Where(target => !target.Node.XrayVerifiedIpv6)
+                                    .ToList();
+                                if (stillNeededIpv6.Count == 0) continue;
+
+                                ipv6BatchNumber++;
+                                await RunXrayProbeBatchAsync(
+                                    stillNeededIpv6, xrayBin, stageSw,
+                                    $"IPv6-priority batch {ipv6BatchNumber} (Cloudflare WARP)");
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        var disconnect = await CloudflareWarpIpv6Egress.DisconnectAsync();
+                        if (disconnect.Succeeded)
+                            LogInfo("Cloudflare WARP disconnected after the IPv6 Xray lane.");
+                        else
+                            LogWarning("Cloudflare WARP cleanup reported a problem: " + disconnect.Detail);
+                    }
+                }
+                else
+                {
+                    int ipv6BatchNumber = 0;
+                    foreach (var batch in ipv6TargetsForLane.Chunk(XrayTopN))
+                    {
+                        if (stageSw.Elapsed >= XrayStageBudget) break;
+
+                        var stillNeededIpv6 = batch
+                            .Where(target => !target.Node.XrayVerifiedIpv6)
+                            .ToList();
+                        if (stillNeededIpv6.Count == 0) continue;
+
+                        ipv6BatchNumber++;
+                        await RunXrayProbeBatchAsync(
+                            stillNeededIpv6, xrayBin, stageSw,
+                            $"IPv6-priority batch {ipv6BatchNumber}");
+                    }
+                }
             }
 
-            if (ipv6PriorityTargets.Count > 0 && stageSw.Elapsed >= XrayStageBudget)
-                LogWarning($"Xray IPv6 priority lane: {ipv6PriorityTargets.Count} selected targets were not started because the shared {XrayStageBudget.TotalMinutes:0}-minute stage budget was exhausted.");
+            if (ipv6TargetsForLane.Count > 0 && stageSw.Elapsed >= XrayStageBudget)
+                LogWarning($"Xray IPv6 priority lane: {ipv6TargetsForLane.Count} selected targets were not started because the shared {XrayStageBudget.TotalMinutes:0}-minute stage budget was exhausted.");
 
             int testedNodes = proxies.Count(node => node.XrayTested);
             int verifiedNodes = proxies.Count(node => node.XrayVerified);

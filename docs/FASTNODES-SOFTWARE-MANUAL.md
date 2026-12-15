@@ -25,9 +25,9 @@ Collector source version: v6.24 · Cloudflare Worker source: v3.4
 | Project | FastNodes |
 | Repository | rtwo2/FastNodes |
 | Document | Software & Operations Manual |
-| Edition | 1.3 |
+| Edition | 1.4 |
 | Published format | Markdown source |
-| Last reviewed against source | 29 November 2026 |
+| Last reviewed against source | 15 December 2026 |
 | Main baseline | `d2b0caa13d8a64d82c395e5d9e78c08d49d73163` |
 | Runtime | .NET 10 |
 | Primary automation | GitHub Actions |
@@ -188,6 +188,7 @@ The main branch contains the source implementation, tests, scripts, documentatio
 | scripts/summarize_ranking_calibration.py | Historical-score calibration analysis |
 | cloudflare/fastnodes-worker.js | Versioned source for the optional second-vantage Worker |
 | docs/EDGE-WORKER-CONTRACT.md | Request/response contract and deployment checks for the Worker |
+| docs/IPV6-VERIFICATION-WARP.md | Free Cloudflare WARP route for full-Xray IPv6 verification |
 | docs/REPOSITORY-OPERATIONS.md | Branch, publication, deduplication, and recovery notes |
 | docs/FASTNODES-SOFTWARE-MANUAL.md | This detailed manual |
 | README.md | Public project overview and quick-start page |
@@ -378,13 +379,13 @@ A change only to README.md, docs, scripts, or collect.yml does not match the col
 At a high level, a full run follows this sequence:
 
 1. **Restore previous state.** Fetch the outputs branch, record its exact starting commit, and restore sub/ and state/.
-2. **Prepare the runtime.** Set up .NET 10 and install the pinned Xray binary used by the verification stages.
+2. **Prepare the runtime.** Set up .NET 10 and install the pinned Xray binary. For full production runs, prepare the free Cloudflare WARP client but leave it disconnected until the dedicated IPv6 Xray lane.
 3. **Run regression checks.** Execute output-validator self-tests, parser/IP-family regression tests, and network/Xray integration tests.
 4. **Fetch sources.** Retrieve configured source feeds concurrently, retry transient failures, expand supported nested providers, and spool extracted lines to disk.
 5. **Parse and deduplicate.** Convert input records into structured proxy records, reject invalid/placeholder entries, and keep the first valid occurrence of each endpoint-auth node in workflow source-list order. Transport, TLS/SNI, path, flow, display metadata and client-local settings are ignored for identity; endpoint-level safety remains host/port based.
 6. **Apply DNS and endpoint safety rules.** Check DNS resolver health, remove confirmed-dead names, reject detected Cloudflare/WARP and non-public destinations, and filter unsafe resolved addresses.
 7. **Resolve location.** Obtain address-family and GeoIP data for filtering and classification. DNS results do not merge hostnames with IP literals or change either advertised identity.
-8. **Run active connectivity stages.** Apply TCP refusal checks, TLS handshakes, Xray full round-trip probes, and optional Cloudflare edge probes.
+8. **Run active connectivity stages.** Apply TCP refusal checks, TLS handshakes, ordinary Xray full round-trip probes, the dedicated IPv6 Xray lane through a preflight-verified free Cloudflare WARP route, and optional Cloudflare edge probes.
 9. **Update history.** Maintain presence and verification streaks in state/history.json.
 10. **Generate outputs.** Keep one winner per endpoint-auth node, separate full Xray passes from discovery candidates, write protocol/transport/security/country categories and diagnostics, and stage the output directory.
 11. **Validate the snapshot.** Run collection-health checks, structural subscription validation, and the final Cloudflare/WARP audit.
@@ -837,9 +838,13 @@ The high-confidence selector applies the effective source/provider/hostname/tran
 
 top_ipv6.txt is chosen from the IPv6-capable profiles with a current-run full Xray pass. The broader IPv6-capable population is available through top_ipv6_discovery.txt.
 
-The general Xray top-N candidate pool is supplemented by a bounded IPv6-priority lane that probes up to 500 additional unique IPv6-capable hosts outside the general pool. Each additional probe pins the server connection to a native IPv6 address. This is a candidate-coverage reservation, not a weaker verification tier: a profile still needs the same complete Xray proxy round-trip, including the expected HTTPS HTTP 204 response, before it can enter top_ipv6.txt.
+The general Xray top-N candidate pool is supplemented by a bounded IPv6-priority lane that probes up to 500 additional unique IPv6-capable hosts outside the general pool. Each probe pins the proxy endpoint to a resolved IPv6 literal. This is a candidate-coverage reservation, not a weaker verification tier: a profile still needs the same complete Xray proxy round-trip, including strict TLS certificate validation and the expected HTTPS HTTP 204 response, before it can enter top_ipv6.txt.
 
-The runner also logs a direct IPv6-egress preflight. It helps distinguish missing runner-level IPv6 connectivity from proxy-specific failures, but it is diagnostic only and never promotes a profile. The final feed applies the same source/provider/hostname/transport/protocol diversity dimensions, with a maximum of 1,000 entries. Probe-limited QUIC and native-tunnel protocols without an Xray round trip remain in the IPv6 discovery feed instead.
+GitHub-hosted runners may lack a direct IPv6 route. Full production runs therefore prepare Cloudflare's free consumer WARP client but leave it disconnected during source collection and ordinary Xray checks. Immediately before the dedicated IPv6 lane, the collector connects WARP and requires a successful IPv6-only HTTPS request whose Cloudflare trace reports warp=on and a public IPv6 egress address. General-pool IPv6 candidates deferred from the ordinary lane are tested alongside the additional 500-host reservation. The tunnel is disconnected after the lane, with workflow-level cleanup as a fallback.
+
+This changes only the route used to reach the IPv6 proxy endpoint; it does not change the full Xray proof standard. WARP setup or preflight failure skips the IPv6 batch without promoting candidates, and those profiles remain in IPv6 discovery feeds. No VPS, paid Cloudflare upgrade, persistent runner, or repository secret is required. See [Free Cloudflare WARP IPv6 verification](IPV6-VERIFICATION-WARP.md) for the operational details.
+
+The runner also logs a direct IPv6-egress preflight. It helps distinguish missing native runner IPv6 connectivity from the temporary WARP route, but it is diagnostic only and never promotes a profile. The final feed applies the same source/provider/hostname/transport/protocol diversity dimensions, with a maximum of 1,000 entries. Probe-limited QUIC and native-tunnel protocols without an Xray round trip remain in the IPv6 discovery feed instead.
 
 ## 11.6 Probe-limited protocols
 

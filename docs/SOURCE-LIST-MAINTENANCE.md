@@ -489,3 +489,55 @@ The normalized server/IP + remote-port + secure-auth identity, the existing
 deduplication layer, source-list priority semantics, WireGuard handling,
 output minimums, Top/Verified selection and Cloudflare/WARP publication audit
 remain unchanged.
+
+
+## Persistent source failures removed (15 December 2026)
+
+Production run #1366 (15 December 2026) completed successfully and refreshed the
+14-snapshot source-health trend file. The 1,200-feed source set contained 13
+distinct SVM paths classified as `recurring-fetch-failure`: each failed to fetch
+in all 14/14 observed snapshots and contributed zero parsed profiles, advertised
+profiles, first-winner associations, and cross-source corroborations. The latest
+run reproduced the failure for all 13 paths.
+
+The following exact URLs were removed from the active source block in
+`.github/workflows/collect.yml`:
+
+| Removed URL | History |
+|---|---|
+| `https://raw.githubusercontent.com/sinavm/SVM/main/config.txt` | 0/14 successful fetches; 14/14 failures; no advertised profiles or corroboration. |
+| `https://raw.githubusercontent.com/sinavm/SVM/main/docs/subscriptions/alive-stable` | 0/14 successful fetches; 14/14 failures; no advertised profiles or corroboration. |
+| `https://raw.githubusercontent.com/sinavm/SVM/main/docs/subscriptions/mix` | 0/14 successful fetches; 14/14 failures; no advertised profiles or corroboration. |
+| `https://raw.githubusercontent.com/sinavm/SVM/main/lite/config.txt` | 0/14 successful fetches; 14/14 failures; no advertised profiles or corroboration. |
+| `https://raw.githubusercontent.com/sinavm/SVM/main/lite/docs/subscriptions/mix` | 0/14 successful fetches; 14/14 failures; no advertised profiles or corroboration. |
+| `https://raw.githubusercontent.com/sinavm/SVM/main/subscriptions/location/base64/US` | 0/14 successful fetches; 14/14 failures; no advertised profiles or corroboration. |
+| `https://raw.githubusercontent.com/sinavm/SVM/main/subscriptions/location/normal/US` | 0/14 successful fetches; 14/14 failures; no advertised profiles or corroboration. |
+| `https://raw.githubusercontent.com/sinavm/SVM/main/subscriptions/singbox/mix.json` | 0/14 successful fetches; 14/14 failures; no advertised profiles or corroboration. |
+| `https://raw.githubusercontent.com/sinavm/SVM/main/subscriptions/singbox/vless.json` | 0/14 successful fetches; 14/14 failures; no advertised profiles or corroboration. |
+| `https://raw.githubusercontent.com/sinavm/SVM/main/subscriptions/xray/base64/mix` | 0/14 successful fetches; 14/14 failures; no advertised profiles or corroboration. |
+| `https://raw.githubusercontent.com/sinavm/SVM/main/subscriptions/xray/base64/vless` | 0/14 successful fetches; 14/14 failures; no advertised profiles or corroboration. |
+| `https://raw.githubusercontent.com/sinavm/SVM/main/subscriptions/xray/normal/mix` | 0/14 successful fetches; 14/14 failures; no advertised profiles or corroboration. |
+| `https://raw.githubusercontent.com/sinavm/SVM/main/subscriptions/xray/normal/vless` | 0/14 successful fetches; 14/14 failures; no advertised profiles or corroboration. |
+
+No other SVM paths were removed. The repository itself was not blacklisted, and
+no replacement path was guessed: the exact configured files have no usable
+history, while unrelated source paths must be judged independently.
+
+The DeamNet Telegram source `https://t.me/s/DeamNet_proxy` was also removed.
+It fetched in 14/14 snapshots, but every snapshot was classified
+`recurring-rejected-content`: no accepted profiles, advertised associations,
+or independent corroborations. Run #1366 again extracted 15 lines and accepted
+zero. This is a source-specific content mismatch, not a reason to loosen the
+general parser.
+
+The active source list therefore decreases from 1,200 to **1,186 URLs**. The
+change removes only these 14 non-contributing entries. Relative order among all
+remaining feeds is unchanged, so established first-source winners are not
+reordered by this cleanup. No node identity, deduplication, source scoring,
+WireGuard, Xray verification, Top/Verified selection, output, or
+Cloudflare/WARP policy was changed.
+
+The 14-snapshot trend file on the `outputs` branch is retained as historical
+evidence; it is not rewritten by this PR. Future reconsideration requires
+identifying a current upstream path or demonstrating accepted, independently
+corroborating content in a new source-health window.

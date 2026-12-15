@@ -39,7 +39,9 @@ Posts are paced conservatively. Progress is written to the Actions log every 25 
 
 The delivery ledger is stored on the dedicated `telegram-state` branch at `state/telegram-posted-config-messages-v2.sha256`. It is intentionally separate from the `outputs` branch: collection output publication and Telegram state updates therefore do not overwrite each other's changes. The existing message-only ledger was migrated with its 280 confirmed entries; hashes from the old TXT/CSV document publishing are not used as message-delivery evidence.
 
-The ledger is only for Telegram delivery idempotency. It does not participate in or change FastNodes' normalized server/IP + port + secure-authentication node identity or source-priority deduplication.
+Existing channel posts are not edited when the layout changes. The compact format applies to newly published messages; already confirmed configurations remain in the delivery ledger and are not reposted just to change their appearance.
+
+The message-only ledger is only for Telegram delivery idempotency. It does not participate in or change FastNodes' normalized server/IP + port + secure-authentication node identity or source-priority deduplication.
 
 ## Per-config information
 

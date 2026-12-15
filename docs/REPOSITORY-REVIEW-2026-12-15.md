@@ -39,25 +39,22 @@ The logs show cancellation, but do not expose a reliable human/automation initia
 
 ## 3. Findings by priority
 
-### F-01 — PR #139 IPv6 lane has not yet been production-verified
+### F-01 — GitHub-hosted runner needs an IPv6 egress route for full Xray verification
 
-**Priority: High operational follow-up — not a confirmed code defect**  
-**Files:** `ProxyCollector/Collector/ProxyCollector.cs`; `.github/workflows/collect.yml`
+**Priority: High operational follow-up — infrastructure limitation, not a proxy-parser defect**  
+**Files:** `ProxyCollector/Collector/ProxyCollector.cs`; `ProxyCollector/Services/CloudflareWarpIpv6Egress.cs`; `.github/workflows/collect.yml`
 
-PR #139 passed CI, including the real Xray process + SOCKS + TLS + HTTPS 204 loopback round-trip integration test and pinned REALITY validation. However, run #1365 did not reach .NET setup, collector execution, Xray setup, or output generation. Its cancellation occurred during the restore step. Run #1364 had also been cancelled before its Xray stage.
+Production run #1366 (`49542314823`) exercised the 500-host IPv6-priority lane. The runner's direct IPv6 diagnostic reported 0/2 public TCP targets reachable and two explicit `NetworkUnreachable` errors. The lane selected 500 additional IPv6-capable hosts but produced zero IPv6 full-Xray passes; `top_ipv6.txt` therefore remained empty. This is a runner network-path limitation: DNS AAAA results and IPv6 discovery do not prove that the runner can reach those endpoints over IPv6.
 
-The last completed production run (#1363) predates the new lane. It logged:
+A no-cost alternative was tested on a disposable GitHub-hosted Ubuntu runner. After the repository owner explicitly accepted the Cloudflare WARP terms, the official Linux client installed and registered with `warp-cli --accept-tos`. Run [#49555182286](https://github.com/rtwo2/FastNodes/actions/runs/49555182286) confirmed `warp=on`, completed an IPv6-only HTTPS request, observed public IPv6 egress address `2a09:bac5:c82b:32b4::50d:74`, and disconnected successfully. The full existing CI suite passed in the same run.
 
-- preferred-address batch: 520 full round-trips from 2,647 IPv4 attempts; no IPv6 attempts;
-- alternate-address batch: 2 passes from 313 attempts, comprising 223 IPv4 and 90 IPv6 attempts; zero IPv6 passes;
-- total: 521 full Xray passes, zero IPv6 full-roundtrip nodes;
-- `top_ipv6.txt`: zero entries; `top_ipv6_discovery.txt`: 1,000 entries; `ipv6_only.txt`: 3,759 entries.
+PR [#143](https://github.com/rtwo2/FastNodes/pull/143) integrates this free route into the collector. Source collection and ordinary Xray checks remain off-tunnel; general-pool IPv6 candidates are deferred, WARP is connected only around the dedicated IPv6 Xray lane, and a public IPv6 egress preflight is required before probes begin. The workflow performs fallback cleanup. The implementation is fail-soft if WARP is unavailable.
 
-The new code adds a bounded 500-host native-IPv6 priority lane, resolves and safety-checks candidate address sets, pins probes to a native IPv6 address, and sets `XrayVerifiedIpv6` only after a full Xray proxy round-trip. That approach preserves the evidence standard.
+**Verification policy is unchanged:** `top_ipv6.txt` still requires the complete Xray proxy round-trip through an IPv6-pinned endpoint, including strict TLS validation and the expected HTTPS HTTP 204. DNS, TCP, TLS-only, WARP connection, and Cloudflare trace results never promote a node. Failed or skipped IPv6 probes remain in discovery outputs.
 
-**What remains unknown:** whether the GitHub-hosted runner has a working direct IPv6 route, and what the new lane's candidate counts and pass rate look like in production. The new direct-egress diagnostic has not yet run on the merged revision.
+**Important distinction:** WARP provides Cloudflare IPv6 egress; it does not add native IPv6 to the underlying GitHub VM. The Xray socket to the advertised proxy endpoint is IPv6-routed through the WARP tunnel. Results therefore use a Cloudflare egress vantage, which may behave differently from the runner's default route.
 
-**Next evidence needed:** one complete production run on or after `8133d11`; inspect the “IPv6 direct-egress diagnostic”, “Xray IPv6 priority lane”, “IPv6-priority batch” and final IPv6 pass counters, then compare the actual `top_ipv6.txt` and `top_ipv6_discovery.txt` files on the outputs branch. If direct IPv6 egress has no route, a different IPv6-capable full-Xray vantage is needed; the TLS-only edge Worker is not a substitute for this proof.
+**Remaining production evidence:** after PR #143 merges, complete a full collection and inspect the WARP preflight, IPv6-priority batches, final IPv6 full-roundtrip count, and `top_ipv6.txt` on the outputs branch. The successful connectivity proof is not itself a production Xray result.
 
 ### F-02 — Thirteen SVM source URLs are persistent 404 / fetch-failure candidates
 

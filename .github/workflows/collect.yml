@@ -31,12 +31,66 @@ permissions:
 
 jobs:
   Collect:
+    # Collection is dispatched on main only; PR validation remains on GitHub-hosted CI.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 50
 
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Configure temporary IPv6 egress tunnel
+        if: ${{ vars.FASTNODES_IPV6_WG_ENABLED == 'true' }}
+        shell: bash
+        env:
+          FASTNODES_IPV6_WG_PRIVATE_KEY: ${{ secrets.FASTNODES_IPV6_WG_PRIVATE_KEY }}
+          FASTNODES_IPV6_WG_SERVER_PUBLIC_KEY: ${{ vars.FASTNODES_IPV6_WG_SERVER_PUBLIC_KEY }}
+          FASTNODES_IPV6_WG_ENDPOINT: ${{ vars.FASTNODES_IPV6_WG_ENDPOINT }}
+        run: |
+          set -euo pipefail
+          for name in FASTNODES_IPV6_WG_PRIVATE_KEY FASTNODES_IPV6_WG_SERVER_PUBLIC_KEY FASTNODES_IPV6_WG_ENDPOINT; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::IPv6 tunnel is enabled but $name is not configured."
+              exit 1
+            fi
+          done
+
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y wireguard-tools
+          sudo install -d -m 700 /etc/wireguard
+          sudo tee /etc/wireguard/fastnodes-ipv6.conf >/dev/null <<EOF
+          [Interface]
+          Address = fd42:6661:7374:6e6f::2/64
+          PrivateKey = $FASTNODES_IPV6_WG_PRIVATE_KEY
+          MTU = 1420
+
+          [Peer]
+          PublicKey = $FASTNODES_IPV6_WG_SERVER_PUBLIC_KEY
+          Endpoint = $FASTNODES_IPV6_WG_ENDPOINT
+          AllowedIPs = ::/0
+          PersistentKeepalive = 25
+          EOF
+          sudo chmod 600 /etc/wireguard/fastnodes-ipv6.conf
+          sudo wg-quick up fastnodes-ipv6
+
+          handshake=0
+          for attempt in {1..20}; do
+            handshake="$(sudo wg show fastnodes-ipv6 latest-handshakes | awk 'NR == 1 { print $2 }')"
+            if [[ -n "$handshake" && "$handshake" != "0" ]]; then
+              break
+            fi
+            sleep 1
+          done
+          if [[ -z "$handshake" || "$handshake" == "0" ]]; then
+            echo "::error::WireGuard did not complete a handshake with the configured IPv6 gateway."
+            exit 1
+          fi
+          echo "Temporary WireGuard IPv6 tunnel handshake completed."
+
+      - name: Verify required IPv6 egress
+        if: ${{ vars.FASTNODES_IPV6_WG_ENABLED == 'true' }}
+        run: python3 scripts/check_ipv6_egress.py
 
       - name: Restore generated outputs and collection state
         shell: bash
@@ -1461,6 +1515,15 @@ jobs:
           retention-days: 7
 
 
+      - name: Tear down temporary IPv6 egress tunnel
+        if: ${{ always() && vars.FASTNODES_IPV6_WG_ENABLED == 'true' }}
+        shell: bash
+        run: |
+          if sudo wg show fastnodes-ipv6 >/dev/null 2>&1; then
+            sudo wg-quick down fastnodes-ipv6 || true
+          fi
+          sudo rm -f /etc/wireguard/fastnodes-ipv6.conf
+
       - name: Publish generated data to outputs branch
         if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}
         shell: bash
@@ -1472,7 +1535,7 @@ jobs:
           # Compare the generated tree and published documentation with the exact
           # outputs snapshot restored at the start of this run.
           git add -f -A -- sub state
-          git add README.md DATA-TERMS.md LICENSE docs/EDGE-WORKER-CONTRACT.md docs/REPOSITORY-OPERATIONS.md docs/FASTNODES-SOFTWARE-MANUAL.md docs/PRODUCTION-REVIEW-2026-11-29.md docs/SOURCE-LIST-MAINTENANCE.md
+          git add README.md DATA-TERMS.md LICENSE docs/EDGE-WORKER-CONTRACT.md docs/REPOSITORY-OPERATIONS.md docs/IPV6-VERIFICATION-GATEWAY.md docs/FASTNODES-SOFTWARE-MANUAL.md docs/PRODUCTION-REVIEW-2026-11-29.md docs/SOURCE-LIST-MAINTENANCE.md
           if git diff --cached --quiet refs/remotes/origin/outputs -- sub state README.md DATA-TERMS.md LICENSE docs/EDGE-WORKER-CONTRACT.md docs/REPOSITORY-OPERATIONS.md docs/FASTNODES-SOFTWARE-MANUAL.md docs/PRODUCTION-REVIEW-2026-11-29.md docs/SOURCE-LIST-MAINTENANCE.md; then
             echo "No output changes — skipping publication"
             exit 0

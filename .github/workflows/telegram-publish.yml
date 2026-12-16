@@ -35,11 +35,6 @@ jobs:
           git fetch --no-tags origin refs/heads/telegram-state:refs/remotes/origin/telegram-state
           git checkout refs/remotes/origin/outputs -- sub/verified.txt
           git checkout refs/remotes/origin/telegram-state -- state/telegram-posted-config-messages-v2.sha256
-          if git cat-file -e refs/remotes/origin/telegram-state:state/telegram-publish-history-v1.json 2>/dev/null; then
-            git show refs/remotes/origin/telegram-state:state/telegram-publish-history-v1.json > state/telegram-publish-history-v1.json
-          else
-            printf '%s\n' '{"version":1,"limit":48,"runs":[]}' > state/telegram-publish-history-v1.json
-          fi
           test -f sub/verified.txt
           mkdir -p state
 
@@ -52,7 +47,7 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
-        run: python3 scripts/telegram_publish.py --root sub --state state/telegram-posted-config-messages-v2.sha256 --recent-state state/telegram-publish-history-v1.json
+        run: python3 scripts/telegram_publish.py --root sub --state state/telegram-posted-config-messages-v2.sha256
 
       - name: Persist Telegram delivery state
         id: persist_telegram_state
@@ -66,14 +61,7 @@ jobs:
             exit 1
           fi
 
-          RECENT_FILE="state/telegram-publish-history-v1.json"
-          if [[ ! -s "$RECENT_FILE" ]]; then
-            echo "::error::Telegram recent-publication history is missing."
-            exit 1
-          fi
-
           cp "$STATE_FILE" /tmp/fastnodes-telegram-state.sha256
-          cp "$RECENT_FILE" /tmp/fastnodes-telegram-recent-history.json
           git fetch --no-tags origin refs/heads/telegram-state:refs/remotes/origin/telegram-state
 
           WORKTREE="/tmp/fastnodes-telegram-state-worktree"
@@ -86,26 +74,25 @@ jobs:
 
           mkdir -p "$WORKTREE/state"
           cp /tmp/fastnodes-telegram-state.sha256 "$WORKTREE/$STATE_FILE"
-          cp /tmp/fastnodes-telegram-recent-history.json "$WORKTREE/$RECENT_FILE"
           git -C "$WORKTREE" config user.name "GitHub Actions"
           git -C "$WORKTREE" config user.email "actions@github.com"
-          git -C "$WORKTREE" add -f "$STATE_FILE" "$RECENT_FILE"
+          git -C "$WORKTREE" add -f "$STATE_FILE"
           if git -C "$WORKTREE" diff --cached --quiet; then
-            echo "Telegram publishing history is already current."
+            echo "Telegram delivery ledger is already current."
             exit 0
           fi
-          git -C "$WORKTREE" commit -m "Track Telegram publishing run history"
+          git -C "$WORKTREE" commit -m "Update Telegram delivery ledger"
 
           for attempt in 1 2 3; do
             if git -C "$WORKTREE" push origin HEAD:refs/heads/telegram-state; then
-              echo "Telegram publishing history persisted."
+              echo "Telegram delivery ledger persisted."
               exit 0
             fi
             git -C "$WORKTREE" fetch --no-tags origin refs/heads/telegram-state:refs/remotes/origin/telegram-state
             git -C "$WORKTREE" rebase refs/remotes/origin/telegram-state
           done
 
-          echo "::error::Could not persist Telegram delivery history after three attempts."
+          echo "::error::Could not persist Telegram delivery ledger after three attempts."
           exit 1
 
       - name: Report publisher failure after saving partial progress

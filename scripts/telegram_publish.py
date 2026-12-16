@@ -622,6 +622,7 @@ def self_test() -> None:
     assert "<pre><code>" in formatted and "</code></pre>" in formatted
     assert "(GeoIP estimate)" not in formatted
     assert "━━━━━━━━━━━━━━━━\n📋 <b>CONFIGURATION</b>\n<pre><code>" in formatted
+    assert "⚡ <b>Xray RTT</b> · not recorded" in formatted
     assert html.escape(sample, quote=False) in formatted
 
     # The runner TCP measurement is deliberately labelled as a runner-side
@@ -632,6 +633,11 @@ def self_test() -> None:
     with_connectivity = entry_html(entry)
     assert "🌐 <b>DNS</b> · IPv4 + IPv6" in with_connectivity
     assert "⚡ <b>Runner TCP</b> · 168 ms via IPv4" in with_connectivity
+
+    entry.xray_rtt_ms = 94
+    with_xray_rtt = entry_html(entry)
+    assert "⚡ <b>Xray RTT</b> · 94 ms" in with_xray_rtt
+    assert "Runner TCP" not in with_xray_rtt
 
     ipv6_endpoint = parse_config(
         "vless://00000000-0000-4000-8000-000000000000@[2001:4860:4860::8888]:443?security=tls", 4
@@ -728,8 +734,38 @@ def self_test() -> None:
         verified = Path(directory) / "verified.txt"
         second_endpoint = sample.replace("example.com", "other.example.com")
         verified.write_text(sample + "\n\n" + second_endpoint + "\n", encoding="utf-8")
+        second_entry = parse_config(second_endpoint, 2)
+        latency_sidecar = Path(directory) / "diagnostics" / "verified-latency.csv"
+        latency_sidecar.parent.mkdir(parents=True, exist_ok=True)
+        latency_sidecar.write_text(
+            "config_sha256,xray_rtt_ms\n"
+            + entry.digest + ",121\n"
+            + second_entry.digest + ",246\n",
+            encoding="utf-8",
+        )
         parsed_entries = read_entries(verified)
         assert len(parsed_entries) == 2
+        assert [item.xray_rtt_ms for item in parsed_entries] == [121, 246]
+
+        # The latency file is tied to the exact verified snapshot; stale or partial
+        # sidecars must not cause an incorrect timing to be attached to a config.
+        latency_sidecar.write_text(
+            "config_sha256,xray_rtt_ms\n" + entry.digest + ",121\n",
+            encoding="utf-8",
+        )
+        try:
+            read_entries(verified)
+        except ValueError as exc:
+            assert "does not match verified.txt" in str(exc)
+        else:
+            raise AssertionError("mismatched Xray RTT sidecar must be rejected")
+        latency_sidecar.write_text(
+            "config_sha256,xray_rtt_ms\n"
+            + entry.digest + ",121\n"
+            + second_entry.digest + ",246\n",
+            encoding="utf-8",
+        )
+        parsed_entries = read_entries(verified)
 
         invalid_verified = Path(directory) / "invalid-verified.txt"
         invalid_verified.write_bytes(b"\xff\n")
@@ -758,6 +794,8 @@ def self_test() -> None:
             html.escape(item.line, quote=False) in message
             for item, message in zip(parsed_entries, sent_messages)
         )
+        assert "⚡ <b>Xray RTT</b> · 121 ms" in sent_messages[0]
+        assert "⚡ <b>Xray RTT</b> · 246 ms" in sent_messages[1]
         assert delays == [MESSAGE_INTERVAL_SECONDS]
         assert len(load_posted_hashes(state)) == len(parsed_entries)
         # All-time exact-link ledger behavior: old exact links are skipped, new

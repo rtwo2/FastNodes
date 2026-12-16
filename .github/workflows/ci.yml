@@ -50,6 +50,12 @@ jobs:
           if publish_at >= telegram_at:
               raise SystemExit("Output publication must precede Telegram dispatch")
 
+          dispatch_section = workflow[telegram_at:]
+          if "continue-on-error: true" in dispatch_section:
+              raise SystemExit("Telegram dispatch failures must remain visible in the collection workflow")
+          if "gh workflow run telegram-publish.yml" not in dispatch_section:
+              raise SystemExit("Collection workflow must explicitly dispatch the Telegram publisher")
+
           print("Production output publication contract passed.")
           PY
       - name: Validate prioritized source list

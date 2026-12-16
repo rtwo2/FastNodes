@@ -27,14 +27,9 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-try:
-    from validate_outputs import semantic_node_identity
-except ModuleNotFoundError:
-    from scripts.validate_outputs import semantic_node_identity
-
 TELEGRAM_API = "https://api.telegram.org"
 STATE_DEFAULT = Path("state/telegram-posted-config-messages-v2.sha256")
-RECENT_STATE_DEFAULT = Path("state/telegram-recent-published-v1.json")
+RECENT_STATE_DEFAULT = Path("state/telegram-publish-history-v1.json")
 RECENT_HISTORY_LIMIT = 10
 MAX_MESSAGE_UNITS = 3700
 MESSAGE_INTERVAL_SECONDS = 3.2
@@ -49,7 +44,6 @@ class ConfigEntry:
     index: int
     line: str
     digest: str
-    identity_digest: str
     protocol: str
     host: str | None
     port: int | None
@@ -175,17 +169,10 @@ def parse_config(line: str, index: int) -> ConfigEntry:
     transport = first_value(query, "type", "network", "net", default="tcp").lower()
     security = first_value(query, "security", "tls", default="none").lower()
     digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
-    canonical_identity = semantic_node_identity(raw)
-    identity_payload = json.dumps(
-        canonical_identity, ensure_ascii=False, separators=(",", ":")
-    ) if canonical_identity is not None else digest
-    identity_digest = hashlib.sha256(identity_payload.encode("utf-8")).hexdigest()
-
     return ConfigEntry(
         index=index,
         line=raw,
         digest=digest,
-        identity_digest=identity_digest,
         protocol=protocol,
         host=host,
         port=port,
@@ -369,59 +356,53 @@ def save_posted_hashes(path: Path, hashes: set[str]) -> None:
     temporary.replace(path)
 
 
-def load_recent_history(path: Path) -> list[dict]:
-    """Load the chronological rolling history of the last confirmed Telegram posts.
-
-    Only one-way hashes and Telegram message metadata are stored; raw share links
-    and authentication material never enter this history file.
-    """
+def load_recent_runs(path: Path) -> list[dict]:
+    """Load the ten most recent successful Telegram publishing-run snapshots."""
     if not path.is_file():
         return []
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-        raise ValueError(f"Telegram recent-publication history is unreadable: {type(exc).__name__}") from None
+        raise ValueError(
+            f"Telegram publishing history is unreadable: {type(exc).__name__}"
+        ) from None
 
     if not isinstance(payload, dict) or payload.get("version") != 1:
-        raise ValueError("Telegram recent-publication history has an unsupported format")
-    items = payload.get("items")
-    if not isinstance(items, list):
-        raise ValueError("Telegram recent-publication history is missing its items list")
+        raise ValueError("Telegram publishing history has an unsupported format")
+    runs = payload.get("runs")
+    if not isinstance(runs, list):
+        raise ValueError("Telegram publishing history is missing its runs list")
 
     normalized: list[dict] = []
-    for item in items:
-        if not isinstance(item, dict):
-            raise ValueError("Telegram recent-publication history contains an invalid record")
-        identity_hash = str(item.get("identity_sha256", "")).lower()
-        config_hash = str(item.get("config_sha256", "")).lower()
-        if not re.fullmatch(r"[0-9a-f]{64}", identity_hash):
-            raise ValueError("Telegram recent-publication history contains an invalid node fingerprint")
-        if not re.fullmatch(r"[0-9a-f]{64}", config_hash):
-            raise ValueError("Telegram recent-publication history contains an invalid config fingerprint")
-        message_id = item.get("message_id")
-        if message_id is not None and (
-            isinstance(message_id, bool) or not isinstance(message_id, int) or message_id < 0
+    for run in runs:
+        if not isinstance(run, dict):
+            raise ValueError("Telegram publishing history contains an invalid run")
+        run_id = run.get("run_id", "")
+        completed_at = run.get("completed_at")
+        configs = run.get("configs")
+        if not isinstance(run_id, str):
+            raise ValueError("Telegram publishing history contains an invalid run ID")
+        if not isinstance(completed_at, str) or not completed_at:
+            raise ValueError("Telegram publishing history contains an invalid completion time")
+        if not isinstance(configs, list) or any(
+            not isinstance(config, str) or not config for config in configs
         ):
-            raise ValueError("Telegram recent-publication history contains an invalid message ID")
-        published_at = item.get("published_at")
-        if not isinstance(published_at, str) or not published_at:
-            raise ValueError("Telegram recent-publication history contains an invalid timestamp")
+            raise ValueError("Telegram publishing history contains an invalid config list")
         normalized.append({
-            "identity_sha256": identity_hash,
-            "config_sha256": config_hash,
-            "message_id": message_id,
-            "published_at": published_at,
+            "run_id": run_id,
+            "completed_at": completed_at,
+            "configs": configs,
         })
     return normalized[-RECENT_HISTORY_LIMIT:]
 
 
-def save_recent_history(path: Path, history: list[dict]) -> None:
-    """Atomically persist only the ten most recently confirmed publications."""
+def save_recent_runs(path: Path, runs: list[dict]) -> None:
+    """Atomically store only the ten most recent successful publishing runs."""
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "version": 1,
         "limit": RECENT_HISTORY_LIMIT,
-        "items": history[-RECENT_HISTORY_LIMIT:],
+        "runs": runs[-RECENT_HISTORY_LIMIT:],
     }
     temporary = path.with_name(path.name + ".tmp")
     temporary.write_text(
@@ -431,32 +412,47 @@ def save_recent_history(path: Path, history: list[dict]) -> None:
     temporary.replace(path)
 
 
+def record_successful_run(
+    path: Path,
+    runs: list[dict],
+    published_configs: list[str],
+) -> None:
+    """Append the latest successful run, including an empty run, then trim to ten."""
+    runs.append({
+        "run_id": os.environ.get("GITHUB_RUN_ID", ""),
+        "completed_at": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+        "configs": list(published_configs),
+    })
+    del runs[:-RECENT_HISTORY_LIMIT]
+    save_recent_runs(path, runs)
+
+
 def select_candidates(
     entries: list[ConfigEntry],
     posted: set[str],
-    recent_history: list[dict],
+    recent_runs: list[dict],
 ) -> tuple[list[ConfigEntry], dict[str, int]]:
-    """Filter exact historical deliveries, recent semantic duplicates and same-run duplicates."""
-    recent_identities = {
-        item["identity_sha256"] for item in recent_history
-        if isinstance(item, dict) and isinstance(item.get("identity_sha256"), str)
+    """Skip exact configs already sent and exact configs from the last ten runs."""
+    recent_configs = {
+        config
+        for run in recent_runs
+        for config in run["configs"]
     }
     seen_this_run: set[str] = set()
     candidates: list[ConfigEntry] = []
-    skipped = {"already_posted": 0, "recent_history": 0, "same_run": 0}
+    skipped = {"already_posted": 0, "recent_runs": 0, "same_run": 0}
 
     for entry in entries:
-        identity = entry.identity_digest
-        if identity in seen_this_run:
+        if entry.line in seen_this_run:
             skipped["same_run"] += 1
             continue
-        seen_this_run.add(identity)
+        seen_this_run.add(entry.line)
 
         if entry.digest in posted:
             skipped["already_posted"] += 1
             continue
-        if identity in recent_identities:
-            skipped["recent_history"] += 1
+        if entry.line in recent_configs:
+            skipped["recent_runs"] += 1
             continue
         candidates.append(entry)
 

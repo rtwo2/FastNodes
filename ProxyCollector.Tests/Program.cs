@@ -673,6 +673,55 @@ internal static class Program
         Checks.That(semanticFallbackLinks.Single().Contains("#old-name", StringComparison.Ordinal),
             "last-good dedup preserves the first source-priority representative");
 
+        var xrayLatencyNode = new ProxyCollector.Collector.ParsedProxy();
+        xrayLatencyNode.RecordXrayRoundTrip(180);
+        xrayLatencyNode.RecordXrayRoundTrip(240);
+        xrayLatencyNode.RecordXrayRoundTrip(95);
+        Checks.Equal(95L, xrayLatencyNode.XrayRoundTripMs,
+            "successful repeated Xray probes retain the lowest measured round-trip time");
+
+        string verifiedLatencyPath = Path.Combine(
+            Path.GetTempPath(), "fastnodes-verified-latency-" + Guid.NewGuid().ToString("N") + ".csv");
+        try
+        {
+            var verifiedLatencyNode = new ProxyCollector.Collector.FinalProxy
+            {
+                Link = "vless://test@example.net:443",
+                XrayVerified = true,
+                XrayRoundTripMs = 137
+            };
+            CollectorType.WriteVerifiedLatencyReportAsync(
+                verifiedLatencyPath, new[] { verifiedLatencyNode })
+                .GetAwaiter().GetResult();
+            string[] latencyRows = File.ReadAllLines(verifiedLatencyPath);
+            string configHash = Convert.ToHexString(
+                SHA256.HashData(Encoding.UTF8.GetBytes(verifiedLatencyNode.Link)))
+                .ToLowerInvariant();
+            Checks.Equal("config_sha256,xray_rtt_ms", latencyRows[0],
+                "verified RTT sidecar has a stable, explicit schema");
+            Checks.Equal(configHash + ",137", latencyRows[1],
+                "verified RTT sidecar is tied to the exact published config text");
+
+            verifiedLatencyNode.XrayRoundTripMs = 0;
+            bool missingLatencyRejected = false;
+            try
+            {
+                CollectorType.WriteVerifiedLatencyReportAsync(
+                    verifiedLatencyPath, new[] { verifiedLatencyNode })
+                    .GetAwaiter().GetResult();
+            }
+            catch (InvalidOperationException)
+            {
+                missingLatencyRejected = true;
+            }
+            Checks.That(missingLatencyRejected,
+                "verified output refuses to publish a profile without its measured Xray RTT");
+        }
+        finally
+        {
+            if (File.Exists(verifiedLatencyPath)) File.Delete(verifiedLatencyPath);
+        }
+
         string verificationReportPath = Path.Combine(
             Path.GetTempPath(), "fastnodes-verification-report-" + Guid.NewGuid().ToString("N") + ".csv.gz");
         try
@@ -683,7 +732,9 @@ internal static class Program
                 NodeId = "verification-node",
                 Proto = "vless",
                 Host = "example.net",
-                Port = "443"
+                Port = "443",
+                XrayVerified = true,
+                XrayRoundTripMs = 137
             };
             CollectorType.WriteVerificationReportAsync(
                 verificationReportPath,
@@ -697,10 +748,12 @@ internal static class Program
             using var reportReader = new StreamReader(gzipReport);
             string? reportHeader = reportReader.ReadLine();
             string? reportRow = reportReader.ReadLine();
-            Checks.That(reportHeader?.StartsWith("diagnostic_rank,node_id,host,port", StringComparison.Ordinal) == true,
-                "verification diagnostics are written as a readable gzip-compressed CSV");
-            Checks.That(reportRow?.Contains("\"verification-node\"", StringComparison.Ordinal) == true,
-                "compressed verification diagnostics preserve candidate rows");
+            Checks.That(reportHeader?.StartsWith("diagnostic_rank,node_id,host,port", StringComparison.Ordinal) == true &&
+                        reportHeader.Contains("xray_round_trip_ms", StringComparison.Ordinal),
+                "verification diagnostics are written as a readable gzip CSV with the Xray RTT column");
+            Checks.That(reportRow?.Contains("\"verification-node\"", StringComparison.Ordinal) == true &&
+                        reportRow.Contains(",137,", StringComparison.Ordinal),
+                "compressed verification diagnostics preserve candidate rows and their Xray RTT");
         }
         finally
         {

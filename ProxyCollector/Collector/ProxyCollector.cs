@@ -1625,6 +1625,7 @@ namespace ProxyCollector.Collector
                     TlsTested = p.TlsTested, TlsVerified = p.TlsVerified,
                     XrayTested = p.XrayTested, XrayVerified = p.XrayVerified,
                     XrayVerifiedIpv6 = p.XrayVerifiedIpv6,
+                    XrayRoundTripMs = p.XrayRoundTripMs,
                     EdgeTested = p.EdgeTested, EdgeVerified = p.EdgeVerified,
                     SourceCount = p.SourceCount, SourceGroup = p.SourceGroup,
                     SourceGroups = p.SourceGroups,
@@ -2441,8 +2442,16 @@ namespace ProxyCollector.Collector
                         if (isIpv6) Interlocked.Increment(ref ipv6Probed);
                         else if (target.Family == AddressFamily.InterNetwork) Interlocked.Increment(ref ipv4Probed);
 
-                        if (await XrayConnectivityProbe.ProbeViaSocksAsync(localPort, ct))
+                        var roundTripTimer = Stopwatch.StartNew();
+                        bool roundTripPassed =
+                            await XrayConnectivityProbe.ProbeViaSocksAsync(localPort, ct);
+                        roundTripTimer.Stop();
+
+                        if (roundTripPassed)
                         {
+                            long roundTripMs = Math.Max(
+                                1, (long)Math.Round(roundTripTimer.Elapsed.TotalMilliseconds));
+                            node.RecordXrayRoundTrip(roundTripMs);
                             node.XrayVerified = true;
                             Interlocked.Increment(ref verified);
                             if (isIpv6)
@@ -4904,6 +4913,23 @@ namespace ProxyCollector.Collector
         public int    XrayStreak     { get; set; }       // decaying successful Xray-check history (history.json)
         public bool   XrayTested    { get; set; }  // current-run end-to-end test actually attempted
         public bool   XrayVerified  { get; set; }  // full proxy roundtrip completed over any address family
+        private long _xrayRoundTripMs;
+        public long XrayRoundTripMs
+        {
+            get => Interlocked.Read(ref _xrayRoundTripMs);
+            set => Interlocked.Exchange(ref _xrayRoundTripMs, Math.Max(0, value));
+        }
+        public void RecordXrayRoundTrip(long elapsedMs)
+        {
+            if (elapsedMs <= 0) return;
+            long current;
+            do
+            {
+                current = Interlocked.Read(ref _xrayRoundTripMs);
+                if (current > 0 && current <= elapsedMs) return;
+            }
+            while (Interlocked.CompareExchange(ref _xrayRoundTripMs, elapsedMs, current) != current);
+        }
         public bool   XrayVerifiedIpv6 { get; set; } // full proxy roundtrip completed over native IPv6 this run
         public bool   EdgeTested    { get; set; }  // current-run edge probe returned a per-node result
         public bool   EdgeVerified  { get; set; }  // TLS verified from the CF edge vantage (this run)
@@ -4947,6 +4973,7 @@ namespace ProxyCollector.Collector
         public bool    XrayTested       { get; set; }
         public bool    XrayVerified     { get; set; }
         public bool    XrayVerifiedIpv6 { get; set; }
+        public long    XrayRoundTripMs  { get; set; }
         public bool    EdgeTested       { get; set; }
         public bool    EdgeVerified     { get; set; }
         public int     SourceCount      { get; set; } = 1;

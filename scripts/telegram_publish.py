@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import base64
 import concurrent.futures
+import csv
 import hashlib
 import html
 import ipaddress
@@ -50,6 +51,7 @@ class ConfigEntry:
     city: str
     country_flag: str
     ip_family: str
+    xray_rtt_ms: int | None = None
     dns_families: str = ""
     tcp_connect_family: str = ""
     tcp_connect_ms: int | None = None
@@ -225,7 +227,7 @@ def probe_tcp_connect(entry: ConfigEntry) -> tuple[int | None, str, str]:
         by_family[family].append((family, socktype, proto, sockaddr))
 
     dns_families = format_address_families(public_addresses)
-    if entry.protocol in UDP_ONLY_PROTOCOLS or not entry.port:
+    if entry.xray_rtt_ms is not None or entry.protocol in UDP_ONLY_PROTOCOLS or not entry.port:
         return None, "", dns_families
 
     # Interleave families so many A records cannot consume the bounded probe budget
@@ -281,43 +283,52 @@ def pretty(value: str) -> str:
 
 
 def location_text(entry: ConfigEntry) -> str:
-    if entry.country and entry.city:
-        return f"{entry.country} · {entry.city}"
-    return entry.country or entry.city
+    """Return a readable city-first location without inventing missing fields."""
+    if entry.city and entry.country:
+        return f"{entry.city}, {entry.country}"
+    return entry.city or entry.country
 
 
 def entry_html(entry: ConfigEntry) -> str:
-    """Render a compact, consistent, copy-friendly post for one verified config."""
+    """Render a modern, compact, copy-friendly post for one verified config."""
     lines: list[str] = []
     location = location_text(entry)
     if location:
         flag = f"{entry.country_flag} " if entry.country_flag else ""
-        lines.append(f"<b>{html.escape(flag + location)}</b>")
+        lines.append(f"📍 <b>{html.escape(flag + location)}</b>")
 
-    headline = " · ".join(
-        item for item in (
-            pretty(entry.protocol),
-            pretty(entry.transport),
-            pretty(entry.security),
-        ) if item
-    )
+    headline = [
+        pretty(value)
+        for value in (entry.protocol, entry.transport, entry.security)
+        if value
+    ]
     if headline:
-        lines.append(f"<b>{html.escape(headline)}</b>")
+        lines.append(" · ".join(f"<code>{html.escape(item)}</code>" for item in headline))
 
-    metadata: list[str] = []
+    lines.append("✅ <b>FULL XRAY VERIFIED</b>")
+
+    if entry.xray_rtt_ms is not None:
+        lines.append(f"⚡ <b>Xray RTT</b> · {entry.xray_rtt_ms} ms")
+    elif entry.tcp_connect_ms is not None:
+        via = (
+            f" via {html.escape(entry.tcp_connect_family)}"
+            if entry.tcp_connect_family else ""
+        )
+        lines.append(f"⚡ <b>Runner TCP</b> · {entry.tcp_connect_ms} ms{via}")
+    else:
+        lines.append("⚡ <b>Xray RTT</b> · not recorded")
+
     if entry.ip_family:
-        metadata.append(f"🌐 Endpoint {html.escape(entry.ip_family)}")
+        lines.append(f"🌐 <b>Endpoint</b> · {html.escape(entry.ip_family)}")
     elif entry.dns_families:
-        metadata.append(f"🌐 DNS {html.escape(entry.dns_families)}")
-    if entry.tcp_connect_ms is not None:
-        via = f" via {html.escape(entry.tcp_connect_family)}" if entry.tcp_connect_family else ""
-        metadata.append(f"⚡ Runner TCP {entry.tcp_connect_ms} ms{via}")
-    if metadata:
-        lines.append("  ·  ".join(metadata))
+        lines.append(f"🌐 <b>DNS</b> · {html.escape(entry.dns_families)}")
 
-    lines.append("✅ <b>Xray verified</b>")
-    lines.append("")
-    lines.append(f"<pre><code>{html.escape(entry.line, quote=False)}</code></pre>")
+    lines.extend([
+        "",
+        "━━━━━━━━━━━━━━━━",
+        "📋 <b>CONFIGURATION</b>",
+        f"<pre><code>{html.escape(entry.line, quote=False)}</code></pre>",
+    ])
     return "\n".join(lines)
 
 
@@ -336,13 +347,35 @@ def build_entry_message(entry: ConfigEntry) -> str:
 
 
 def load_posted_hashes(path: Path) -> set[str]:
-    if not path.is_file():
+    """Load the delivery ledger without silently discarding damaged entries."""
+    if not path.exists():
         return set()
-    return {
-        value.strip().lower()
-        for value in path.read_text(encoding="utf-8", errors="replace").splitlines()
-        if re.fullmatch(r"[0-9a-fA-F]{64}", value.strip())
-    }
+    if not path.is_file():
+        raise ValueError("Telegram delivery ledger path is not a regular file")
+
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeError) as exc:
+        raise ValueError(
+            f"Telegram delivery ledger is unreadable: {type(exc).__name__}"
+        ) from None
+
+    hashes: set[str] = set()
+    for line_number, raw_value in enumerate(lines, start=1):
+        value = raw_value.strip()
+        if not value:
+            continue
+        if not re.fullmatch(r"[0-9a-fA-F]{64}", value):
+            raise ValueError(
+                f"Telegram delivery ledger has an invalid SHA-256 entry at line {line_number}"
+            )
+        hashes.add(value.lower())
+
+    if not hashes:
+        raise ValueError(
+            "Telegram delivery ledger is empty; refusing to publish without delivery history"
+        )
+    return hashes
 
 
 def save_posted_hashes(path: Path, hashes: set[str]) -> None:
@@ -494,12 +527,82 @@ def publish_entries(
             pause(MESSAGE_INTERVAL_SECONDS)
 
 
+def load_xray_latency_sidecar(path: Path, entries: list[ConfigEntry]) -> None:
+    """Attach current-run full Xray round-trip timings to their exact config lines."""
+    if not path.exists():
+        print(
+            "Telegram: Xray RTT sidecar is absent; this is an older output snapshot. "
+            "Only the legacy runner TCP fallback can be shown.",
+            flush=True,
+        )
+        return
+    if not path.is_file():
+        raise ValueError("Xray RTT sidecar path is not a regular file")
+
+    measurements: dict[str, int] = {}
+    try:
+        with path.open("r", encoding="utf-8", newline="") as stream:
+            reader = csv.DictReader(stream)
+            if reader.fieldnames != ["config_sha256", "xray_rtt_ms"]:
+                raise ValueError("Xray RTT sidecar has an unexpected CSV header")
+            for line_number, row in enumerate(reader, start=2):
+                if None in row:
+                    raise ValueError(
+                        f"Xray RTT sidecar has extra CSV fields at line {line_number}"
+                    )
+                digest = (row.get("config_sha256") or "").strip().lower()
+                raw_latency = (row.get("xray_rtt_ms") or "").strip()
+                if not re.fullmatch(r"[0-9a-f]{64}", digest):
+                    raise ValueError(
+                        f"Xray RTT sidecar has an invalid config hash at line {line_number}"
+                    )
+                try:
+                    latency = int(raw_latency)
+                except ValueError:
+                    raise ValueError(
+                        f"Xray RTT sidecar has an invalid latency at line {line_number}"
+                    ) from None
+                if latency <= 0:
+                    raise ValueError(
+                        f"Xray RTT sidecar latency must be positive at line {line_number}"
+                    )
+                if digest in measurements:
+                    raise ValueError(
+                        f"Xray RTT sidecar repeats a config hash at line {line_number}"
+                    )
+                measurements[digest] = latency
+    except (OSError, UnicodeError, csv.Error) as exc:
+        raise ValueError(
+            f"Xray RTT sidecar is unreadable: {type(exc).__name__}"
+        ) from None
+
+    expected = {entry.digest for entry in entries}
+    missing = expected - measurements.keys()
+    extra = measurements.keys() - expected
+    if missing or extra:
+        raise ValueError(
+            "Xray RTT sidecar does not match verified.txt "
+            f"(missing={len(missing)}, extra={len(extra)})"
+        )
+
+    for entry in entries:
+        entry.xray_rtt_ms = measurements[entry.digest]
+
+
 def read_entries(verified_path: Path) -> list[ConfigEntry]:
     if not verified_path.is_file():
         raise FileNotFoundError(f"Required verified feed not found: {verified_path}")
-    raw_lines = verified_path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+    try:
+        raw_lines = verified_path.read_text(encoding="utf-8-sig").splitlines()
+    except UnicodeError:
+        raise ValueError(
+            "Verified feed is not valid UTF-8; refusing to publish altered configuration text"
+        ) from None
     lines = [line.strip() for line in raw_lines if line.strip()]
-    return [parse_config(line, index) for index, line in enumerate(lines, start=1)]
+    entries = [parse_config(line, index) for index, line in enumerate(lines, start=1)]
+    latency_path = verified_path.parent / "diagnostics" / "verified-latency.csv"
+    load_xray_latency_sidecar(latency_path, entries)
+    return entries
 
 
 def self_test() -> None:
@@ -517,12 +620,33 @@ def self_test() -> None:
     assert entry.country == "France" and entry.city == "Lauterbourg"
     assert entry.country_flag == "🇫🇷"
     formatted = entry_html(entry)
-    assert "🇫🇷 France · Lauterbourg" in formatted
-    assert "<b>VLESS · TCP · REALITY</b>" in formatted
-    assert "✅ <b>Xray verified</b>" in formatted
+    assert "📍 <b>🇫🇷 Lauterbourg, France</b>" in formatted
+    assert "<code>VLESS</code> · <code>TCP</code> · <code>REALITY</code>" in formatted
+    assert "✅ <b>FULL XRAY VERIFIED</b>" in formatted
     assert "<pre><code>" in formatted and "</code></pre>" in formatted
     assert "(GeoIP estimate)" not in formatted
+    assert "━━━━━━━━━━━━━━━━\n📋 <b>CONFIGURATION</b>\n<pre><code>" in formatted
+    assert "⚡ <b>Xray RTT</b> · not recorded" in formatted
     assert html.escape(sample, quote=False) in formatted
+
+    # The runner TCP measurement is deliberately labelled as a runner-side
+    # handshake, not end-user latency or proxy round-trip time.
+    entry.dns_families = "IPv4 + IPv6"
+    entry.tcp_connect_ms = 168
+    entry.tcp_connect_family = "IPv4"
+    with_connectivity = entry_html(entry)
+    assert "🌐 <b>DNS</b> · IPv4 + IPv6" in with_connectivity
+    assert "⚡ <b>Runner TCP</b> · 168 ms via IPv4" in with_connectivity
+
+    entry.xray_rtt_ms = 94
+    with_xray_rtt = entry_html(entry)
+    assert "⚡ <b>Xray RTT</b> · 94 ms" in with_xray_rtt
+    assert "Runner TCP" not in with_xray_rtt
+
+    ipv6_endpoint = parse_config(
+        "vless://00000000-0000-4000-8000-000000000000@[2001:4860:4860::8888]:443?security=tls", 4
+    )
+    assert "🌐 <b>Endpoint</b> · IPv6" in entry_html(ipv6_endpoint)
     assert entry.digest == hashlib.sha256(sample.encode()).hexdigest()
 
     vmess_payload = {
@@ -546,7 +670,7 @@ def self_test() -> None:
     assert vmess_entry.transport == "ws" and vmess_entry.security == "tls"
     assert vmess_entry.country == "Germany" and vmess_entry.city == "Frankfurt am Main"
     assert vmess_entry.country_flag == "🇩🇪"
-    assert "🇩🇪 Germany · Frankfurt am Main" in entry_html(vmess_entry)
+    assert "📍 <b>🇩🇪 Frankfurt am Main, Germany</b>" in entry_html(vmess_entry)
 
     udp_entry = parse_config("hysteria2://password@example.com:443#%F0%9F%87%A9%F0%9F%87%AA%20Germany%20-%20Berlin", 3)
     assert udp_entry.protocol == "hysteria2"
@@ -582,11 +706,80 @@ def self_test() -> None:
         save_posted_hashes(state, {entry.digest})
         assert load_posted_hashes(state) == {entry.digest}
 
+        # A damaged delivery ledger must fail closed rather than treating bad
+        # rows or bytes as unseen configs and silently reposting them.
+        corrupt_state = Path(directory) / "state" / "corrupt.sha256"
+        corrupt_state.write_text(entry.digest + "\nnot-a-sha256\n", encoding="utf-8")
+        try:
+            load_posted_hashes(corrupt_state)
+        except ValueError as exc:
+            assert "line 2" in str(exc)
+        else:
+            raise AssertionError("malformed delivery-ledger rows must be rejected")
+
+        empty_state = Path(directory) / "state" / "empty.sha256"
+        empty_state.write_text("", encoding="utf-8")
+        try:
+            load_posted_hashes(empty_state)
+        except ValueError as exc:
+            assert "empty" in str(exc)
+        else:
+            raise AssertionError("an empty existing delivery ledger must be rejected")
+
+        invalid_bytes_state = Path(directory) / "state" / "invalid-bytes.sha256"
+        invalid_bytes_state.write_bytes(b"\xff\n")
+        try:
+            load_posted_hashes(invalid_bytes_state)
+        except ValueError as exc:
+            assert "unreadable" in str(exc)
+        else:
+            raise AssertionError("non-UTF-8 delivery ledger bytes must be rejected")
+
         verified = Path(directory) / "verified.txt"
         second_endpoint = sample.replace("example.com", "other.example.com")
         verified.write_text(sample + "\n\n" + second_endpoint + "\n", encoding="utf-8")
+        second_entry = parse_config(second_endpoint, 2)
+        latency_sidecar = Path(directory) / "diagnostics" / "verified-latency.csv"
+        latency_sidecar.parent.mkdir(parents=True, exist_ok=True)
+        latency_sidecar.write_text(
+            "config_sha256,xray_rtt_ms\n"
+            + entry.digest + ",121\n"
+            + second_entry.digest + ",246\n",
+            encoding="utf-8",
+        )
         parsed_entries = read_entries(verified)
         assert len(parsed_entries) == 2
+        assert [item.xray_rtt_ms for item in parsed_entries] == [121, 246]
+
+        # The latency file is tied to the exact verified snapshot; stale or partial
+        # sidecars must not cause an incorrect timing to be attached to a config.
+        latency_sidecar.write_text(
+            "config_sha256,xray_rtt_ms\n" + entry.digest + ",121\n",
+            encoding="utf-8",
+        )
+        try:
+            read_entries(verified)
+        except ValueError as exc:
+            assert "does not match verified.txt" in str(exc)
+        else:
+            raise AssertionError("mismatched Xray RTT sidecar must be rejected")
+        latency_sidecar.write_text(
+            "config_sha256,xray_rtt_ms\n"
+            + entry.digest + ",121\n"
+            + second_entry.digest + ",246\n",
+            encoding="utf-8",
+        )
+        parsed_entries = read_entries(verified)
+
+        invalid_verified = Path(directory) / "invalid-verified.txt"
+        invalid_verified.write_bytes(b"\xff\n")
+        try:
+            read_entries(invalid_verified)
+        except ValueError as exc:
+            assert "UTF-8" in str(exc)
+        else:
+            raise AssertionError("non-UTF-8 verified input must be rejected")
+
         sent_messages: list[str] = []
         delays: list[float] = []
         publish_entries(
@@ -605,6 +798,8 @@ def self_test() -> None:
             html.escape(item.line, quote=False) in message
             for item, message in zip(parsed_entries, sent_messages)
         )
+        assert "⚡ <b>Xray RTT</b> · 121 ms" in sent_messages[0]
+        assert "⚡ <b>Xray RTT</b> · 246 ms" in sent_messages[1]
         assert delays == [MESSAGE_INTERVAL_SECONDS]
         assert len(load_posted_hashes(state)) == len(parsed_entries)
         # All-time exact-link ledger behavior: old exact links are skipped, new

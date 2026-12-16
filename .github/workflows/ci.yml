@@ -30,6 +30,27 @@ jobs:
           python-version: "3.x"
       - name: Test Telegram publisher
         run: python3 scripts/telegram_publish.py --self-test
+      - name: Verify Xray RTT publishing contract
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          outputs = Path("ProxyCollector/Collector/ProxyCollector.Outputs.cs").read_text(encoding="utf-8")
+          publisher = Path("scripts/telegram_publish.py").read_text(encoding="utf-8")
+          workflow = Path(".github/workflows/telegram-publish.yml").read_text(encoding="utf-8")
+          required = [
+              (outputs, "WriteVerifiedLatencyReportAsync", "collector latency writer"),
+              (outputs, "verified-latency.csv", "published latency sidecar"),
+              (outputs, "XrayRoundTripMs", "measured Xray RTT field"),
+              (publisher, "load_xray_latency_sidecar", "publisher sidecar reader"),
+              (publisher, "FULL XRAY VERIFIED", "verified Telegram post"),
+              (workflow, "sub/diagnostics/verified-latency.csv", "Telegram workflow restore"),
+          ]
+          missing = [label for content, needle, label in required if needle not in content]
+          if missing:
+              raise SystemExit("Xray RTT publishing contract missing: " + ", ".join(missing))
+          print("Xray RTT publishing contract passed.")
+          PY
       - name: Verify production output publication contract
         run: |
           python3 - <<'PY'
@@ -49,6 +70,12 @@ jobs:
           telegram_at = workflow.index("  DispatchTelegram:")
           if publish_at >= telegram_at:
               raise SystemExit("Output publication must precede Telegram dispatch")
+
+          dispatch_section = workflow[telegram_at:]
+          if "continue-on-error: true" in dispatch_section:
+              raise SystemExit("Telegram dispatch failures must remain visible in the collection workflow")
+          if "gh workflow run telegram-publish.yml" not in dispatch_section:
+              raise SystemExit("Collection workflow must explicitly dispatch the Telegram publisher")
 
           print("Production output publication contract passed.")
           PY

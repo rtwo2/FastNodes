@@ -394,6 +394,8 @@ namespace ProxyCollector.Collector
             await WriteVerificationReportAsync(
                 Path.Combine(diagnosticsDir, "verification-status.csv.gz"),
                 allNodesByEvidence, top, topIpv6);
+            await WriteVerifiedLatencyReportAsync(
+                Path.Combine(diagnosticsDir, "verified-latency.csv"), xrayVerified);
             await WriteRankingCalibrationAsync(
                 Path.Combine(diagnosticsDir, "ranking-calibration.csv"),
                 Path.Combine(diagnosticsDir, "ranking-calibration-summary.csv"),
@@ -1465,6 +1467,26 @@ namespace ProxyCollector.Collector
                 .ToList();
         }
 
+        internal static async Task WriteVerifiedLatencyReportAsync(
+            string path, IReadOnlyList<FinalProxy> verified)
+        {
+            var report = new StringBuilder("config_sha256,xray_rtt_ms\n");
+            foreach (var proxy in verified)
+            {
+                if (!proxy.XrayVerified || proxy.XrayRoundTripMs <= 0)
+                    throw new InvalidOperationException(
+                        "A current-run Xray-verified profile is missing its measured round-trip latency.");
+
+                string digest = Convert.ToHexString(
+                    SHA256.HashData(Encoding.UTF8.GetBytes(proxy.Link))).ToLowerInvariant();
+                report.Append(digest).Append(',')
+                    .Append(proxy.XrayRoundTripMs.ToString(CultureInfo.InvariantCulture))
+                    .Append('\n');
+            }
+
+            await File.WriteAllTextAsync(path, report.ToString(), new UTF8Encoding(false));
+        }
+
         private static string EscapeRankingCsv(string? value) =>
             "\"" + (value ?? "").Replace("\"", "\"\"") + "\"";
 
@@ -1474,7 +1496,7 @@ namespace ProxyCollector.Collector
         {
             var topLinks = top.Select(x => x.Link).ToHashSet(StringComparer.Ordinal);
             var topIpv6Links = topIpv6.Select(x => x.Link).ToHashSet(StringComparer.Ordinal);
-            const string header = "diagnostic_rank,node_id,host,port,protocol,transport,outer_security,vless_encryption,vless_encryption_authentication,evidence_tier,evidence_level,selection_lane,top_selection_score,probe_limited_protocol,stable,verification_status,score,tls_status,xray_status,edge_status,source_tested,source_count,source_group,provider_group,hostname_group,transport_group,presence_streak,tls_success_streak,xray_success_streak,in_top_txt,in_top_ipv6_txt";
+            const string header = "diagnostic_rank,node_id,host,port,protocol,transport,outer_security,vless_encryption,vless_encryption_authentication,evidence_tier,evidence_level,selection_lane,top_selection_score,probe_limited_protocol,stable,verification_status,score,tls_status,xray_status,xray_round_trip_ms,edge_status,source_tested,source_count,source_group,provider_group,hostname_group,transport_group,presence_streak,tls_success_streak,xray_success_streak,in_top_txt,in_top_ipv6_txt";
 
             // The report grows with every collected node. Stream it directly through
             // gzip instead of keeping a 70–100+ MiB StringBuilder and plain CSV blob
@@ -1504,6 +1526,9 @@ namespace ProxyCollector.Collector
                         p.Score.ToString(CultureInfo.InvariantCulture),
                         EscapeRankingCsv(GetTestStatus(p.TlsTested, p.TlsVerified)),
                         EscapeRankingCsv(GetTestStatus(p.XrayTested, p.XrayVerified)),
+                        p.XrayRoundTripMs > 0
+                            ? p.XrayRoundTripMs.ToString(CultureInfo.InvariantCulture)
+                            : "",
                         EscapeRankingCsv(GetTestStatus(p.EdgeTested, p.EdgeVerified)),
                         p.IranTested ? "true" : "false",
                         p.SourceCount.ToString(CultureInfo.InvariantCulture),

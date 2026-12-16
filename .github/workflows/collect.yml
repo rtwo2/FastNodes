@@ -1551,7 +1551,6 @@ jobs:
       actions: write
     steps:
       - name: Start the independent Telegram publisher
-        continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPOSITORY: ${{ github.repository }}

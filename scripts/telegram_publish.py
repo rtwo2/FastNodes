@@ -824,24 +824,28 @@ def main() -> int:
 
     verified_path = args.root / "verified.txt"
     entries = read_entries(verified_path)
+    recent_runs = load_recent_runs(args.recent_state)
+
     if not entries:
-        print("Telegram publishing skipped: verified.txt has no current-run Xray-verified entries.")
+        print("Telegram publishing completed: verified.txt has no current-run Xray-verified entries.")
+        record_successful_run(args.recent_state, recent_runs, [])
+        mark_state_changed()
         return 0
 
     posted = load_posted_hashes(args.state)
-    recent_history = load_recent_history(args.recent_state)
-    candidates, skipped = select_candidates(entries, posted, recent_history)
-    skipped_total = sum(skipped.values())
-    if skipped_total:
+    candidates, skipped = select_candidates(entries, posted, recent_runs)
+    if any(skipped.values()):
         print(
             "Telegram: skipped "
-            f"{skipped['already_posted']} previously delivered exact link(s), "
-            f"{skipped['recent_history']} node(s) in the latest-{RECENT_HISTORY_LIMIT} history, "
-            f"and {skipped['same_run']} duplicate(s) in this snapshot.",
+            f"{skipped['already_posted']} previously published config(s), "
+            f"{skipped['recent_runs']} config(s) found in the previous {RECENT_HISTORY_LIMIT} successful run(s), "
+            f"and {skipped['same_run']} duplicate line(s) in this snapshot.",
             flush=True,
         )
     if not candidates:
-        print("Telegram publishing skipped: no newly eligible verified configurations.")
+        print("Telegram publishing completed: no new eligible configs.")
+        record_successful_run(args.recent_state, recent_runs, [])
+        mark_state_changed()
         return 0
 
     print(
@@ -851,7 +855,7 @@ def main() -> int:
     enrich_entries(candidates)
     publish_entries(
         token, chat_id, candidates, posted, args.state,
-        recent_history, args.recent_state,
+        recent_runs, args.recent_state,
     )
     print(
         f"Published {len(candidates)} configuration(s), one copyable config per Telegram message.",

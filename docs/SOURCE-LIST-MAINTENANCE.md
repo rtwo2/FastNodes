@@ -1,6 +1,6 @@
 # Source-list maintenance
 
-_Last reviewed: 16 December 2026_
+_Last reviewed: 17 December 2026_
 
 ## Scope and method
 
@@ -550,3 +550,118 @@ Production collection run [#1400](https://github.com/rtwo2/FastNodes/actions/run
 The URL was removed without replacement. The active source inventory is now **1,181 URLs**. This removes only a redundant source feed: WireGuard parsing, peer authentication, output generation and the endpoint/auth node-identity policy are unchanged. Distinct endpoint/auth identities from other configured WireGuard feeds remain eligible as before.
 
 Run #1400's full collection and output validation completed successfully: 175,019 catalogue entries, 702 current-run full Xray verified profiles, 486 selected Top entries, and four IPv6 full-roundtrip Top entries. The source removal is based on the per-feed 14-run trend, not on first-winner count alone; the retained feeds with independent corroboration are unaffected.
+
+
+## 17 December 2026 — 14-snapshot priority refresh and typed HTTP/SOCKS trial
+
+The latest completed source-health observation remains production collection
+[run #1400](https://github.com/rtwo2/FastNodes/actions/runs/49878958730), captured
+at 2026-12-16 19:30:10 UTC. Runs #1401 and #1402 were cancelled and were not
+treated as completed source observations. The 14-snapshot trend report contains
+1,182 feeds, including the redundant WireGuard feed removed by PR #147. The
+current main-branch list therefore had 1,181 surviving history-backed feeds
+before this refresh. Every one of those 1,181 URLs had a complete 14-snapshot
+record; no remaining source needed to be removed for lack of history.
+
+### Source-health decisions
+
+After excluding the already-removed `ndsphonemy/proxy-sub/wg.txt` feed, the
+current 1,181-source set is classified as:
+
+| Trend classification | Sources |
+|---|---:|
+| Contributing | 509 |
+| Corroborating | 247 |
+| Overlap-only | 418 |
+| Repeated zero first-winner unique | 5 |
+| Intermittent without latest first-winner contribution | 1 |
+| Recurring rejected content | 1 |
+
+The 5 repeated-zero-unique feeds are not zero-value feeds: they still have
+advertised profile coverage and/or independent source-group corroboration.
+There are no other current sources with both zero advertised coverage and zero
+corroboration across the 14-snapshot window. No further existing feed was
+removed.
+
+Two feeds had a non-healthy status in run #1400, but their trend history is
+material and both remain configured:
+
+- `10ium/MihomoSaz/.../Trojan_hp.yaml` was extracted but rejected in the
+  latest snapshot. It parsed in 12/14 snapshots and averaged 414.29 parsed
+  profiles, 270.86 advertised unique profiles and 120.79 corroborations. Keep
+  and monitor; a single rejected snapshot is not evidence that the feed is
+  permanently broken.
+- `hamedp-71/Sub_Checker_Creator/final.txt` had an empty latest response.
+  It fetched in 14/14 snapshots, parsed in 9/14, and averaged 635.14 parsed
+  profiles, 409.5 advertised unique profiles and 407.21 corroborations. Keep;
+  this is an intermittent source with substantial historical independent value.
+
+### Priority refresh
+
+The existing documented 11 December scoring method was replayed against the
+latest 14-snapshot trends. The formula was not changed:
+
+- blend 80% historical average and 20% latest advertised-unique coverage, and
+  independently the same blend for cross-source-group corroboration;
+- use 75% log-scaled advertised coverage and 25% log-scaled corroboration;
+- multiply by fetch-success, parse-success and nested-provider reliability;
+- greedily subtract 2.3 score points for each previously placed URL from the
+  same GitHub repository, Telegram channel or non-GitHub host; and
+- preserve prior relative order for ties.
+
+First-winner unique counts remain excluded from the score because that
+attribution depends on the order being selected. The source identity and
+first-source-winner implementation were not modified.
+
+Several 15 December trial feeds now have a full 14-snapshot record and were
+promoted from the unranked tail based on their own measured FastNodes value:
+
+| Feed | Previous position | Refreshed position | Average advertised / corroborated profiles |
+|---|---:|---:|---:|
+| Happ-TMN aggregate | 1,181 | 4 | 21,686 / 21,675 |
+| Giromo aggregate | 1,180 | 13 | 8,740 / 8,740 |
+| Barabama daily aggregate | 1,178 | 47 | 1,887 / 1,856 |
+| Ermaozi subscription | 1,175 | 101 | 381 / 381 |
+| LeilaoMi optimized aggregate | 1,177 | 118 | 286 / 286 |
+| YawStar tested aggregate | 1,176 | 124 | 244 / 244 |
+| Grisha VLESS/Hysteria2 feed | 1,179 | 156 | 101 / 101 |
+| DeamNet Telegram feed | 1,174 | 224 | 18 / 14 |
+
+These moves are based on advertised profile coverage and independent
+corroboration, not first-winner attribution. They intentionally allow proven
+trial feeds to move ahead of low-yield feeds while retaining the same
+first-source-winner rule.
+
+### One new low-priority typed HTTP/SOCKS source
+
+Added one trial feed at the very end of the refreshed list:
+
+`https://raw.githubusercontent.com/dpangestuw/Free-Proxy/refs/heads/main/All_proxies.txt`
+
+The upstream repository was updated on 16 December 2026. The inspected
+`All_proxies.txt` snapshot contained 8,811 typed share lines:
+
+- 3,689 HTTP;
+- 2,755 SOCKS4; and
+- 2,367 SOCKS5.
+
+The external [proxy-scraper source ranking](https://proxy-scraper.de/sources/)
+listed this repository with 982 successful checks out of 26,778 checked (3.7%)
+in its 16 December 2026 comparison. That is one independent screening vantage,
+not FastNodes verification or a guarantee that the current feed snapshot has
+the same results. The inspected aggregate contained no HTTPS URI rows despite
+the upstream README's broader protocol description, so no HTTPS coverage is
+claimed for this addition.
+
+The new feed is appended after all 1,181 established sources. It has no
+FastNodes source-health history yet and cannot take first-source priority away
+from any existing source. Its parsed, advertised, corroborated and actual
+first-winner contribution will be measured in future production runs before
+any priority promotion.
+
+The active source inventory becomes **1,182 URLs**: 1,181 history-backed
+sources in refreshed priority order plus one low-priority trial. No other
+sources were added or removed. The normalized server/IP + remote-port +
+secure-auth identity, source-order winner mechanism, WireGuard behavior,
+verification criteria, Top/Verified selection and output contracts remain
+unchanged.

@@ -26,7 +26,6 @@ Each post uses a consistent, compact card-style layout:
 - A location pin, country flag, and city-first estimated location, when present in the collector's remark.
 - Protocol, transport, and security as compact inline tags, such as `VLESS · WS · REALITY`.
 - A prominent `FULL XRAY VERIFIED` status.
-- Endpoint IP family for literal IPs, or public DNS families for hostnames.
 - The measured full Xray proxy round-trip time, labelled `Xray RTT`; this is available for every config in a new current-run verified snapshot.
 - Endpoint IP family for literal IPs, or public DNS families for hostnames.
 - A divider and a clearly labelled `CONFIGURATION` section containing exactly one complete share link in a preformatted code block for easy copying.

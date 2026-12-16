@@ -43,7 +43,7 @@ Existing channel posts are not edited when the layout changes. The compact forma
 
 ### Recent publishing-run history
 
-FastNodes also keeps the configurations sent in each of the **10 most recent successful Telegram publishing runs** in `state/telegram-publish-history-v1.json` on the `telegram-state` branch.
+FastNodes also keeps the configurations sent in each of the **48 most recent successful Telegram publishing runs** in `state/telegram-publish-history-v1.json` on the `telegram-state` branch.
 
 Before publishing a new verified snapshot, it skips exact configuration links found in those ten run snapshots. After a successful run, it adds a new snapshot containing the configurations actually posted. A successful run with no new posts is recorded too, with an empty config list. Failed publishing runs are not added to the ten-run history.
 

@@ -535,8 +535,8 @@ def telegram_call(
     raise RuntimeError(f"Telegram {method} exhausted its retry budget")
 
 
-def send_entry_message(token: str, chat_id: str, message: str) -> int | None:
-    result = telegram_call(
+def send_entry_message(token: str, chat_id: str, message: str) -> None:
+    telegram_call(
         token,
         "sendMessage",
         {
@@ -546,8 +546,6 @@ def send_entry_message(token: str, chat_id: str, message: str) -> int | None:
             "disable_web_page_preview": "true",
         },
     )
-    message = result.get("result", {}).get("message_id")
-    return message if isinstance(message, int) and not isinstance(message, bool) else None
 
 
 def publish_entries(
@@ -556,32 +554,20 @@ def publish_entries(
     entries: list[ConfigEntry],
     posted: set[str],
     state_path: Path,
-    recent_history: list[dict],
+    recent_runs: list[dict],
     recent_state_path: Path,
     *,
     sender=send_entry_message,
     pause=time.sleep,
     state_changed=mark_state_changed,
 ) -> None:
-    """Send and checkpoint each config separately so interrupted runs can resume."""
+    """Publish each config separately; record a run only after all posts succeed."""
     print(
         f"Telegram: publishing {len(entries)} individual configuration message(s).",
         flush=True,
     )
     for index, entry in enumerate(entries):
-        message_id = sender(token, chat_id, build_entry_message(entry))
-        recent_history.append({
-            "identity_sha256": entry.identity_digest,
-            "config_sha256": entry.digest,
-            "message_id": message_id if isinstance(message_id, int) and not isinstance(message_id, bool) else None,
-            "published_at": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
-        })
-        del recent_history[:-RECENT_HISTORY_LIMIT]
-        # Persist the semantic recent-node guard before the legacy exact-link ledger.
-        # If a later local write fails, the history-persistence step still has the
-        # primary duplicate-prevention record available.
-        save_recent_history(recent_state_path, recent_history)
-        state_changed()
+        sender(token, chat_id, build_entry_message(entry))
         posted.add(entry.digest)
         save_posted_hashes(state_path, posted)
         state_changed()
@@ -591,6 +577,11 @@ def publish_entries(
             print(f"Telegram: confirmed {completed}/{len(entries)} posts.", flush=True)
         if completed < len(entries):
             pause(MESSAGE_INTERVAL_SECONDS)
+
+    record_successful_run(
+        recent_state_path, recent_runs, [entry.line for entry in entries]
+    )
+    state_changed()
 
 
 def read_entries(verified_path: Path) -> list[ConfigEntry]:

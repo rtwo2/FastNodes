@@ -1526,7 +1526,9 @@ namespace ProxyCollector.Collector
                         p.Score.ToString(CultureInfo.InvariantCulture),
                         EscapeRankingCsv(GetTestStatus(p.TlsTested, p.TlsVerified)),
                         EscapeRankingCsv(GetTestStatus(p.XrayTested, p.XrayVerified)),
-                        p.XrayRoundTripMs.ToString(CultureInfo.InvariantCulture),
+                        p.XrayRoundTripMs > 0
+                            ? p.XrayRoundTripMs.ToString(CultureInfo.InvariantCulture)
+                            : "",
                         EscapeRankingCsv(GetTestStatus(p.EdgeTested, p.EdgeVerified)),
                         p.IranTested ? "true" : "false",
                         p.SourceCount.ToString(CultureInfo.InvariantCulture),

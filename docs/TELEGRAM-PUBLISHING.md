@@ -37,7 +37,7 @@ Only exact share-link lines not already recorded by the Telegram delivery ledger
 
 Posts are paced conservatively. Progress is written to the Actions log every 25 confirmed messages.
 
-The delivery ledger is stored on the dedicated `telegram-state` branch at `state/telegram-posted-config-messages-v2.sha256`. It is intentionally separate from the `outputs` branch: collection output publication and Telegram state updates therefore do not overwrite each other's changes. The message-only ledger retains every previously confirmed exact-link delivery and has no rolling entry limit; hashes from the old TXT/CSV document publishing are not used as message-delivery evidence. It blocks an identical config link, not a different link that may point to the same underlying node.
+The delivery ledger is stored on the dedicated `telegram-state` branch at `state/telegram-posted-config-messages-v2.sha256`. It is intentionally separate from the `outputs` branch: collection output publication and Telegram state updates therefore do not overwrite each other's changes. The message-only ledger retains every previously confirmed exact-link delivery and has no application-level rolling entry limit; hashes from the old TXT/CSV document publishing are not used as message-delivery evidence. It blocks an identical config link, not a different link that may point to the same underlying node. The publisher fails closed when an existing ledger is empty, contains a malformed hash, or cannot be decoded as UTF-8, rather than silently forgetting an entry and risking a repeat post.
 
 Existing channel posts are not edited when the layout changes. The compact format applies to newly published messages; already confirmed configurations remain in the delivery ledger and are not reposted just to change their appearance.
 
@@ -56,8 +56,10 @@ Existing channel posts are not edited when the layout changes. The compact forma
 - An empty `verified.txt` does not seed an empty channel or post a historical fallback.
 - Missing Telegram secrets cause a clear skip; the next configured successful production run performs the initial seed.
 - No new eligible configs means no Telegram post.
-- Telegram API errors do not fail the collection job. Successful messages are recorded individually; the delivery-ledger persistence step retries its `telegram-state` branch update.
+- A failure to enqueue the independent Telegram publisher is visible as a failed `DispatchTelegram` job. The already-published `outputs` snapshot is not rolled back.
+- Telegram API errors do not fail the collector job. Successful messages are recorded individually; the delivery-ledger persistence step retries its `telegram-state` branch update.
+- Invalid UTF-8 in `verified.txt` is rejected before posting; configuration text is never silently rewritten with replacement characters.
 - CI runs `python3 scripts/telegram_publish.py --self-test`; the self-test makes no network requests.
-- Telegram publishing is a separate workflow with its own 90-minute job budget. A failure there does not change the result of the collection workflow.
+- Telegram publishing is a separate workflow with its own 90-minute job budget. A failure inside that publisher workflow does not change the completed collector job result.
 
 The publisher sends no overall collection statistics or status messages. The channel contains only individual configuration messages, each with its own metadata and one copyable config block; no files or CSVs are posted.

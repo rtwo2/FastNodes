@@ -162,7 +162,7 @@ jobs:
             # list to 1,200 before the cleanup described below.
             # Production run #1369 showed 13 persistent SVM HTTP 404 paths and five
             # SoliSpirit feeds empty across all 14 snapshots; those 18 entries were
-            # removed. Current active source inventory: 1,182 URLs.
+            # removed. Current active source inventory: 1,181 URLs.
             # All surviving sources retain their previous relative priority.
             # Score blends log-scaled advertised profile coverage (75%) and independent
             # cross-source-group corroboration (25%): 80% 14-run average + 20% latest.
@@ -1343,7 +1343,6 @@ jobs:
             https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub100.txt
             https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub74.txt
             https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub153.txt
-            https://raw.githubusercontent.com/ndsphonemy/proxy-sub/refs/heads/main/wg.txt
             https://raw.githubusercontent.com/SoliSpirit/SolVPN/main/Subscribes/sub15.txt
             https://raw.githubusercontent.com/SoliSpirit/SolVPN/main/Subscribes/sub14.txt
             https://raw.githubusercontent.com/SoliSpirit/SolVPN/main/Subscribes/sub13.txt

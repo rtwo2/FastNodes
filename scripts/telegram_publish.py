@@ -336,13 +336,35 @@ def build_entry_message(entry: ConfigEntry) -> str:
 
 
 def load_posted_hashes(path: Path) -> set[str]:
-    if not path.is_file():
+    """Load the delivery ledger without silently discarding damaged entries."""
+    if not path.exists():
         return set()
-    return {
-        value.strip().lower()
-        for value in path.read_text(encoding="utf-8", errors="replace").splitlines()
-        if re.fullmatch(r"[0-9a-fA-F]{64}", value.strip())
-    }
+    if not path.is_file():
+        raise ValueError("Telegram delivery ledger path is not a regular file")
+
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeError) as exc:
+        raise ValueError(
+            f"Telegram delivery ledger is unreadable: {type(exc).__name__}"
+        ) from None
+
+    hashes: set[str] = set()
+    for line_number, raw_value in enumerate(lines, start=1):
+        value = raw_value.strip()
+        if not value:
+            continue
+        if not re.fullmatch(r"[0-9a-fA-F]{64}", value):
+            raise ValueError(
+                f"Telegram delivery ledger has an invalid SHA-256 entry at line {line_number}"
+            )
+        hashes.add(value.lower())
+
+    if not hashes:
+        raise ValueError(
+            "Telegram delivery ledger is empty; refusing to publish without delivery history"
+        )
+    return hashes
 
 
 def save_posted_hashes(path: Path, hashes: set[str]) -> None:
@@ -497,7 +519,12 @@ def publish_entries(
 def read_entries(verified_path: Path) -> list[ConfigEntry]:
     if not verified_path.is_file():
         raise FileNotFoundError(f"Required verified feed not found: {verified_path}")
-    raw_lines = verified_path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+    try:
+        raw_lines = verified_path.read_text(encoding="utf-8-sig").splitlines()
+    except UnicodeError:
+        raise ValueError(
+            "Verified feed is not valid UTF-8; refusing to publish altered configuration text"
+        ) from None
     lines = [line.strip() for line in raw_lines if line.strip()]
     return [parse_config(line, index) for index, line in enumerate(lines, start=1)]
 
@@ -582,11 +609,50 @@ def self_test() -> None:
         save_posted_hashes(state, {entry.digest})
         assert load_posted_hashes(state) == {entry.digest}
 
+        # A damaged delivery ledger must fail closed rather than treating bad
+        # rows or bytes as unseen configs and silently reposting them.
+        corrupt_state = Path(directory) / "state" / "corrupt.sha256"
+        corrupt_state.write_text(entry.digest + "\\nnot-a-sha256\\n", encoding="utf-8")
+        try:
+            load_posted_hashes(corrupt_state)
+        except ValueError as exc:
+            assert "line 2" in str(exc)
+        else:
+            raise AssertionError("malformed delivery-ledger rows must be rejected")
+
+        empty_state = Path(directory) / "state" / "empty.sha256"
+        empty_state.write_text("", encoding="utf-8")
+        try:
+            load_posted_hashes(empty_state)
+        except ValueError as exc:
+            assert "empty" in str(exc)
+        else:
+            raise AssertionError("an empty existing delivery ledger must be rejected")
+
+        invalid_bytes_state = Path(directory) / "state" / "invalid-bytes.sha256"
+        invalid_bytes_state.write_bytes(b"\\xff\\n")
+        try:
+            load_posted_hashes(invalid_bytes_state)
+        except ValueError as exc:
+            assert "unreadable" in str(exc)
+        else:
+            raise AssertionError("non-UTF-8 delivery ledger bytes must be rejected")
+
         verified = Path(directory) / "verified.txt"
         second_endpoint = sample.replace("example.com", "other.example.com")
         verified.write_text(sample + "\n\n" + second_endpoint + "\n", encoding="utf-8")
         parsed_entries = read_entries(verified)
         assert len(parsed_entries) == 2
+
+        invalid_verified = Path(directory) / "invalid-verified.txt"
+        invalid_verified.write_bytes(b"\\xff\\n")
+        try:
+            read_entries(invalid_verified)
+        except ValueError as exc:
+            assert "UTF-8" in str(exc)
+        else:
+            raise AssertionError("non-UTF-8 verified input must be rejected")
+
         sent_messages: list[str] = []
         delays: list[float] = []
         publish_entries(

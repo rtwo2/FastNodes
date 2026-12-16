@@ -38,7 +38,7 @@ jobs:
           if git cat-file -e refs/remotes/origin/telegram-state:state/telegram-recent-published-v1.json 2>/dev/null; then
             git show refs/remotes/origin/telegram-state:state/telegram-recent-published-v1.json > state/telegram-recent-published-v1.json
           else
-            printf '%s\\n' '{"version":1,"limit":10,"items":[]}' > state/telegram-recent-published-v1.json
+            printf '%s\n' '{"version":1,"limit":10,"items":[]}' > state/telegram-recent-published-v1.json
           fi
           test -f sub/verified.txt
           mkdir -p state

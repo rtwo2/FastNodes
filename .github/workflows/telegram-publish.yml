@@ -34,6 +34,11 @@ jobs:
           git fetch --no-tags origin refs/heads/outputs:refs/remotes/origin/outputs
           git fetch --no-tags origin refs/heads/telegram-state:refs/remotes/origin/telegram-state
           git checkout refs/remotes/origin/outputs -- sub/verified.txt
+          if git cat-file -e refs/remotes/origin/outputs:sub/diagnostics/verified-latency.csv 2>/dev/null; then
+            git checkout refs/remotes/origin/outputs -- sub/diagnostics/verified-latency.csv
+          else
+            echo "::notice::The current outputs snapshot has no Xray RTT sidecar; legacy TCP-only fallback will be used."
+          fi
           git checkout refs/remotes/origin/telegram-state -- state/telegram-posted-config-messages-v2.sha256
           test -f sub/verified.txt
           mkdir -p state

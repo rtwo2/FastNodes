@@ -1,6 +1,6 @@
 # Source-list maintenance
 
-_Last reviewed: 15 December 2026_
+_Last reviewed: 16 December 2026_
 
 ## Scope and method
 
@@ -537,3 +537,16 @@ The DeamNet Telegram page is not one of these seven empty-body feeds: it fetches
 
 The normalized server/IP + remote-port + secure-auth identity, source-priority winner semantics, WireGuard support, verification tiers, full-Xray requirements, output minimums, Top/Verified selection and Cloudflare/WARP audit are unchanged.
 
+
+
+## 16 December 2026 — remove a zero-value WireGuard source
+
+Production collection run [#1400](https://github.com/rtwo2/FastNodes/actions/runs/49878958730) processed 1,182 configured sources and published successfully. The 14-snapshot source-health history identified one feed that had never added either a first-winner node or independent corroboration:
+
+| Removed source | 14-snapshot evidence | Decision |
+|---|---|---|
+| `ndsphonemy/proxy-sub/wg.txt` | Fetch and parse succeeded in 14/14 snapshots; the latest snapshot parsed 93 WireGuard links, but advertised unique profiles, first-winner contributions and independent corroborations were all zero throughout the history. | **Remove.** The feed only repeated peers already represented by earlier-priority sources. |
+
+The URL was removed without replacement. The active source inventory is now **1,181 URLs**. This removes only a redundant source feed: WireGuard parsing, peer authentication, output generation and the endpoint/auth node-identity policy are unchanged. Distinct endpoint/auth identities from other configured WireGuard feeds remain eligible as before.
+
+Run #1400's full collection and output validation completed successfully: 175,019 catalogue entries, 702 current-run full Xray verified profiles, 486 selected Top entries, and four IPv6 full-roundtrip Top entries. The source removal is based on the per-feed 14-run trend, not on first-winner count alone; the retained feeds with independent corroboration are unaffected.

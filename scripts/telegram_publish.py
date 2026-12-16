@@ -612,7 +612,7 @@ def self_test() -> None:
         # A damaged delivery ledger must fail closed rather than treating bad
         # rows or bytes as unseen configs and silently reposting them.
         corrupt_state = Path(directory) / "state" / "corrupt.sha256"
-        corrupt_state.write_text(entry.digest + "\\nnot-a-sha256\\n", encoding="utf-8")
+        corrupt_state.write_text(entry.digest + "\nnot-a-sha256\n", encoding="utf-8")
         try:
             load_posted_hashes(corrupt_state)
         except ValueError as exc:
@@ -630,7 +630,7 @@ def self_test() -> None:
             raise AssertionError("an empty existing delivery ledger must be rejected")
 
         invalid_bytes_state = Path(directory) / "state" / "invalid-bytes.sha256"
-        invalid_bytes_state.write_bytes(b"\\xff\\n")
+        invalid_bytes_state.write_bytes(b"\xff\n")
         try:
             load_posted_hashes(invalid_bytes_state)
         except ValueError as exc:
@@ -645,7 +645,7 @@ def self_test() -> None:
         assert len(parsed_entries) == 2
 
         invalid_verified = Path(directory) / "invalid-verified.txt"
-        invalid_verified.write_bytes(b"\\xff\\n")
+        invalid_verified.write_bytes(b"\xff\n")
         try:
             read_entries(invalid_verified)
         except ValueError as exc:

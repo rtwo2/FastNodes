@@ -24,10 +24,18 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
+
+try:
+    from validate_outputs import semantic_node_identity
+except ModuleNotFoundError:
+    from scripts.validate_outputs import semantic_node_identity
 
 TELEGRAM_API = "https://api.telegram.org"
 STATE_DEFAULT = Path("state/telegram-posted-config-messages-v2.sha256")
+RECENT_STATE_DEFAULT = Path("state/telegram-recent-published-v1.json")
+RECENT_HISTORY_LIMIT = 10
 MAX_MESSAGE_UNITS = 3700
 MESSAGE_INTERVAL_SECONDS = 3.2
 MAX_RATE_LIMIT_RETRIES = 5
@@ -41,6 +49,7 @@ class ConfigEntry:
     index: int
     line: str
     digest: str
+    identity_digest: str
     protocol: str
     host: str | None
     port: int | None
@@ -166,11 +175,17 @@ def parse_config(line: str, index: int) -> ConfigEntry:
     transport = first_value(query, "type", "network", "net", default="tcp").lower()
     security = first_value(query, "security", "tls", default="none").lower()
     digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    canonical_identity = semantic_node_identity(raw)
+    identity_payload = json.dumps(
+        canonical_identity, ensure_ascii=False, separators=(",", ":")
+    ) if canonical_identity is not None else digest
+    identity_digest = hashlib.sha256(identity_payload.encode("utf-8")).hexdigest()
 
     return ConfigEntry(
         index=index,
         line=raw,
         digest=digest,
+        identity_digest=identity_digest,
         protocol=protocol,
         host=host,
         port=port,
@@ -354,6 +369,100 @@ def save_posted_hashes(path: Path, hashes: set[str]) -> None:
     temporary.replace(path)
 
 
+def load_recent_history(path: Path) -> list[dict]:
+    """Load the chronological rolling history of the last confirmed Telegram posts.
+
+    Only one-way hashes and Telegram message metadata are stored; raw share links
+    and authentication material never enter this history file.
+    """
+    if not path.is_file():
+        return []
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"Telegram recent-publication history is unreadable: {type(exc).__name__}") from None
+
+    if not isinstance(payload, dict) or payload.get("version") != 1:
+        raise ValueError("Telegram recent-publication history has an unsupported format")
+    items = payload.get("items")
+    if not isinstance(items, list):
+        raise ValueError("Telegram recent-publication history is missing its items list")
+
+    normalized: list[dict] = []
+    for item in items:
+        if not isinstance(item, dict):
+            raise ValueError("Telegram recent-publication history contains an invalid record")
+        identity_hash = str(item.get("identity_sha256", "")).lower()
+        config_hash = str(item.get("config_sha256", "")).lower()
+        if not re.fullmatch(r"[0-9a-f]{64}", identity_hash):
+            raise ValueError("Telegram recent-publication history contains an invalid node fingerprint")
+        if not re.fullmatch(r"[0-9a-f]{64}", config_hash):
+            raise ValueError("Telegram recent-publication history contains an invalid config fingerprint")
+        message_id = item.get("message_id")
+        if message_id is not None and (
+            isinstance(message_id, bool) or not isinstance(message_id, int) or message_id < 0
+        ):
+            raise ValueError("Telegram recent-publication history contains an invalid message ID")
+        published_at = item.get("published_at")
+        if not isinstance(published_at, str) or not published_at:
+            raise ValueError("Telegram recent-publication history contains an invalid timestamp")
+        normalized.append({
+            "identity_sha256": identity_hash,
+            "config_sha256": config_hash,
+            "message_id": message_id,
+            "published_at": published_at,
+        })
+    return normalized[-RECENT_HISTORY_LIMIT:]
+
+
+def save_recent_history(path: Path, history: list[dict]) -> None:
+    """Atomically persist only the ten most recently confirmed publications."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "version": 1,
+        "limit": RECENT_HISTORY_LIMIT,
+        "items": history[-RECENT_HISTORY_LIMIT:],
+    }
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    temporary.replace(path)
+
+
+def select_candidates(
+    entries: list[ConfigEntry],
+    posted: set[str],
+    recent_history: list[dict],
+) -> tuple[list[ConfigEntry], dict[str, int]]:
+    """Filter exact historical deliveries, recent semantic duplicates and same-run duplicates."""
+    recent_identities = {
+        item["identity_sha256"] for item in recent_history
+        if isinstance(item, dict) and isinstance(item.get("identity_sha256"), str)
+    }
+    seen_this_run: set[str] = set()
+    candidates: list[ConfigEntry] = []
+    skipped = {"already_posted": 0, "recent_history": 0, "same_run": 0}
+
+    for entry in entries:
+        identity = entry.identity_digest
+        if identity in seen_this_run:
+            skipped["same_run"] += 1
+            continue
+        seen_this_run.add(identity)
+
+        if entry.digest in posted:
+            skipped["already_posted"] += 1
+            continue
+        if identity in recent_identities:
+            skipped["recent_history"] += 1
+            continue
+        candidates.append(entry)
+
+    return candidates, skipped
+
+
 def mark_state_changed() -> None:
     output_path = os.environ.get("GITHUB_OUTPUT", "").strip()
     if output_path:
@@ -430,8 +539,8 @@ def telegram_call(
     raise RuntimeError(f"Telegram {method} exhausted its retry budget")
 
 
-def send_entry_message(token: str, chat_id: str, message: str) -> None:
-    telegram_call(
+def send_entry_message(token: str, chat_id: str, message: str) -> int | None:
+    result = telegram_call(
         token,
         "sendMessage",
         {
@@ -441,6 +550,9 @@ def send_entry_message(token: str, chat_id: str, message: str) -> None:
             "disable_web_page_preview": "true",
         },
     )
+    message = result.get("result", {}).get("message_id")
+    return message if isinstance(message, int) and not isinstance(message, bool) else None
+
 
 def publish_entries(
     token: str,
@@ -448,6 +560,8 @@ def publish_entries(
     entries: list[ConfigEntry],
     posted: set[str],
     state_path: Path,
+    recent_history: list[dict],
+    recent_state_path: Path,
     *,
     sender=send_entry_message,
     pause=time.sleep,
@@ -459,7 +573,19 @@ def publish_entries(
         flush=True,
     )
     for index, entry in enumerate(entries):
-        sender(token, chat_id, build_entry_message(entry))
+        message_id = sender(token, chat_id, build_entry_message(entry))
+        recent_history.append({
+            "identity_sha256": entry.identity_digest,
+            "config_sha256": entry.digest,
+            "message_id": message_id if isinstance(message_id, int) and not isinstance(message_id, bool) else None,
+            "published_at": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+        })
+        del recent_history[:-RECENT_HISTORY_LIMIT]
+        # Persist the semantic recent-node guard before the legacy exact-link ledger.
+        # If a later local write fails, the history-persistence step still has the
+        # primary duplicate-prevention record available.
+        save_recent_history(recent_state_path, recent_history)
+        state_changed()
         posted.add(entry.digest)
         save_posted_hashes(state_path, posted)
         state_changed()
@@ -555,11 +681,15 @@ def self_test() -> None:
 
     with TemporaryDirectory() as directory:
         state = Path(directory) / "state" / "posted.sha256"
+        recent_state = Path(directory) / "state" / "recent.json"
+        recent_history: list[dict] = []
         assert load_posted_hashes(state) == set()
+        assert load_recent_history(recent_state) == []
         save_posted_hashes(state, {entry.digest})
         assert load_posted_hashes(state) == {entry.digest}
         verified = Path(directory) / "verified.txt"
-        verified.write_text(sample + "\n\n" + sample + "&tag=other\n", encoding="utf-8")
+        second_endpoint = sample.replace("example.com", "other.example.com")
+        verified.write_text(sample + "\n\n" + second_endpoint + "\n", encoding="utf-8")
         parsed_entries = read_entries(verified)
         assert len(parsed_entries) == 2
         sent_messages: list[str] = []
@@ -570,6 +700,8 @@ def self_test() -> None:
             parsed_entries,
             set(),
             state,
+            recent_history,
+            recent_state,
             sender=lambda _token, _chat_id, message: sent_messages.append(message),
             pause=delays.append,
             state_changed=lambda: None,
@@ -580,9 +712,46 @@ def self_test() -> None:
                    for item, message in zip(parsed_entries, sent_messages))
         assert delays == [MESSAGE_INTERVAL_SECONDS]
         assert len(load_posted_hashes(state)) == len(parsed_entries)
+        assert len(load_recent_history(recent_state)) == len(parsed_entries)
+        assert len(recent_history) == len(parsed_entries)
+
+        # The publication identity is the same normalized endpoint + port + secure auth
+        # used by FastNodes validation, not the exact share-link string.
+        relabelled = parse_config(sample.replace("Lauterbourg", "Paris"), 3)
+        different_endpoint = parse_config(second_endpoint, 4)
+        assert relabelled.digest != entry.digest
+        assert relabelled.identity_digest == entry.identity_digest
+        assert different_endpoint.identity_digest != entry.identity_digest
+        recent_stub = [{
+            "identity_sha256": entry.identity_digest,
+            "config_sha256": entry.digest,
+            "message_id": 123,
+            "published_at": "2026-12-16T00:00:00Z",
+        }]
+        selected, skips = select_candidates(
+            [relabelled, different_endpoint, different_endpoint],
+            set(), recent_stub,
+        )
+        assert len(selected) == 1 and selected[0].identity_digest == different_endpoint.identity_digest
+        assert skips == {"already_posted": 0, "recent_history": 1, "same_run": 1}
+
+        # The rolling state contains only the latest ten successful publications.
+        rolling = Path(directory) / "state" / "rolling.json"
+        records = [{
+            "identity_sha256": hashlib.sha256(f"identity-{n}".encode()).hexdigest(),
+            "config_sha256": hashlib.sha256(f"config-{n}".encode()).hexdigest(),
+            "message_id": n,
+            "published_at": f"2026-12-16T00:00:{n:02d}Z",
+        } for n in range(12)]
+        save_recent_history(rolling, records)
+        loaded_rolling = load_recent_history(rolling)
+        assert len(loaded_rolling) == RECENT_HISTORY_LIMIT
+        assert [item["message_id"] for item in loaded_rolling] == list(range(2, 12))
 
         # A failed second post must leave the first post checkpointed for safe resume.
         partial_state = Path(directory) / "state" / "partial.sha256"
+        partial_recent_state = Path(directory) / "state" / "partial-recent.json"
+        partial_history: list[dict] = []
         calls = 0
         def fail_second_post(_token, _chat_id, _message):
             nonlocal calls
@@ -592,7 +761,8 @@ def self_test() -> None:
         try:
             publish_entries(
                 "test-token", "@test-channel", parsed_entries, set(),
-                partial_state, sender=fail_second_post, pause=lambda _seconds: None,
+                partial_state, partial_history, partial_recent_state,
+                sender=fail_second_post, pause=lambda _seconds: None,
                 state_changed=lambda: None,
             )
         except RuntimeError as exc:
@@ -600,6 +770,7 @@ def self_test() -> None:
         else:
             raise AssertionError("publisher must propagate a failed post")
         assert len(load_posted_hashes(partial_state)) == 1
+        assert len(load_recent_history(partial_recent_state)) == 1
 
     # Telegram's explicit 429 retry_after is honored; ambiguous network failures
     # are not retried because the API may already have accepted the post.
@@ -632,6 +803,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path("sub"))
     parser.add_argument("--state", type=Path, default=STATE_DEFAULT)
+    parser.add_argument("--recent-state", type=Path, default=RECENT_STATE_DEFAULT)
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
 
@@ -652,7 +824,17 @@ def main() -> int:
         return 0
 
     posted = load_posted_hashes(args.state)
-    candidates = entries if not posted else [entry for entry in entries if entry.digest not in posted]
+    recent_history = load_recent_history(args.recent_state)
+    candidates, skipped = select_candidates(entries, posted, recent_history)
+    skipped_total = sum(skipped.values())
+    if skipped_total:
+        print(
+            "Telegram: skipped "
+            f"{skipped['already_posted']} previously delivered exact link(s), "
+            f"{skipped['recent_history']} node(s) in the latest-{RECENT_HISTORY_LIMIT} history, "
+            f"and {skipped['same_run']} duplicate(s) in this snapshot.",
+            flush=True,
+        )
     if not candidates:
         print("Telegram publishing skipped: no newly eligible verified configurations.")
         return 0
@@ -662,7 +844,10 @@ def main() -> int:
         flush=True,
     )
     enrich_entries(candidates)
-    publish_entries(token, chat_id, candidates, posted, args.state)
+    publish_entries(
+        token, chat_id, candidates, posted, args.state,
+        recent_history, args.recent_state,
+    )
     print(
         f"Published {len(candidates)} configuration(s), one copyable config per Telegram message.",
         flush=True,

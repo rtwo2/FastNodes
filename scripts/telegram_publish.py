@@ -725,18 +725,18 @@ def self_test() -> None:
         ]
         assert skips == {"already_posted": 0, "recent_runs": 1, "same_run": 1}
 
-        # The history holds ten successful run snapshots, not ten individual messages.
+        # The history holds the 48 most recent successful run snapshots.
         rolling = Path(directory) / "state" / "rolling.json"
         records = [{
             "run_id": str(n),
             "completed_at": f"2026-12-16T00:00:{n:02d}Z",
             "configs": [f"config-{n}"],
-        } for n in range(12)]
+        } for n in range(52)]
         save_recent_runs(rolling, records)
         loaded_rolling = load_recent_runs(rolling)
         assert len(loaded_rolling) == RECENT_HISTORY_LIMIT
         assert [item["run_id"] for item in loaded_rolling] == [
-            str(n) for n in range(2, 12)
+            str(n) for n in range(4, 52)
         ]
 
         # A successful run with no new posts is still recorded as the latest run.

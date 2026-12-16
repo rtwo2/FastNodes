@@ -292,6 +292,7 @@ You can follow each collection in the [Actions workflow](https://github.com/rtwo
 | [`source-health-trends.csv`](https://github.com/rtwo2/FastNodes/blob/outputs/sub/diagnostics/source-health-trends.csv) | Source health across recent runs, including last-seen time and whether each feed is still in the current source list |
 | [`ranking-calibration-summary.csv`](https://github.com/rtwo2/FastNodes/blob/outputs/sub/diagnostics/ranking-calibration-summary.csv) | How previous score bands performed in later Xray checks |
 | [`verification-status.csv.gz`](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/diagnostics/verification-status.csv.gz) | Candidate-level evidence, test status, and ranking details |
+| [`verified-latency.csv`](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/diagnostics/verified-latency.csv) | Full Xray round-trip time for each current-run verified config, keyed by the SHA-256 of its exact share link |
 
 Diagnostics help with manual review. A flagged source is not automatically removed, and ranking weights are not automatically changed just because a report finds an anomaly.
 

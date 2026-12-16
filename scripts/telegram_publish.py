@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import base64
 import concurrent.futures
+import csv
 import hashlib
 import html
 import ipaddress
@@ -50,6 +51,7 @@ class ConfigEntry:
     city: str
     country_flag: str
     ip_family: str
+    xray_rtt_ms: int | None = None
     dns_families: str = ""
     tcp_connect_family: str = ""
     tcp_connect_ms: int | None = None
@@ -305,19 +307,21 @@ def entry_html(entry: ConfigEntry) -> str:
 
     lines.append("✅ <b>FULL XRAY VERIFIED</b>")
 
-    if entry.ip_family:
-        lines.append(f"🌐 <b>Endpoint</b> · {html.escape(entry.ip_family)}")
-    elif entry.dns_families:
-        lines.append(f"🌐 <b>DNS</b> · {html.escape(entry.dns_families)}")
-
-    if entry.tcp_connect_ms is not None:
+    if entry.xray_rtt_ms is not None:
+        lines.append(f"⚡ <b>Xray RTT</b> · {entry.xray_rtt_ms} ms")
+    elif entry.tcp_connect_ms is not None:
         via = (
             f" via {html.escape(entry.tcp_connect_family)}"
             if entry.tcp_connect_family else ""
         )
-        lines.append(
-            f"⚡ <b>Runner TCP</b> · {entry.tcp_connect_ms} ms{via}"
-        )
+        lines.append(f"⚡ <b>Runner TCP</b> · {entry.tcp_connect_ms} ms{via}")
+    else:
+        lines.append("⚡ <b>Xray RTT</b> · not recorded")
+
+    if entry.ip_family:
+        lines.append(f"🌐 <b>Endpoint</b> · {html.escape(entry.ip_family)}")
+    elif entry.dns_families:
+        lines.append(f"🌐 <b>DNS</b> · {html.escape(entry.dns_families)}")
 
     lines.extend([
         "",
@@ -523,6 +527,64 @@ def publish_entries(
             pause(MESSAGE_INTERVAL_SECONDS)
 
 
+def load_xray_latency_sidecar(path: Path, entries: list[ConfigEntry]) -> None:
+    """Attach current-run full Xray round-trip timings to their exact config lines."""
+    if not path.exists():
+        print(
+            "Telegram: Xray RTT sidecar is absent; this is an older output snapshot. "
+            "Only the legacy runner TCP fallback can be shown.",
+            flush=True,
+        )
+        return
+    if not path.is_file():
+        raise ValueError("Xray RTT sidecar path is not a regular file")
+
+    measurements: dict[str, int] = {}
+    try:
+        with path.open("r", encoding="utf-8", newline="") as stream:
+            reader = csv.DictReader(stream)
+            if reader.fieldnames != ["config_sha256", "xray_rtt_ms"]:
+                raise ValueError("Xray RTT sidecar has an unexpected CSV header")
+            for line_number, row in enumerate(reader, start=2):
+                digest = (row.get("config_sha256") or "").strip().lower()
+                raw_latency = (row.get("xray_rtt_ms") or "").strip()
+                if not re.fullmatch(r"[0-9a-f]{64}", digest):
+                    raise ValueError(
+                        f"Xray RTT sidecar has an invalid config hash at line {line_number}"
+                    )
+                try:
+                    latency = int(raw_latency)
+                except ValueError:
+                    raise ValueError(
+                        f"Xray RTT sidecar has an invalid latency at line {line_number}"
+                    ) from None
+                if latency <= 0:
+                    raise ValueError(
+                        f"Xray RTT sidecar latency must be positive at line {line_number}"
+                    )
+                if digest in measurements:
+                    raise ValueError(
+                        f"Xray RTT sidecar repeats a config hash at line {line_number}"
+                    )
+                measurements[digest] = latency
+    except (OSError, UnicodeError, csv.Error) as exc:
+        raise ValueError(
+            f"Xray RTT sidecar is unreadable: {type(exc).__name__}"
+        ) from None
+
+    expected = {entry.digest for entry in entries}
+    missing = expected - measurements.keys()
+    extra = measurements.keys() - expected
+    if missing or extra:
+        raise ValueError(
+            "Xray RTT sidecar does not match verified.txt "
+            f"(missing={len(missing)}, extra={len(extra)})"
+        )
+
+    for entry in entries:
+        entry.xray_rtt_ms = measurements[entry.digest]
+
+
 def read_entries(verified_path: Path) -> list[ConfigEntry]:
     if not verified_path.is_file():
         raise FileNotFoundError(f"Required verified feed not found: {verified_path}")
@@ -533,7 +595,10 @@ def read_entries(verified_path: Path) -> list[ConfigEntry]:
             "Verified feed is not valid UTF-8; refusing to publish altered configuration text"
         ) from None
     lines = [line.strip() for line in raw_lines if line.strip()]
-    return [parse_config(line, index) for index, line in enumerate(lines, start=1)]
+    entries = [parse_config(line, index) for index, line in enumerate(lines, start=1)]
+    latency_path = verified_path.parent / "diagnostics" / "verified-latency.csv"
+    load_xray_latency_sidecar(latency_path, entries)
+    return entries
 
 
 def self_test() -> None:

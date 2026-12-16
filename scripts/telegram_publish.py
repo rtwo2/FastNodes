@@ -546,6 +546,10 @@ def load_xray_latency_sidecar(path: Path, entries: list[ConfigEntry]) -> None:
             if reader.fieldnames != ["config_sha256", "xray_rtt_ms"]:
                 raise ValueError("Xray RTT sidecar has an unexpected CSV header")
             for line_number, row in enumerate(reader, start=2):
+                if None in row:
+                    raise ValueError(
+                        f"Xray RTT sidecar has extra CSV fields at line {line_number}"
+                    )
                 digest = (row.get("config_sha256") or "").strip().lower()
                 raw_latency = (row.get("xray_rtt_ms") or "").strip()
                 if not re.fullmatch(r"[0-9a-f]{64}", digest):

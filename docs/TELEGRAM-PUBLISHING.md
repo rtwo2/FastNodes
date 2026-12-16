@@ -43,13 +43,13 @@ Existing channel posts are not edited when the layout changes. The compact forma
 
 ### Recent publishing-run history
 
-FastNodes also keeps the configurations sent in each of the **48 most recent successful Telegram publishing runs** in `state/telegram-publish-history-v1.json` on the `telegram-state` branch.
+FastNodes keeps the configurations sent in each of the **48 most recent successful Telegram publishing runs** in `state/telegram-publish-history-v1.json` on the `telegram-state` branch. With the publishing workflow running hourly, this covers roughly the previous two days.
 
-Before publishing a new verified snapshot, it skips exact configuration links found in those ten run snapshots. After a successful run, it adds a new snapshot containing the configurations actually posted. A successful run with no new posts is recorded too, with an empty config list. Failed publishing runs are not added to the ten-run history.
+Before publishing a new verified snapshot, it skips exact configuration links found in those 48 run snapshots. After a successful run, it adds a snapshot containing the configurations actually posted. A successful run with no posts is recorded too, with an empty config list. Failed publishing runs are not added to the history.
 
-Matching here is by the exact configuration text. This does not add or change FastNodes' node-identity or collection deduplication rules.
+Matching is by exact configuration text. This does not add or change FastNodes' node-identity or collection deduplication rules.
 
-The existing all-time exact-link delivery ledger remains in place as the protection against reposting a previously delivered identical link. The new run history separately preserves the last ten successful batches and is updated after every successful publishing run.
+The existing all-time exact-link delivery ledger remains in place as the long-term protection against reposting an identical link. The run history separately remembers the last 48 successful batches and is updated after every successful publishing run.
 
 ## Per-config information
 

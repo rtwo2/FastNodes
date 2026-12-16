@@ -30,7 +30,7 @@ from pathlib import Path
 TELEGRAM_API = "https://api.telegram.org"
 STATE_DEFAULT = Path("state/telegram-posted-config-messages-v2.sha256")
 RECENT_STATE_DEFAULT = Path("state/telegram-publish-history-v1.json")
-RECENT_HISTORY_LIMIT = 10
+RECENT_HISTORY_LIMIT = 48
 MAX_MESSAGE_UNITS = 3700
 MESSAGE_INTERVAL_SECONDS = 3.2
 MAX_RATE_LIMIT_RETRIES = 5

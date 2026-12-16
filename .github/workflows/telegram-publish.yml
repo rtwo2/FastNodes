@@ -78,21 +78,21 @@ jobs:
           git -C "$WORKTREE" config user.email "actions@github.com"
           git -C "$WORKTREE" add -f "$STATE_FILE"
           if git -C "$WORKTREE" diff --cached --quiet; then
-            echo "Telegram publishing history is already current."
+            echo "Telegram delivery ledger is already current."
             exit 0
           fi
           git -C "$WORKTREE" commit -m "Update Telegram delivery ledger"
 
           for attempt in 1 2 3; do
             if git -C "$WORKTREE" push origin HEAD:refs/heads/telegram-state; then
-              echo "Telegram publishing history persisted."
+              echo "Telegram delivery ledger persisted."
               exit 0
             fi
             git -C "$WORKTREE" fetch --no-tags origin refs/heads/telegram-state:refs/remotes/origin/telegram-state
             git -C "$WORKTREE" rebase refs/remotes/origin/telegram-state
           done
 
-          echo "::error::Could not persist Telegram delivery history after three attempts."
+          echo "::error::Could not persist Telegram delivery ledger after three attempts."
           exit 1
 
       - name: Report publisher failure after saving partial progress

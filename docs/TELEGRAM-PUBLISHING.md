@@ -37,7 +37,7 @@ Only exact share-link lines not already recorded by the Telegram delivery ledger
 
 Posts are paced conservatively. Progress is written to the Actions log every 25 confirmed messages.
 
-The delivery ledger is stored on the dedicated `telegram-state` branch at `state/telegram-posted-config-messages-v2.sha256`. It is intentionally separate from the `outputs` branch: collection output publication and Telegram state updates therefore do not overwrite each other's changes. The existing message-only ledger was migrated with its 280 confirmed entries; hashes from the old TXT/CSV document publishing are not used as message-delivery evidence.
+The delivery ledger is stored on the dedicated `telegram-state` branch at `state/telegram-posted-config-messages-v2.sha256`. It is intentionally separate from the `outputs` branch: collection output publication and Telegram state updates therefore do not overwrite each other's changes. The existing message-only ledger retains previously confirmed exact-link deliveries; hashes from the old TXT/CSV document publishing are not used as message-delivery evidence.
 
 Existing channel posts are not edited when the layout changes. The compact format applies to newly published messages; already confirmed configurations remain in the delivery ledger and are not reposted just to change their appearance.
 

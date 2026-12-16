@@ -41,21 +41,15 @@ The delivery ledger is stored on the dedicated `telegram-state` branch at `state
 
 Existing channel posts are not edited when the layout changes. The compact format applies to newly published messages; already confirmed configurations remain in the delivery ledger and are not reposted just to change their appearance.
 
-The message-only ledger is only for Telegram delivery idempotency. It does not participate in or change FastNodes' normalized server/IP + port + secure-authentication node identity or source-priority deduplication.
+### Recent publishing-run history
 
-### Recent-node duplicate protection
+FastNodes also keeps the configurations sent in each of the **10 most recent successful Telegram publishing runs** in `state/telegram-publish-history-v1.json` on the `telegram-state` branch.
 
-In addition to the exact-link delivery ledger, the publisher keeps a chronological rolling history of the **10 most recently confirmed Telegram posts** at `state/telegram-recent-published-v1.json` on the dedicated `telegram-state` branch. Each record contains a one-way node-identity fingerprint, the exact-link fingerprint, Telegram message ID when returned, and UTC publication time. Raw share links and authentication material are not stored in this history file.
+Before publishing a new verified snapshot, it skips exact configuration links found in those ten run snapshots. After a successful run, it adds a new snapshot containing the configurations actually posted. A successful run with no new posts is recorded too, with an empty config list. Failed publishing runs are not added to the ten-run history.
 
-Before posting, the publisher:
-- Blocks exact share links already present in the long-lived delivery ledger.
-- Blocks a node whose normalized identity appears in the latest 10 successful publications, even when its label, transport, SNI, path, or URI formatting changed.
-- Removes duplicate node identities from the current snapshot before sending, so the same node cannot be selected twice in a single run.
+Matching here is by the exact configuration text. This does not add or change FastNodes' node-identity or collection deduplication rules.
 
-The recent-history fingerprint uses the same `semantic_node_identity()` implementation as output validation: normalized server/IP + remote port + secure authentication material. It deliberately does not introduce a second FastNodes node-identity policy. Different servers/IPs, ports, or secure authentication material remain separate.
-
-The existing unordered exact-link ledger cannot reveal the publication order or reconstruct canonical node identities for old posts. Therefore the new chronological history starts empty on the first run after deployment and fills from newly confirmed posts; the existing exact-link ledger remains intact and continues protecting all of its recorded configurations.
-
+The existing all-time exact-link delivery ledger remains in place as the protection against reposting a previously delivered identical link. The new run history separately preserves the last ten successful batches and is updated after every successful publishing run.
 
 ## Per-config information
 

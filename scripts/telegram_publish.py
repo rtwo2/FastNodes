@@ -281,43 +281,50 @@ def pretty(value: str) -> str:
 
 
 def location_text(entry: ConfigEntry) -> str:
-    if entry.country and entry.city:
-        return f"{entry.country} · {entry.city}"
-    return entry.country or entry.city
+    """Return a readable city-first location without inventing missing fields."""
+    if entry.city and entry.country:
+        return f"{entry.city}, {entry.country}"
+    return entry.city or entry.country
 
 
 def entry_html(entry: ConfigEntry) -> str:
-    """Render a compact, consistent, copy-friendly post for one verified config."""
+    """Render a modern, compact, copy-friendly post for one verified config."""
     lines: list[str] = []
     location = location_text(entry)
     if location:
         flag = f"{entry.country_flag} " if entry.country_flag else ""
-        lines.append(f"<b>{html.escape(flag + location)}</b>")
+        lines.append(f"📍 <b>{html.escape(flag + location)}</b>")
 
-    headline = " · ".join(
-        item for item in (
-            pretty(entry.protocol),
-            pretty(entry.transport),
-            pretty(entry.security),
-        ) if item
-    )
+    headline = [
+        pretty(value)
+        for value in (entry.protocol, entry.transport, entry.security)
+        if value
+    ]
     if headline:
-        lines.append(f"<b>{html.escape(headline)}</b>")
+        lines.append(" · ".join(f"<code>{html.escape(item)}</code>" for item in headline))
 
-    metadata: list[str] = []
+    lines.append("✅ <b>FULL XRAY VERIFIED</b>")
+
     if entry.ip_family:
-        metadata.append(f"🌐 Endpoint {html.escape(entry.ip_family)}")
+        lines.append(f"🌐 <b>Endpoint</b> · {html.escape(entry.ip_family)}")
     elif entry.dns_families:
-        metadata.append(f"🌐 DNS {html.escape(entry.dns_families)}")
-    if entry.tcp_connect_ms is not None:
-        via = f" via {html.escape(entry.tcp_connect_family)}" if entry.tcp_connect_family else ""
-        metadata.append(f"⚡ Runner TCP {entry.tcp_connect_ms} ms{via}")
-    if metadata:
-        lines.append("  ·  ".join(metadata))
+        lines.append(f"🌐 <b>DNS</b> · {html.escape(entry.dns_families)}")
 
-    lines.append("✅ <b>Xray verified</b>")
-    lines.append("")
-    lines.append(f"<pre><code>{html.escape(entry.line, quote=False)}</code></pre>")
+    if entry.tcp_connect_ms is not None:
+        via = (
+            f" via {html.escape(entry.tcp_connect_family)}"
+            if entry.tcp_connect_family else ""
+        )
+        lines.append(
+            f"⚡ <b>Runner TCP</b> · {entry.tcp_connect_ms} ms{via}"
+        )
+
+    lines.extend([
+        "",
+        "━━━━━━━━━━━━━━━━",
+        "📋 <b>CONFIGURATION</b>",
+        f"<pre><code>{html.escape(entry.line, quote=False)}</code></pre>",
+    ])
     return "\n".join(lines)
 
 
@@ -544,12 +551,27 @@ def self_test() -> None:
     assert entry.country == "France" and entry.city == "Lauterbourg"
     assert entry.country_flag == "🇫🇷"
     formatted = entry_html(entry)
-    assert "🇫🇷 France · Lauterbourg" in formatted
-    assert "<b>VLESS · TCP · REALITY</b>" in formatted
-    assert "✅ <b>Xray verified</b>" in formatted
+    assert "📍 <b>🇫🇷 Lauterbourg, France</b>" in formatted
+    assert "<code>VLESS</code> · <code>TCP</code> · <code>REALITY</code>" in formatted
+    assert "✅ <b>FULL XRAY VERIFIED</b>" in formatted
     assert "<pre><code>" in formatted and "</code></pre>" in formatted
     assert "(GeoIP estimate)" not in formatted
+    assert "━━━━━━━━━━━━━━━━\n📋 <b>CONFIGURATION</b>\n<pre><code>" in formatted
     assert html.escape(sample, quote=False) in formatted
+
+    # The runner TCP measurement is deliberately labelled as a runner-side
+    # handshake, not end-user latency or proxy round-trip time.
+    entry.dns_families = "IPv4 + IPv6"
+    entry.tcp_connect_ms = 168
+    entry.tcp_connect_family = "IPv4"
+    with_connectivity = entry_html(entry)
+    assert "🌐 <b>DNS</b> · IPv4 + IPv6" in with_connectivity
+    assert "⚡ <b>Runner TCP</b> · 168 ms via IPv4" in with_connectivity
+
+    ipv6_endpoint = parse_config(
+        "vless://00000000-0000-4000-8000-000000000000@[2001:4860:4860::8888]:443?security=tls", 4
+    )
+    assert "🌐 <b>Endpoint</b> · IPv6" in entry_html(ipv6_endpoint)
     assert entry.digest == hashlib.sha256(sample.encode()).hexdigest()
 
     vmess_payload = {
@@ -573,7 +595,7 @@ def self_test() -> None:
     assert vmess_entry.transport == "ws" and vmess_entry.security == "tls"
     assert vmess_entry.country == "Germany" and vmess_entry.city == "Frankfurt am Main"
     assert vmess_entry.country_flag == "🇩🇪"
-    assert "🇩🇪 Germany · Frankfurt am Main" in entry_html(vmess_entry)
+    assert "📍 <b>🇩🇪 Frankfurt am Main, Germany</b>" in entry_html(vmess_entry)
 
     udp_entry = parse_config("hysteria2://password@example.com:443#%F0%9F%87%A9%F0%9F%87%AA%20Germany%20-%20Berlin", 3)
     assert udp_entry.protocol == "hysteria2"

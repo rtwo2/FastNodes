@@ -668,12 +668,13 @@ def self_test() -> None:
 
     with TemporaryDirectory() as directory:
         state = Path(directory) / "state" / "posted.sha256"
-        recent_state = Path(directory) / "state" / "recent.json"
-        recent_history: list[dict] = []
+        history_state = Path(directory) / "state" / "history.json"
+        recent_runs: list[dict] = []
         assert load_posted_hashes(state) == set()
-        assert load_recent_history(recent_state) == []
+        assert load_recent_runs(history_state) == []
         save_posted_hashes(state, {entry.digest})
         assert load_posted_hashes(state) == {entry.digest}
+
         verified = Path(directory) / "verified.txt"
         second_endpoint = sample.replace("example.com", "other.example.com")
         verified.write_text(sample + "\n\n" + second_endpoint + "\n", encoding="utf-8")
@@ -687,69 +688,85 @@ def self_test() -> None:
             parsed_entries,
             set(),
             state,
-            recent_history,
-            recent_state,
+            recent_runs,
+            history_state,
             sender=lambda _token, _chat_id, message: sent_messages.append(message),
             pause=delays.append,
             state_changed=lambda: None,
         )
         assert len(sent_messages) == len(parsed_entries)
         assert all(message.count("<pre><code>") == 1 for message in sent_messages)
-        assert all(html.escape(item.line, quote=False) in message
-                   for item, message in zip(parsed_entries, sent_messages))
+        assert all(
+            html.escape(item.line, quote=False) in message
+            for item, message in zip(parsed_entries, sent_messages)
+        )
         assert delays == [MESSAGE_INTERVAL_SECONDS]
         assert len(load_posted_hashes(state)) == len(parsed_entries)
-        assert len(load_recent_history(recent_state)) == len(parsed_entries)
-        assert len(recent_history) == len(parsed_entries)
+        assert len(load_recent_runs(history_state)) == 1
+        assert load_recent_runs(history_state)[0]["configs"] == [
+            item.line for item in parsed_entries
+        ]
 
-        # The publication identity is the same normalized endpoint + port + secure auth
-        # used by FastNodes validation, not the exact share-link string.
+        # Recent-run matching uses the exact config text, with no added node-identity rule.
         relabelled = parse_config(sample.replace("Lauterbourg", "Paris"), 3)
-        different_endpoint = parse_config(second_endpoint, 4)
-        assert relabelled.digest != entry.digest
-        assert relabelled.identity_digest == entry.identity_digest
-        assert different_endpoint.identity_digest != entry.identity_digest
-        recent_stub = [{
-            "identity_sha256": entry.identity_digest,
-            "config_sha256": entry.digest,
-            "message_id": 123,
-            "published_at": "2026-12-16T00:00:00Z",
+        changed_endpoint = parse_config(second_endpoint, 4)
+        prior_run = [{
+            "run_id": "1",
+            "completed_at": "2026-12-16T00:00:00Z",
+            "configs": [entry.line],
         }]
         selected, skips = select_candidates(
-            [relabelled, different_endpoint, different_endpoint],
-            set(), recent_stub,
+            [entry, relabelled, changed_endpoint, changed_endpoint],
+            set(),
+            prior_run,
         )
-        assert len(selected) == 1 and selected[0].identity_digest == different_endpoint.identity_digest
-        assert skips == {"already_posted": 0, "recent_history": 1, "same_run": 1}
+        assert [item.line for item in selected] == [
+            relabelled.line, changed_endpoint.line
+        ]
+        assert skips == {"already_posted": 0, "recent_runs": 1, "same_run": 1}
 
-        # The rolling state contains only the latest ten successful publications.
+        # The history holds ten successful run snapshots, not ten individual messages.
         rolling = Path(directory) / "state" / "rolling.json"
         records = [{
-            "identity_sha256": hashlib.sha256(f"identity-{n}".encode()).hexdigest(),
-            "config_sha256": hashlib.sha256(f"config-{n}".encode()).hexdigest(),
-            "message_id": n,
-            "published_at": f"2026-12-16T00:00:{n:02d}Z",
+            "run_id": str(n),
+            "completed_at": f"2026-12-16T00:00:{n:02d}Z",
+            "configs": [f"config-{n}"],
         } for n in range(12)]
-        save_recent_history(rolling, records)
-        loaded_rolling = load_recent_history(rolling)
+        save_recent_runs(rolling, records)
+        loaded_rolling = load_recent_runs(rolling)
         assert len(loaded_rolling) == RECENT_HISTORY_LIMIT
-        assert [item["message_id"] for item in loaded_rolling] == list(range(2, 12))
+        assert [item["run_id"] for item in loaded_rolling] == [
+            str(n) for n in range(2, 12)
+        ]
 
-        # A failed second post must leave the first post checkpointed for safe resume.
+        # A successful run with no new posts is still recorded as the latest run.
+        record_successful_run(rolling, loaded_rolling, [])
+        assert len(load_recent_runs(rolling)) == RECENT_HISTORY_LIMIT
+        assert load_recent_runs(rolling)[-1]["configs"] == []
+
+        # A failed run must not be added to the successful-run history.
         partial_state = Path(directory) / "state" / "partial.sha256"
-        partial_recent_state = Path(directory) / "state" / "partial-recent.json"
-        partial_history: list[dict] = []
+        partial_history_state = Path(directory) / "state" / "partial-history.json"
+        partial_runs: list[dict] = []
         calls = 0
+
         def fail_second_post(_token, _chat_id, _message):
             nonlocal calls
             calls += 1
             if calls == 2:
                 raise RuntimeError("simulated Telegram failure")
+
         try:
             publish_entries(
-                "test-token", "@test-channel", parsed_entries, set(),
-                partial_state, partial_history, partial_recent_state,
-                sender=fail_second_post, pause=lambda _seconds: None,
+                "test-token",
+                "@test-channel",
+                parsed_entries,
+                set(),
+                partial_state,
+                partial_runs,
+                partial_history_state,
+                sender=fail_second_post,
+                pause=lambda _seconds: None,
                 state_changed=lambda: None,
             )
         except RuntimeError as exc:
@@ -757,7 +774,8 @@ def self_test() -> None:
         else:
             raise AssertionError("publisher must propagate a failed post")
         assert len(load_posted_hashes(partial_state)) == 1
-        assert len(load_recent_history(partial_recent_state)) == 1
+        assert partial_runs == []
+        assert load_recent_runs(partial_history_state) == []
 
     # Telegram's explicit 429 retry_after is honored; ambiguous network failures
     # are not retried because the API may already have accepted the post.

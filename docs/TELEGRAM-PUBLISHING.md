@@ -37,19 +37,9 @@ Only exact share-link lines not already recorded by the Telegram delivery ledger
 
 Posts are paced conservatively. Progress is written to the Actions log every 25 confirmed messages.
 
-The delivery ledger is stored on the dedicated `telegram-state` branch at `state/telegram-posted-config-messages-v2.sha256`. It is intentionally separate from the `outputs` branch: collection output publication and Telegram state updates therefore do not overwrite each other's changes. The existing message-only ledger retains previously confirmed exact-link deliveries; hashes from the old TXT/CSV document publishing are not used as message-delivery evidence.
+The delivery ledger is stored on the dedicated `telegram-state` branch at `state/telegram-posted-config-messages-v2.sha256`. It is intentionally separate from the `outputs` branch: collection output publication and Telegram state updates therefore do not overwrite each other's changes. The message-only ledger retains every previously confirmed exact-link delivery and has no rolling entry limit; hashes from the old TXT/CSV document publishing are not used as message-delivery evidence. It blocks an identical config link, not a different link that may point to the same underlying node.
 
 Existing channel posts are not edited when the layout changes. The compact format applies to newly published messages; already confirmed configurations remain in the delivery ledger and are not reposted just to change their appearance.
-
-### Recent publishing-run history
-
-FastNodes keeps the configurations sent in each of the **48 most recent successful Telegram publishing runs** in `state/telegram-publish-history-v1.json` on the `telegram-state` branch. With the publishing workflow running hourly, this covers roughly the previous two days.
-
-Before publishing a new verified snapshot, it skips exact configuration links found in those 48 run snapshots. After a successful run, it adds a snapshot containing the configurations actually posted. A successful run with no posts is recorded too, with an empty config list. Failed publishing runs are not added to the history.
-
-Matching is by exact configuration text. This does not add or change FastNodes' node-identity or collection deduplication rules.
-
-The existing all-time exact-link delivery ledger remains in place as the long-term protection against reposting an identical link. The run history separately remembers the last 48 successful batches and is updated after every successful publishing run.
 
 ## Per-config information
 
@@ -66,7 +56,7 @@ The existing all-time exact-link delivery ledger remains in place as the long-te
 - An empty `verified.txt` does not seed an empty channel or post a historical fallback.
 - Missing Telegram secrets cause a clear skip; the next configured successful production run performs the initial seed.
 - No new eligible configs means no Telegram post.
-- Telegram API errors do not fail the collection job. Successful messages are recorded individually; the history-persistence step retries its outputs-branch update.
+- Telegram API errors do not fail the collection job. Successful messages are recorded individually; the delivery-ledger persistence step retries its `telegram-state` branch update.
 - CI runs `python3 scripts/telegram_publish.py --self-test`; the self-test makes no network requests.
 - Telegram publishing is a separate workflow with its own 90-minute job budget. A failure there does not change the result of the collection workflow.
 

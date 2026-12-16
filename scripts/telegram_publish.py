@@ -227,7 +227,7 @@ def probe_tcp_connect(entry: ConfigEntry) -> tuple[int | None, str, str]:
         by_family[family].append((family, socktype, proto, sockaddr))
 
     dns_families = format_address_families(public_addresses)
-    if entry.protocol in UDP_ONLY_PROTOCOLS or not entry.port:
+    if entry.xray_rtt_ms is not None or entry.protocol in UDP_ONLY_PROTOCOLS or not entry.port:
         return None, "", dns_families
 
     # Interleave families so many A records cannot consume the bounded probe budget

@@ -1470,7 +1470,7 @@ namespace ProxyCollector.Collector
         internal static async Task WriteVerifiedLatencyReportAsync(
             string path, IReadOnlyList<FinalProxy> verified)
         {
-            var report = new StringBuilder("config_sha256,xray_rtt_ms\\n");
+            var report = new StringBuilder("config_sha256,xray_rtt_ms\n");
             foreach (var proxy in verified)
             {
                 if (!proxy.XrayVerified || proxy.XrayRoundTripMs <= 0)
@@ -1481,7 +1481,7 @@ namespace ProxyCollector.Collector
                     SHA256.HashData(Encoding.UTF8.GetBytes(proxy.Link))).ToLowerInvariant();
                 report.Append(digest).Append(',')
                     .Append(proxy.XrayRoundTripMs.ToString(CultureInfo.InvariantCulture))
-                    .Append('\\n');
+                    .Append('\n');
             }
 
             await File.WriteAllTextAsync(path, report.ToString(), new UTF8Encoding(false));

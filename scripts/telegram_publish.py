@@ -24,10 +24,13 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
 TELEGRAM_API = "https://api.telegram.org"
 STATE_DEFAULT = Path("state/telegram-posted-config-messages-v2.sha256")
+RECENT_STATE_DEFAULT = Path("state/telegram-publish-history-v1.json")
+RECENT_HISTORY_LIMIT = 48
 MAX_MESSAGE_UNITS = 3700
 MESSAGE_INTERVAL_SECONDS = 3.2
 MAX_RATE_LIMIT_RETRIES = 5
@@ -166,7 +169,6 @@ def parse_config(line: str, index: int) -> ConfigEntry:
     transport = first_value(query, "type", "network", "net", default="tcp").lower()
     security = first_value(query, "security", "tls", default="none").lower()
     digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
-
     return ConfigEntry(
         index=index,
         line=raw,
@@ -354,6 +356,109 @@ def save_posted_hashes(path: Path, hashes: set[str]) -> None:
     temporary.replace(path)
 
 
+def load_recent_runs(path: Path) -> list[dict]:
+    """Load the ten most recent successful Telegram publishing-run snapshots."""
+    if not path.is_file():
+        return []
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise ValueError(
+            f"Telegram publishing history is unreadable: {type(exc).__name__}"
+        ) from None
+
+    if not isinstance(payload, dict) or payload.get("version") != 1:
+        raise ValueError("Telegram publishing history has an unsupported format")
+    runs = payload.get("runs")
+    if not isinstance(runs, list):
+        raise ValueError("Telegram publishing history is missing its runs list")
+
+    normalized: list[dict] = []
+    for run in runs:
+        if not isinstance(run, dict):
+            raise ValueError("Telegram publishing history contains an invalid run")
+        run_id = run.get("run_id", "")
+        completed_at = run.get("completed_at")
+        configs = run.get("configs")
+        if not isinstance(run_id, str):
+            raise ValueError("Telegram publishing history contains an invalid run ID")
+        if not isinstance(completed_at, str) or not completed_at:
+            raise ValueError("Telegram publishing history contains an invalid completion time")
+        if not isinstance(configs, list) or any(
+            not isinstance(config, str) or not config for config in configs
+        ):
+            raise ValueError("Telegram publishing history contains an invalid config list")
+        normalized.append({
+            "run_id": run_id,
+            "completed_at": completed_at,
+            "configs": configs,
+        })
+    return normalized[-RECENT_HISTORY_LIMIT:]
+
+
+def save_recent_runs(path: Path, runs: list[dict]) -> None:
+    """Atomically store only the ten most recent successful publishing runs."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "version": 1,
+        "limit": RECENT_HISTORY_LIMIT,
+        "runs": runs[-RECENT_HISTORY_LIMIT:],
+    }
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    temporary.replace(path)
+
+
+def record_successful_run(
+    path: Path,
+    runs: list[dict],
+    published_configs: list[str],
+) -> None:
+    """Append the latest successful run, including an empty run, then trim to ten."""
+    runs.append({
+        "run_id": os.environ.get("GITHUB_RUN_ID", ""),
+        "completed_at": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+        "configs": list(published_configs),
+    })
+    del runs[:-RECENT_HISTORY_LIMIT]
+    save_recent_runs(path, runs)
+
+
+def select_candidates(
+    entries: list[ConfigEntry],
+    posted: set[str],
+    recent_runs: list[dict],
+) -> tuple[list[ConfigEntry], dict[str, int]]:
+    """Skip exact configs already sent and exact configs from the last ten runs."""
+    recent_configs = {
+        config
+        for run in recent_runs
+        for config in run["configs"]
+    }
+    seen_this_run: set[str] = set()
+    candidates: list[ConfigEntry] = []
+    skipped = {"already_posted": 0, "recent_runs": 0, "same_run": 0}
+
+    for entry in entries:
+        if entry.line in seen_this_run:
+            skipped["same_run"] += 1
+            continue
+        seen_this_run.add(entry.line)
+
+        if entry.digest in posted:
+            skipped["already_posted"] += 1
+            continue
+        if entry.line in recent_configs:
+            skipped["recent_runs"] += 1
+            continue
+        candidates.append(entry)
+
+    return candidates, skipped
+
+
 def mark_state_changed() -> None:
     output_path = os.environ.get("GITHUB_OUTPUT", "").strip()
     if output_path:
@@ -442,18 +547,21 @@ def send_entry_message(token: str, chat_id: str, message: str) -> None:
         },
     )
 
+
 def publish_entries(
     token: str,
     chat_id: str,
     entries: list[ConfigEntry],
     posted: set[str],
     state_path: Path,
+    recent_runs: list[dict],
+    recent_state_path: Path,
     *,
     sender=send_entry_message,
     pause=time.sleep,
     state_changed=mark_state_changed,
 ) -> None:
-    """Send and checkpoint each config separately so interrupted runs can resume."""
+    """Publish each config separately; record a run only after all posts succeed."""
     print(
         f"Telegram: publishing {len(entries)} individual configuration message(s).",
         flush=True,
@@ -469,6 +577,11 @@ def publish_entries(
             print(f"Telegram: confirmed {completed}/{len(entries)} posts.", flush=True)
         if completed < len(entries):
             pause(MESSAGE_INTERVAL_SECONDS)
+
+    record_successful_run(
+        recent_state_path, recent_runs, [entry.line for entry in entries]
+    )
+    state_changed()
 
 
 def read_entries(verified_path: Path) -> list[ConfigEntry]:
@@ -555,11 +668,16 @@ def self_test() -> None:
 
     with TemporaryDirectory() as directory:
         state = Path(directory) / "state" / "posted.sha256"
+        history_state = Path(directory) / "state" / "history.json"
+        recent_runs: list[dict] = []
         assert load_posted_hashes(state) == set()
+        assert load_recent_runs(history_state) == []
         save_posted_hashes(state, {entry.digest})
         assert load_posted_hashes(state) == {entry.digest}
+
         verified = Path(directory) / "verified.txt"
-        verified.write_text(sample + "\n\n" + sample + "&tag=other\n", encoding="utf-8")
+        second_endpoint = sample.replace("example.com", "other.example.com")
+        verified.write_text(sample + "\n\n" + second_endpoint + "\n", encoding="utf-8")
         parsed_entries = read_entries(verified)
         assert len(parsed_entries) == 2
         sent_messages: list[str] = []
@@ -570,29 +688,85 @@ def self_test() -> None:
             parsed_entries,
             set(),
             state,
+            recent_runs,
+            history_state,
             sender=lambda _token, _chat_id, message: sent_messages.append(message),
             pause=delays.append,
             state_changed=lambda: None,
         )
         assert len(sent_messages) == len(parsed_entries)
         assert all(message.count("<pre><code>") == 1 for message in sent_messages)
-        assert all(html.escape(item.line, quote=False) in message
-                   for item, message in zip(parsed_entries, sent_messages))
+        assert all(
+            html.escape(item.line, quote=False) in message
+            for item, message in zip(parsed_entries, sent_messages)
+        )
         assert delays == [MESSAGE_INTERVAL_SECONDS]
         assert len(load_posted_hashes(state)) == len(parsed_entries)
+        assert len(load_recent_runs(history_state)) == 1
+        assert load_recent_runs(history_state)[0]["configs"] == [
+            item.line for item in parsed_entries
+        ]
 
-        # A failed second post must leave the first post checkpointed for safe resume.
+        # Recent-run matching uses the exact config text, with no added node-identity rule.
+        relabelled = parse_config(sample.replace("Lauterbourg", "Paris"), 3)
+        changed_endpoint = parse_config(second_endpoint, 4)
+        prior_run = [{
+            "run_id": "1",
+            "completed_at": "2026-12-16T00:00:00Z",
+            "configs": [entry.line],
+        }]
+        selected, skips = select_candidates(
+            [entry, relabelled, changed_endpoint, changed_endpoint],
+            set(),
+            prior_run,
+        )
+        assert [item.line for item in selected] == [
+            relabelled.line, changed_endpoint.line
+        ]
+        assert skips == {"already_posted": 0, "recent_runs": 1, "same_run": 1}
+
+        # The history holds the 48 most recent successful run snapshots.
+        rolling = Path(directory) / "state" / "rolling.json"
+        records = [{
+            "run_id": str(n),
+            "completed_at": f"2026-12-16T00:00:{n:02d}Z",
+            "configs": [f"config-{n}"],
+        } for n in range(52)]
+        save_recent_runs(rolling, records)
+        loaded_rolling = load_recent_runs(rolling)
+        assert len(loaded_rolling) == RECENT_HISTORY_LIMIT
+        assert [item["run_id"] for item in loaded_rolling] == [
+            str(n) for n in range(4, 52)
+        ]
+
+        # A successful run with no new posts is still recorded as the latest run.
+        record_successful_run(rolling, loaded_rolling, [])
+        assert len(load_recent_runs(rolling)) == RECENT_HISTORY_LIMIT
+        assert load_recent_runs(rolling)[-1]["configs"] == []
+
+        # A failed run must not be added to the successful-run history.
         partial_state = Path(directory) / "state" / "partial.sha256"
+        partial_history_state = Path(directory) / "state" / "partial-history.json"
+        partial_runs: list[dict] = []
         calls = 0
+
         def fail_second_post(_token, _chat_id, _message):
             nonlocal calls
             calls += 1
             if calls == 2:
                 raise RuntimeError("simulated Telegram failure")
+
         try:
             publish_entries(
-                "test-token", "@test-channel", parsed_entries, set(),
-                partial_state, sender=fail_second_post, pause=lambda _seconds: None,
+                "test-token",
+                "@test-channel",
+                parsed_entries,
+                set(),
+                partial_state,
+                partial_runs,
+                partial_history_state,
+                sender=fail_second_post,
+                pause=lambda _seconds: None,
                 state_changed=lambda: None,
             )
         except RuntimeError as exc:
@@ -600,6 +774,8 @@ def self_test() -> None:
         else:
             raise AssertionError("publisher must propagate a failed post")
         assert len(load_posted_hashes(partial_state)) == 1
+        assert partial_runs == []
+        assert load_recent_runs(partial_history_state) == []
 
     # Telegram's explicit 429 retry_after is honored; ambiguous network failures
     # are not retried because the API may already have accepted the post.
@@ -632,6 +808,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path("sub"))
     parser.add_argument("--state", type=Path, default=STATE_DEFAULT)
+    parser.add_argument("--recent-state", type=Path, default=RECENT_STATE_DEFAULT)
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
 
@@ -647,14 +824,28 @@ def main() -> int:
 
     verified_path = args.root / "verified.txt"
     entries = read_entries(verified_path)
+    recent_runs = load_recent_runs(args.recent_state)
+
     if not entries:
-        print("Telegram publishing skipped: verified.txt has no current-run Xray-verified entries.")
+        print("Telegram publishing completed: verified.txt has no current-run Xray-verified entries.")
+        record_successful_run(args.recent_state, recent_runs, [])
+        mark_state_changed()
         return 0
 
     posted = load_posted_hashes(args.state)
-    candidates = entries if not posted else [entry for entry in entries if entry.digest not in posted]
+    candidates, skipped = select_candidates(entries, posted, recent_runs)
+    if any(skipped.values()):
+        print(
+            "Telegram: skipped "
+            f"{skipped['already_posted']} previously published config(s), "
+            f"{skipped['recent_runs']} config(s) found in the previous {RECENT_HISTORY_LIMIT} successful run(s), "
+            f"and {skipped['same_run']} duplicate line(s) in this snapshot.",
+            flush=True,
+        )
     if not candidates:
-        print("Telegram publishing skipped: no newly eligible verified configurations.")
+        print("Telegram publishing completed: no new eligible configs.")
+        record_successful_run(args.recent_state, recent_runs, [])
+        mark_state_changed()
         return 0
 
     print(
@@ -662,7 +853,10 @@ def main() -> int:
         flush=True,
     )
     enrich_entries(candidates)
-    publish_entries(token, chat_id, candidates, posted, args.state)
+    publish_entries(
+        token, chat_id, candidates, posted, args.state,
+        recent_runs, args.recent_state,
+    )
     print(
         f"Published {len(candidates)} configuration(s), one copyable config per Telegram message.",
         flush=True,

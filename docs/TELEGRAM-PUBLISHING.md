@@ -37,11 +37,19 @@ Only exact share-link lines not already recorded by the Telegram delivery ledger
 
 Posts are paced conservatively. Progress is written to the Actions log every 25 confirmed messages.
 
-The delivery ledger is stored on the dedicated `telegram-state` branch at `state/telegram-posted-config-messages-v2.sha256`. It is intentionally separate from the `outputs` branch: collection output publication and Telegram state updates therefore do not overwrite each other's changes. The existing message-only ledger was migrated with its 280 confirmed entries; hashes from the old TXT/CSV document publishing are not used as message-delivery evidence.
+The delivery ledger is stored on the dedicated `telegram-state` branch at `state/telegram-posted-config-messages-v2.sha256`. It is intentionally separate from the `outputs` branch: collection output publication and Telegram state updates therefore do not overwrite each other's changes. The existing message-only ledger retains previously confirmed exact-link deliveries; hashes from the old TXT/CSV document publishing are not used as message-delivery evidence.
 
 Existing channel posts are not edited when the layout changes. The compact format applies to newly published messages; already confirmed configurations remain in the delivery ledger and are not reposted just to change their appearance.
 
-The message-only ledger is only for Telegram delivery idempotency. It does not participate in or change FastNodes' normalized server/IP + port + secure-authentication node identity or source-priority deduplication.
+### Recent publishing-run history
+
+FastNodes keeps the configurations sent in each of the **48 most recent successful Telegram publishing runs** in `state/telegram-publish-history-v1.json` on the `telegram-state` branch. With the publishing workflow running hourly, this covers roughly the previous two days.
+
+Before publishing a new verified snapshot, it skips exact configuration links found in those 48 run snapshots. After a successful run, it adds a snapshot containing the configurations actually posted. A successful run with no posts is recorded too, with an empty config list. Failed publishing runs are not added to the history.
+
+Matching is by exact configuration text. This does not add or change FastNodes' node-identity or collection deduplication rules.
+
+The existing all-time exact-link delivery ledger remains in place as the long-term protection against reposting an identical link. The run history separately remembers the last 48 successful batches and is updated after every successful publishing run.
 
 ## Per-config information
 

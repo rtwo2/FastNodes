@@ -21,13 +21,16 @@ Every eligible line from the current `sub/verified.txt` snapshot is sent as a se
 
 ### Message layout
 
-Each post uses the same compact layout:
+Each post uses a consistent, compact card-style layout:
 
-- Country flag and estimated country/city, when present in the collector's remark.
-- Protocol, transport, and security, such as `VLESS · WS · REALITY`.
-- Available IP family and runner-side TCP connect time.
-- A concise `Xray verified` status.
-- Exactly one complete share link in a preformatted code block for easy copying.
+- A location pin, country flag, and city-first estimated location, when present in the collector's remark.
+- Protocol, transport, and security as compact inline tags, such as `VLESS · WS · REALITY`.
+- A prominent `FULL XRAY VERIFIED` status.
+- Endpoint IP family for literal IPs, or public DNS families for hostnames.
+- Runner-side TCP handshake time and the address family used, when available.
+- A divider and a clearly labelled `CONFIGURATION` section containing exactly one complete share link in a preformatted code block for easy copying.
+
+The message remains text-only and one config per post.
 
 The flag is taken from the collector-generated location remark; it is not guessed from a hostname. Missing location or connectivity metadata is omitted rather than invented.
 

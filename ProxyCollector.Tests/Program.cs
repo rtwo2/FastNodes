@@ -732,7 +732,9 @@ internal static class Program
                 NodeId = "verification-node",
                 Proto = "vless",
                 Host = "example.net",
-                Port = "443"
+                Port = "443",
+                XrayVerified = true,
+                XrayRoundTripMs = 137
             };
             CollectorType.WriteVerificationReportAsync(
                 verificationReportPath,
@@ -746,10 +748,12 @@ internal static class Program
             using var reportReader = new StreamReader(gzipReport);
             string? reportHeader = reportReader.ReadLine();
             string? reportRow = reportReader.ReadLine();
-            Checks.That(reportHeader?.StartsWith("diagnostic_rank,node_id,host,port", StringComparison.Ordinal) == true,
-                "verification diagnostics are written as a readable gzip-compressed CSV");
-            Checks.That(reportRow?.Contains("\"verification-node\"", StringComparison.Ordinal) == true,
-                "compressed verification diagnostics preserve candidate rows");
+            Checks.That(reportHeader?.StartsWith("diagnostic_rank,node_id,host,port", StringComparison.Ordinal) == true &&
+                        reportHeader.Contains("xray_round_trip_ms", StringComparison.Ordinal),
+                "verification diagnostics are written as a readable gzip CSV with the Xray RTT column");
+            Checks.That(reportRow?.Contains("\"verification-node\"", StringComparison.Ordinal) == true &&
+                        reportRow.Contains(",137,", StringComparison.Ordinal),
+                "compressed verification diagnostics preserve candidate rows and their Xray RTT");
         }
         finally
         {

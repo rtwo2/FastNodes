@@ -43,6 +43,20 @@ Existing channel posts are not edited when the layout changes. The compact forma
 
 The message-only ledger is only for Telegram delivery idempotency. It does not participate in or change FastNodes' normalized server/IP + port + secure-authentication node identity or source-priority deduplication.
 
+### Recent-node duplicate protection
+
+In addition to the exact-link delivery ledger, the publisher keeps a chronological rolling history of the **10 most recently confirmed Telegram posts** at `state/telegram-recent-published-v1.json` on the dedicated `telegram-state` branch. Each record contains a one-way node-identity fingerprint, the exact-link fingerprint, Telegram message ID when returned, and UTC publication time. Raw share links and authentication material are not stored in this history file.
+
+Before posting, the publisher:
+- Blocks exact share links already present in the long-lived delivery ledger.
+- Blocks a node whose normalized identity appears in the latest 10 successful publications, even when its label, transport, SNI, path, or URI formatting changed.
+- Removes duplicate node identities from the current snapshot before sending, so the same node cannot be selected twice in a single run.
+
+The recent-history fingerprint uses the same `semantic_node_identity()` implementation as output validation: normalized server/IP + remote port + secure authentication material. It deliberately does not introduce a second FastNodes node-identity policy. Different servers/IPs, ports, or secure authentication material remain separate.
+
+The existing unordered exact-link ledger cannot reveal the publication order or reconstruct canonical node identities for old posts. Therefore the new chronological history starts empty on the first run after deployment and fills from newly confirmed posts; the existing exact-link ledger remains intact and continues protecting all of its recorded configurations.
+
+
 ## Per-config information
 
 - **GeoIP:** country/city is extracted from the collector-generated config remark. These are database estimates of the advertised endpoint's network location, not proof of the server's physical location. Unknown or conflicting locations are omitted.

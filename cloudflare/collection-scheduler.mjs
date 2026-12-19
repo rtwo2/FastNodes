@@ -150,14 +150,16 @@ export function createFastNodesCollectionScheduler(options = {}) {
         createdAt < hourEnd;
     });
 
-    // A successful production collection already satisfies this UTC hour.
-    const successfulRun = currentHourRuns.find(run => run.conclusion === "success");
-    if (successfulRun) {
+    const latestRun = currentHourRuns[0];
+
+    // The latest production attempt determines whether this UTC hour is done.
+    // A failed later run must still be retryable even if an earlier run succeeded.
+    if (latestRun?.conclusion === "success") {
       logger.log(
-        "[FastNodes] Skipping: production collection #" + successfulRun.run_number +
-        " already succeeded during this UTC hour. " + (successfulRun.html_url || "")
+        "[FastNodes] Skipping: latest production collection #" + latestRun.run_number +
+        " succeeded during this UTC hour. " + (latestRun.html_url || "")
       );
-      return { status: "skipped-already-succeeded", run: successfulRun.run_number };
+      return { status: "skipped-already-succeeded", run: latestRun.run_number };
     }
 
     const attemptsUsed = currentHourRuns.length;
@@ -175,7 +177,6 @@ export function createFastNodesCollectionScheduler(options = {}) {
       };
     }
 
-    const latestRun = currentHourRuns[0];
     if (latestRun && !RETRYABLE_CONCLUSIONS.has(latestRun.conclusion)) {
       logger.log(
         "[FastNodes] Skipping: latest production run #" + latestRun.run_number +

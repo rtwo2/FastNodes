@@ -1,0 +1,11 @@
+previous_xray_result,previous_protocol_family,retested_nodes,current_roundtrip_successes,current_roundtrip_failures,current_success_rate_percent,previous_roundtrip_successes,previous_successes_persisted,persistence_rate_percent
+failed,"https",1,0,1,0.0,0,0,
+failed,"ss",27,0,27,0.0,0,0,
+failed,"trojan",202,0,202,0.0,0,0,
+failed,"vless",1097,9,1088,0.8,0,0,
+failed,"vmess",446,13,433,2.9,0,0,
+passed,"https",0,0,0,,0,0,
+passed,"ss",0,0,0,,0,0,
+passed,"trojan",16,16,0,100.0,16,16,100.0
+passed,"vless",656,637,19,97.1,656,637,97.1
+passed,"vmess",635,631,4,99.4,635,631,99.4

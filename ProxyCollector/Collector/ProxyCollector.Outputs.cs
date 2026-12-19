@@ -399,6 +399,7 @@ namespace ProxyCollector.Collector
             await WriteRankingCalibrationAsync(
                 Path.Combine(diagnosticsDir, "ranking-calibration.csv"),
                 Path.Combine(diagnosticsDir, "ranking-calibration-summary.csv"),
+                Path.Combine(diagnosticsDir, "ranking-protocol-calibration-summary.csv"),
                 proxies);
             LogSuccess($"Saved source audit: sub/diagnostics/source-health.csv");
 
@@ -1566,6 +1567,21 @@ namespace ProxyCollector.Collector
             LogInfo($"Ranking evidence report: {rankedCandidates.Count} ranked candidates ({summary}); details in sub/diagnostics/verification-status.csv.gz");
         }
 
+        internal static string GetRankingProtocolFamily(string? protocol)
+        {
+            string normalized = NormalizeProto(protocol ?? "").Trim().ToLowerInvariant();
+            return normalized switch
+            {
+                "shadowsocks" => "ss",
+                "hy2" => "hysteria2",
+                "wg" => "wireguard",
+                "mierus" => "mieru",
+                "socks4" or "socks4a" or "socks5" => "socks",
+                "" => "unknown",
+                _ => normalized
+            };
+        }
+
         private static string GetScoreBand(int score) => score switch
         {
             < 20 => "0-19",
@@ -1620,7 +1636,8 @@ namespace ProxyCollector.Collector
         }
 
         private static async Task WriteRankingCalibrationAsync(
-            string samplePath, string summaryPath, IReadOnlyList<FinalProxy> proxies)
+            string samplePath, string summaryPath, string protocolSummaryPath,
+            IReadOnlyList<FinalProxy> proxies)
         {
             var prior = LoadRankingBaseline();
             var samples = MatchRankingBaselineEntries(proxies, prior.Nodes)
@@ -1628,7 +1645,7 @@ namespace ProxyCollector.Collector
                 .ToList();
 
             var sampleCsv = new StringBuilder();
-            sampleCsv.AppendLine("node_id,baseline_captured_at_utc,previous_score,previous_evidence_tier,previous_verification_status,previous_xray_result,current_xray_result");
+            sampleCsv.AppendLine("node_id,baseline_captured_at_utc,previous_score,previous_evidence_tier,previous_verification_status,previous_protocol_family,current_protocol_family,previous_xray_result,current_xray_result");
             foreach (var s in samples)
                 sampleCsv.AppendLine(string.Join(",", new[]
                 {
@@ -1636,6 +1653,8 @@ namespace ProxyCollector.Collector
                     s.Previous.Score.ToString(CultureInfo.InvariantCulture),
                     s.Previous.EvidenceTier.ToString(CultureInfo.InvariantCulture),
                     EscapeRankingCsv(s.Previous.VerificationStatus),
+                    EscapeRankingCsv(string.IsNullOrWhiteSpace(s.Previous.ProtocolFamily) ? "unknown" : s.Previous.ProtocolFamily),
+                    EscapeRankingCsv(GetRankingProtocolFamily(s.Current.Proto)),
                     s.Previous.XrayVerified ? "passed" : "failed",
                     s.Current.XrayVerified ? "passed" : "failed"
                 }));
@@ -1670,6 +1689,45 @@ namespace ProxyCollector.Collector
             }
             await File.WriteAllTextAsync(summaryPath, summaryCsv.ToString(), new UTF8Encoding(false));
 
+            // Separate protocol-family calibration lets the report detect an
+            // underperforming family without mixing it with the score-band cohorts.
+            // Legacy baselines without ProtocolFamily are retained as "unknown"
+            // for one transition run; the next baseline refresh is fully populated.
+            var protocolSummaryCsv = new StringBuilder();
+            protocolSummaryCsv.AppendLine("previous_xray_result,previous_protocol_family,retested_nodes,current_roundtrip_successes,current_roundtrip_failures,current_success_rate_percent,previous_roundtrip_successes,previous_successes_persisted,persistence_rate_percent");
+            string[] families = samples
+                .Select(s => string.IsNullOrWhiteSpace(s.Previous.ProtocolFamily)
+                    ? "unknown" : GetRankingProtocolFamily(s.Previous.ProtocolFamily))
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(x => x, StringComparer.Ordinal)
+                .ToArray();
+            foreach (bool previousXrayPassed in new[] { false, true })
+            {
+                string cohort = previousXrayPassed ? "passed" : "failed";
+                foreach (string family in families)
+                {
+                    var group = samples.Where(s =>
+                        s.Previous.XrayVerified == previousXrayPassed &&
+                        (string.IsNullOrWhiteSpace(s.Previous.ProtocolFamily)
+                            ? "unknown" : GetRankingProtocolFamily(s.Previous.ProtocolFamily)) == family).ToList();
+                    int count = group.Count;
+                    int successes = group.Count(s => s.Current.XrayVerified);
+                    int priorSuccesses = group.Count(s => s.Previous.XrayVerified);
+                    int persisted = group.Count(s => s.Previous.XrayVerified && s.Current.XrayVerified);
+                    string rate = count == 0 ? "" : (successes * 100.0 / count).ToString("0.0", CultureInfo.InvariantCulture);
+                    string persistRate = priorSuccesses == 0 ? "" : (persisted * 100.0 / priorSuccesses).ToString("0.0", CultureInfo.InvariantCulture);
+                    protocolSummaryCsv.AppendLine(string.Join(",", new[]
+                    {
+                        cohort, EscapeRankingCsv(family), count.ToString(CultureInfo.InvariantCulture),
+                        successes.ToString(CultureInfo.InvariantCulture),
+                        (count - successes).ToString(CultureInfo.InvariantCulture), rate,
+                        priorSuccesses.ToString(CultureInfo.InvariantCulture),
+                        persisted.ToString(CultureInfo.InvariantCulture), persistRate
+                    }));
+                }
+            }
+            await File.WriteAllTextAsync(protocolSummaryPath, protocolSummaryCsv.ToString(), new UTF8Encoding(false));
+
             if (samples.Count == 0)
                 LogInfo($"Ranking calibration: no previously scored nodes were tested again this run (prior baseline {(string.IsNullOrEmpty(prior.CapturedAtUtc) ? "none" : prior.CapturedAtUtc)}); summary will fill as runs overlap.");
             else
@@ -1691,7 +1749,8 @@ namespace ProxyCollector.Collector
                 .Select(x => new RankingBaselineEntry
                 {
                     NodeId = x.NodeId, Score = x.Score, EvidenceTier = x.EvidenceTier,
-                    VerificationStatus = x.VerificationStatus, XrayVerified = x.XrayVerified
+                    VerificationStatus = x.VerificationStatus, XrayVerified = x.XrayVerified,
+                    ProtocolFamily = GetRankingProtocolFamily(x.Proto)
                 })
                 .ToList();
             if (nextNodes.Count >= 50)

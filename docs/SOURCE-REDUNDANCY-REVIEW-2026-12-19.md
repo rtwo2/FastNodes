@@ -114,13 +114,11 @@ preserves its exact previous relative position; the list is not re-ranked.
 Thus source priority remains the deterministic first-winner rule across
 collection, category selection, subscription output and source attribution.
 
-The production source-list validator now checks the rolling history metrics
-directly. It rejects only feeds that have at least 14 snapshots, advertised
-profiles in history, and zero average first-winner and corroboration value.
-It deliberately ignores latest-run `classification`; sources with positive
-historical value and new or incompletely observed sources remain eligible.
-Regression tests cover the false-positive case that caused the earlier draft
-guard to be too broad.
+The production source-list maintenance audit evaluates the persisted
+rolling history, but it does not gate collection. The blocking source-list
+validator checks structure and duplicate raw-file aliases only. This preserves
+strict evidence standards without turning a newly matured maintenance candidate
+into a production outage.
 
 ## IPv6 Xray verification
 
@@ -154,3 +152,41 @@ pinning, and one-profile-per-host limit.
 - Top and IPv6 diversity caps.
 - The existing Cloudflare edge Worker and collection scheduler.
 - The immutable Telegram snapshot queue and semantic delivery ledger.
+
+
+## Operational failure correction — 20 December 2026
+
+After successful production run #1481 added the 14th compatible observation for
+the Surfboardv2ray TGParse configtg.txt feed, production runs #1482, #1483 and
+#1484 all stopped in the pre-collection source-list validation step. The feed
+had parsed in 14/14 snapshots, averaged 3,786.29 advertised unique profiles,
+and had zero first-winner and cross-source-group corroboration totals.
+
+The triggering design error was in the earlier PR #151 implementation: it
+attached a zero-candidate maximum of zero to the preflight validator. Since the
+history is refreshed only after collection, a source could become eligible at
+the end of one successful run and then block the next run. Repeating the run
+could not repair the state; it repeated the same deterministic validation
+failure. PR #155 removed the previous candidate but did not change that gate.
+
+The correction separates responsibilities:
+
+- scripts/check_source_list.py remains blocking for malformed source entries
+  and duplicate raw-file aliases.
+- scripts/audit_source_list.py reports full-window candidates without failing
+  collection, removing feeds or changing priority.
+- The audit runs both before collection and after the current source-health
+  snapshot is recorded, so a candidate that matures during a run appears in
+  that same run's report.
+- Candidate analysis reads exact persisted JSON counts, requires the source in
+  every compatible snapshot, validates all metrics, checks unique snapshot
+  identities and the endpoint-auth-v1 policy, and never treats missing data as
+  zero.
+- The trend tracker now rejects malformed/missing numeric source-health values
+  rather than silently substituting zero. GitHub run-attempt IDs make snapshot
+  recording idempotent for a rerun of the same attempt.
+
+No source was removed and no source was reordered as part of this correction.
+The 817 configured URLs, endpoint-auth identity, first-source-wins behavior,
+WireGuard handling, full-Xray Top/Verified requirements and Telegram process
+remain unchanged.

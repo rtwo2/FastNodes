@@ -19,6 +19,7 @@ Notable FastNodes changes are recorded here. Unified product versioning starts a
 - Replaced the zero-value history preflight failure with a non-blocking full-window audit before and after collection; candidates are reported, never auto-removed or reordered.
 - Source-history candidate analysis now reads exact persisted JSON metrics, requires complete same-identity snapshots, and treats missing/malformed metrics as ineligible rather than zero.
 - Source-health CSV ingestion now strictly validates every numeric field. Stable GitHub workflow-run snapshot IDs make history updates idempotent: reruns replace the earlier observation instead of counting twice.
+- Source-health tracker and advisory-report failures now remain warning-only, so invalid diagnostic history cannot halt otherwise valid production publication.
 - Added regression tests for the 13-to-14 snapshot rollover, corroboration retention, incomplete/malformed history, identity mismatches, duplicate snapshots and retry idempotency.
 - Expanded the independently budgeted IPv6 Xray lane to 1,000 additional unique hosts and a six-minute ceiling. Full native-IPv6 Xray round-trip remains mandatory.
 - Preserved full-Xray-only eligibility for verified.txt and top.txt, separate discovery feeds, and diversity controls.

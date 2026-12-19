@@ -2558,6 +2558,43 @@ internal static class Program
         Checks.Equal(0, ipv6BackfillDiagnostics.Ipv6EligibleUnselectedCandidates,
             "IPv6 diagnostics report no individually cap-eligible candidate left unselected");
 
+        // Candidates can remain eligible under every final diversity cap but
+        // still miss selection because their evidence lane or total capacity is full.
+        var capEligibleCandidates = new[]
+        {
+            new ProxyCollector.Collector.FinalProxy
+            {
+                Link = "vless://full@full-lane.example.net:443",
+                Host = "full-lane.example.net", HostGroup = "full-lane.example.net",
+                ProviderGroup = "full-provider", TransportGroup = "tcp",
+                Port = "443", Proto = "vless", SourceGroup = "full-source",
+                XrayVerified = true, Score = 100
+            },
+            new ProxyCollector.Collector.FinalProxy
+            {
+                Link = "vmess://partial@partial-lane.example.net:443",
+                Host = "partial-lane.example.net", HostGroup = "partial-lane.example.net",
+                ProviderGroup = "partial-provider", TransportGroup = "ws",
+                Port = "443", Proto = "vmess", SourceGroup = "partial-source",
+                TlsVerified = true, Score = 90
+            }
+        };
+        var capEligibleTop = CollectorType.SelectTopWithIpv6Diversity(
+            CollectorType.RankTopCandidates(capEligibleCandidates),
+            new HashSet<string>(StringComparer.Ordinal),
+            maxCount: 1, ipv6SharePercent: 0);
+        var capEligibleDiagnostics = CollectorType.AnalyzeTopSelection(
+            CollectorType.RankTopCandidates(capEligibleCandidates),
+            capEligibleTop,
+            new HashSet<string>(StringComparer.Ordinal),
+            maxCount: 1, ipv6SharePercent: 0);
+        Checks.Equal(1, capEligibleDiagnostics.EligibleUnselectedCandidates,
+            "Top diagnostics distinguish cap-eligible unselected candidates from diversity-blocked candidates");
+        Checks.Equal(1, capEligibleDiagnostics.LaneEligibleUnselectedCandidates[1],
+            "Top diagnostics attribute cap-eligible remainder to its evidence lane");
+        Checks.Equal(0, capEligibleDiagnostics.LaneCapBlockedCandidates.Sum(),
+            "a candidate omitted by a lane quota is not falsely reported as diversity-cap blocked");
+
         var ipv6ProfileCandidates = new[]
         {
             new ProxyCollector.Collector.FinalProxy

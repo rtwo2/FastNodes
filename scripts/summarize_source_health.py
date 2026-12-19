@@ -188,7 +188,15 @@ def self_test() -> None:
             '"https://raw.githubusercontent.com/alpha/repo/main/b.txt",1,500,50,20,20,20,0,3,0,1,300,80,healthy-with-provider-errors\n'
             '"https://raw.githubusercontent.com/beta/repo/main/nodes.txt",1,900,60,30,25,100,0,0,0,0,200,40,healthy\n'
             '"https://example.test/feed",0,0,0,0,0,0,0,0,0,0,10,0,fetch-failed\n', encoding="utf-8")
-        report = render(path)
+        trends = pathlib.Path(tmp) / "source-health-trends.csv"
+        trends.write_text(
+            "url,snapshots_seen,fetch_failed_runs,unparsed_runs,provider_failure_runs,classification,latest_parsed,latest_unique,latest_corroborated\\n"
+            "https://example.test/feed,14,8,0,0,recurring-fetch-failure,0,0,0\\n",
+            encoding="utf-8",
+        )
+        report = render(path, trends)
+        assert "Cross-run source-health trends" in report
+        assert "recurring-fetch-failure" in report
         assert "Sources listed: **4**" in report
         assert "github.com/alpha/repo" in report
         assert "Highest order-independent per-feed connection-profile coverage" in report

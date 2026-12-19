@@ -274,4 +274,4 @@ documented change in the same consolidated PR.
 
 ## Source redundancy and IPv6 follow-up
 
-The full-window zero-value source cleanup and expanded IPv6 Xray lane are documented in [`SOURCE-REDUNDANCY-REVIEW-2026-12-19.md`](SOURCE-REDUNDANCY-REVIEW-2026-12-19.md). The validator intentionally ignores latest-run `overlap-only` labels when prior snapshots show corroboration. The retained source order, endpoint-auth identity, WireGuard parsing, and the full-Xray promotion contract remain intact.
+The full-window zero-value source cleanup and expanded IPv6 Xray lane are documented in [`SOURCE-REDUNDANCY-REVIEW-2026-12-19.md`](SOURCE-REDUNDANCY-REVIEW-2026-12-19.md). The validator intentionally ignores latest-run `overlap-only` labels when prior snapshots show corroboration. The retained source order, endpoint-auth identity, WireGuard parsing remains intact; WireGuard node identity follows endpoint + remote port + authentication keys, and the full-Xray promotion contract remains intact.

@@ -98,7 +98,7 @@ pinning, and one-profile-per-host limit.
 
 - Normalized server/IP + remote port + secure authentication material identity.
 - Source-order first-winner selection for duplicate endpoint-auth profiles.
-- WireGuard parsing and distinct peer/configuration variants.
+- WireGuard parsing, with node identity determined only by endpoint + remote port + authentication keys.
 - Current-run full-Xray-only `verified.txt` and `top.txt` requirements.
 - Top and IPv6 diversity caps.
 - The existing Cloudflare edge Worker and collection scheduler.

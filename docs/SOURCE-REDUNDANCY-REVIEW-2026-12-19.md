@@ -28,16 +28,37 @@ full history window.
 
 | Measure | Result |
 |---|---:|
-| Source URLs before cleanup | 1,182 |
-| Full-history zero-value feeds retired | 363 |
-| Retained source URLs | **819** |
-| Bytes fetched by those 363 feeds in #1474 | 102,072,361 (97.34 MiB) |
+| Source URLs before initial cleanup | 1,182 |
+| Full-history zero-value feeds retired in the initial #1474 review | 363 |
+| Additional zero-value feed retired after refreshed #1476 history | 1 |
+| Total zero-value feeds retired after follow-up | **364** |
+| Retained source URLs after follow-up | **818** |
+| Bytes fetched by the original 363 feeds in #1474 | 102,072,361 (97.34 MiB) |
 | Profiles parsed by those feeds in #1474 | 283,076 |
 
-The 363 retired feeds span 41 upstream repository/host groups. Every one of
-those groups retains at least one other source with positive historical
+The original 363 retired feeds span 41 upstream repository/host groups. Every
+one of those groups retains at least one other source with positive historical
 first-winner or corroboration value. The source order of all retained URLs is
 unchanged.
+
+### Rolling-history follow-up after production run #1476
+
+The next successful production collection refreshed the rolling history and
+identified one additional configured feed that met the same strict removal
+criteria:
+
+https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/heavy/configs.txt
+
+It had 14 successful fetches and 14 successful parses across the 14 snapshots,
+with advertised profiles in every snapshot. Despite that healthy fetch/parse
+status, its average first-winner contribution and average independent
+cross-source-group corroboration were both exactly zero. Its latest-run
+classification was overlap-only; that label was not used by itself to make
+the decision. The full-window metrics are the reason it was removed.
+
+Removing this single feed brings the current inventory to **818 URLs** and the
+cumulative zero-value retirement count to **364**. Every other configured URL
+keeps its existing relative position.
 
 Importantly, **33 feeds labelled `overlap-only` in the latest report had
 positive historical corroboration**. They are retained. The three
@@ -57,11 +78,11 @@ value, and failed to fetch in two snapshots.
 
 ### Winner-order preservation
 
-The 363 zero-value paths are removed from the static `Sources:` list. Every
-retained URL preserves its exact previous relative position; the list is not
-re-ranked. Thus source priority remains the deterministic first-winner rule
-across collection, category selection, subscription output and source
-attribution.
+All 364 zero-value paths identified by the initial audit and rolling-history
+follow-up are removed from the static `Sources:` list. Every retained URL
+preserves its exact previous relative position; the list is not re-ranked.
+Thus source priority remains the deterministic first-winner rule across
+collection, category selection, subscription output and source attribution.
 
 The production source-list validator now checks the rolling history metrics
 directly. It rejects only feeds that have at least 14 snapshots, advertised

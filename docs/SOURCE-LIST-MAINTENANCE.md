@@ -320,15 +320,36 @@ or Cloudflare/WARP publication audit.
 
 ## Ongoing safeguards
 
-scripts/check_source_list.py checks for duplicate GitHub raw-file aliases
-in both CI and the collection preflight. It normalizes equivalent
+scripts/check_source_list.py checks source-list structure and duplicate GitHub
+raw-file aliases in both CI and collection preflight. It normalizes equivalent
 /main/, /refs/heads/main/, and GitHub web /raw/ routes, and ignores URL
 fragments because HTTP does not send them to the server. Branch names,
 file-path case and query strings remain significant.
 
+Historical source maintenance is a separate, read-only audit:
+scripts/audit_source_list.py examines the persisted source-health JSON and
+reports full-window candidates. It is advisory and never blocks production,
+removes a source, or changes source order. The workflow runs it before collection
+and after adding the current run's source-health snapshot; the resulting report
+is stored at sub/diagnostics/source-list-maintenance.md.
+
+A source is only reported as a zero-value candidate when it is present in every
+snapshot of the complete compatible 14-run window, all evidence metrics are
+valid, it advertised at least one profile, and its total first-winner and
+independent cross-source-group corroboration counts are both exactly zero.
+Latest-run labels are not removal criteria. Missing/malformed metrics,
+duplicate snapshot identities, incomplete histories and identity-version
+mismatches are non-qualifying states, not zeros.
+
+The tracker rejects missing, malformed, duplicate or negative source-health
+metrics instead of silently coercing them to zero. Snapshot IDs include the
+GitHub run and attempt, so rerunning the same attempt replaces rather than
+duplicates its observation.
+
 For future source maintenance:
 
-1. Review the latest source-health CSV and 14-run trend history together.
+1. Review the latest source-health CSV, persisted source-health JSON and
+   14-run trend report together.
 2. Consider order-independent advertised coverage and cross-repository
    corroboration, not only first-winner contribution.
 3. Review endpoint/profile limitations before deleting protocol-specific

@@ -88,13 +88,22 @@ jobs:
               raise SystemExit("Collection workflow must explicitly dispatch the Telegram publisher")
           if "collect-smoke-{0}" not in workflow or "SMOKE TEST" not in workflow:
               raise SystemExit("Smoke tests must have an isolated concurrency group and identifiable run name")
+          if "--max-history-zero-value" in workflow:
+              raise SystemExit("Historical maintenance candidates must not block production preflight")
+          if "scripts/audit_source_list.py" not in workflow or "source-list-maintenance.md" not in workflow:
+              raise SystemExit("Collection must report source-list maintenance candidates before and after the history refresh")
+          if "if python3 scripts/track_source_health.py" not in workflow or "Source-health trend update failed" not in workflow:
+              raise SystemExit("Source-health trend/report failures must be warning-only for production collection")
+          if "if ! python3 scripts/summarize_ranking_calibration.py" not in workflow or "if ! python3 scripts/summarize_protocol_calibration.py" not in workflow:
+              raise SystemExit("Ranking diagnostic report failures must not block production collection")
 
           print("Production output publication contract passed.")
           PY
-      - name: Validate prioritized source list
+      - name: Validate prioritized source list and maintenance audit
         run: |
           python3 scripts/check_source_list.py --self-test
           python3 scripts/check_source_list.py --workflow .github/workflows/collect.yml
+          python3 scripts/audit_source_list.py --self-test
       - name: Validate validator self-tests
         run: python3 scripts/validate_outputs.py --self-test
       - name: Test Cloudflare Worker core

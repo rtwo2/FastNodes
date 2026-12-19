@@ -55,6 +55,41 @@ independent corroborator. Trend history is scoped to an explicit identity-policy
 version. When identity changes, incompatible prior snapshots are reset rather than
 mixed; wait for fresh same-policy runs before using long-term averages/classifications.
 
+### Source-history maintenance is advisory, not a production gate
+
+scripts/check_source_list.py is the blocking structural check: it rejects malformed
+source-list entries and duplicate GitHub raw-file aliases. Historical source-quality
+candidates are handled separately by scripts/audit_source_list.py and never stop a
+production run or rewrite the ordered source list.
+
+The audit reads the persisted source-health JSON and requires a complete compatible
+14-snapshot window for each candidate. It checks exact non-negative integer values
+for advertised_unique, unique, corroborated, parsed and fetch_successes. A candidate
+must advertise profiles but have zero first-winner and zero independent source-group
+corroboration totals across the entire window. A missing metric, duplicate snapshot
+identity, incomplete source history or identity-version mismatch makes the audit
+ineligible to decide; it is never coerced into a zero-value candidate.
+
+The collection workflow runs the audit before collection and again after recording
+the current run's source-health snapshot. The post-run report is persisted under
+sub/diagnostics/source-list-maintenance.md and included in the Actions summary and
+log artifact. Thus a feed that matures on its 14th observation is reported in the
+same successful run rather than blocking the next run. Candidate removal and
+reordering remain deliberate human maintenance decisions.
+
+Source-health CSV ingestion is strict: missing, malformed, duplicate or negative
+numeric metrics are rejected rather than silently replaced with zero. Because
+source-health history is diagnostic and maintenance-only, a tracker failure is
+reported as a warning and does not block production publication. The current
+snapshot is not used for maintenance decisions unless it was recorded and
+validated successfully. The audit is also fail-open for unavailable or malformed
+history.
+
+Each GitHub Actions workflow run has a stable snapshot identity based on
+GITHUB_RUN_ID, which remains unchanged when GitHub increments GITHUB_RUN_ATTEMPT.
+A rerun therefore replaces that workflow run's previous observation instead of
+counting the same collection twice.
+
 DNS remains active for safety, GeoIP and address-family classification; it does not merge advertised hostnames with resolved IP literals. Source-health metrics and catalogue/output dedup use endpoint-auth node identity, while network-safety checks remain endpoint-based. Presence/TLS/Xray history and the independent Python output validator must use the same effective-profile policy. When the identity version changes, do not guess a mapping from old endpoint/node hashes to the new key; let old records age out and rebuild streaks.
 
 ## Recommended GitHub settings

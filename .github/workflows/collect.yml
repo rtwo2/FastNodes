@@ -23,8 +23,10 @@ on:
           - "10"
 
 concurrency:
-  group: collect
-  # A fresh code push supersedes obsolete work; manual runs do not cancel active runs.
+  # Smoke tests use an isolated group so they can neither occupy the production
+  # concurrency slot nor leave a pending run that supersedes the hourly dispatch.
+  group: ${{ github.event_name == 'workflow_dispatch' && inputs.source_limit != '0' && format('collect-smoke-{0}', github.run_id) || 'collect' }}
+  # A fresh code push supersedes obsolete work; manual production runs do not cancel active production runs.
   cancel-in-progress: ${{ github.event_name == 'push' }}
 
 permissions:

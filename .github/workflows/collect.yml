@@ -165,8 +165,8 @@ jobs:
           Sources: |
               # Maintenance-managed source priority; retained URLs keep their previous relative order.
               # The initial #1474 audit retired 363 of 1,182 feeds after a complete 14-snapshot review.
-              # The refreshed rolling history after #1476 identified one additional qualifying feed.
-              # Final inventory: 364 retired, 818 active; the other 818 URLs retain their exact order.
+              # The refreshed rolling histories after #1476 and #1479 identified two additional qualifying feeds.
+              # Final inventory: 365 retired, 817 active; the other 817 URLs retain their exact order.
               # Retire only feeds with at least 14 snapshots, at least one observed advertised profile,
               # and exactly zero average first-winner contributions AND zero independent
               # cross-source-group corroborations across the full history window.
@@ -182,7 +182,7 @@ jobs:
               # The validator rejects only full-window zero-value feeds; new or incompletely
               # observed sources remain eligible. GitHub raw-file aliases are also rejected.
               # Normalized endpoint-auth deduplication and WireGuard behavior are unchanged.
-              # Active inventory: 818 URLs.
+              # Active inventory: 817 URLs.
               https://raw.githubusercontent.com/sevcator/5ubscrpt10n/main/protocols/vl.txt
               https://github.com/nikita29a/FreeProxyList/raw/refs/heads/main/mirror/20.txt
               https://raw.githubusercontent.com/pie-with-jam/5ubscrpt10n-Reborn/main/protocols/tr.txt
@@ -481,7 +481,6 @@ jobs:
               https://raw.githubusercontent.com/TelegaVPN/free-vpn-keys/main/sub/singbox/all.json
               https://raw.githubusercontent.com/kort0881/vpn-vless-configs-russia/main/data/githubmirror/clean/ss.txt
               https://raw.githubusercontent.com/R3ZARAHIMI/tg-v2ray-configs-every2h/main/Config_jo.json
-              https://raw.githubusercontent.com/cbusifabcap/daily_free_vpn/main/sub/sub.yml
               https://raw.githubusercontent.com/pie-with-jam/5ubscrpt10n-Reborn/main/mini/m1n1-5ub-14.txt
               https://raw.githubusercontent.com/HosseinKoofi/GO_V2rayCollector/main/vless_iran.txt
               https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/filtered/subs/ss.txt

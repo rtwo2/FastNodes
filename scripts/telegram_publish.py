@@ -93,30 +93,16 @@ def parse_vmess_payload(value: str) -> dict | None:
 
 
 def semantic_delivery_digest(line: str, protocol: str) -> str:
-    """Fingerprint a posted node independently of display remarks.
+    """Fingerprint the same normalized endpoint + authentication identity as the collector.
 
-    Non-WireGuard protocols reuse the shared output validator's normalized
-    endpoint + remote-port + secure-authentication identity. WireGuard keeps
-    its complete URI path/query as variant material because AllowedIPs, keys,
-    DNS, MTU, keepalive and other peer/profile settings must not be collapsed.
-    Only the URI fragment is ignored as a display remark.
+    Display remarks and non-authentication connection settings are not node
+    identity. This is intentionally shared across every protocol family,
+    including WireGuard, so Telegram cannot reintroduce variants that the
+    collector already collapsed.
     """
     raw = line.strip()
     try:
-        if protocol in {"wireguard", "wg"}:
-            parsed = urllib.parse.urlsplit(raw)
-            query = tuple(sorted(
-                urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
-            ))
-            base_identity = semantic_node_identity(raw)
-            identity = (
-                "wireguard-variant-v1",
-                base_identity,
-                parsed.path,
-                query,
-            )
-        else:
-            identity = semantic_node_identity(raw)
+        identity = semantic_node_identity(raw)
     except (ValueError, TypeError, UnicodeError):
         identity = None
 
@@ -131,6 +117,40 @@ def semantic_delivery_digest(line: str, protocol: str) -> str:
     return hashlib.sha256(
         ("fastnodes-telegram-semantic-v1\\0" + payload).encode("utf-8")
     ).hexdigest()
+
+
+def legacy_semantic_delivery_digest(line: str, protocol: str) -> str:
+    """Recognize old WireGuard variant fingerprints while migrating the ledger.
+
+    Historical ledger rows contain hashes only and cannot be transformed into
+    endpoint-auth identities. Check the old fingerprint for this exact URI
+    spelling/profile, then write only the canonical identity for new messages.
+    """
+    raw = line.strip()
+    if protocol not in {"wireguard", "wg"}:
+        return semantic_delivery_digest(raw, protocol)
+    try:
+        parsed = urllib.parse.urlsplit(raw)
+        base_identity = semantic_node_identity(raw)
+        if base_identity is None:
+            return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+        query = tuple(sorted(
+            urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
+        ))
+        identity = (
+            "wireguard-variant-v1",
+            base_identity,
+            parsed.path,
+            query,
+        )
+        payload = json.dumps(
+            identity, ensure_ascii=False, separators=(",", ":"), sort_keys=True
+        )
+        return hashlib.sha256(
+            ("fastnodes-telegram-semantic-v1\\0" + payload).encode("utf-8")
+        ).hexdigest()
+    except (ValueError, TypeError, UnicodeError):
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
 def parse_config(line: str, index: int) -> ConfigEntry:
@@ -450,7 +470,12 @@ def select_candidates(
             continue
         seen_this_run.add(entry.semantic_digest)
 
-        if entry.digest in posted or entry.semantic_digest in posted:
+        legacy_semantic_digest = legacy_semantic_delivery_digest(entry.line, entry.protocol)
+        if (
+            entry.digest in posted
+            or entry.semantic_digest in posted
+            or legacy_semantic_digest in posted
+        ):
             skipped["already_posted"] += 1
             continue
         candidates.append(entry)
@@ -888,8 +913,8 @@ def self_test() -> None:
         assert [item.line for item in same_snapshot_candidates] == [entry.line, changed_endpoint.line]
         assert same_snapshot_skips == {"already_posted": 0, "same_run": 1}
 
-        # WireGuard endpoint/auth identity is not enough to collapse variants:
-        # profile-specific query/path settings remain part of Telegram delivery.
+        # All protocols, including WireGuard, use the same endpoint/auth identity
+        # as the collector. Display remarks and non-auth profile settings do not split nodes.
         wg_base = parse_config(
             "wireguard://private-key@[2001:db8::1]:51820?publickey=peer&allowedips=0.0.0.0%2F0&mtu=1280#first", 5
         )
@@ -897,10 +922,35 @@ def self_test() -> None:
             "wireguard://private-key@[2001:db8::1]:51820?mtu=1280&allowedips=0.0.0.0%2F0&publickey=peer#second", 6
         )
         wg_variant = parse_config(
-            "wireguard://private-key@[2001:db8::1]:51820?publickey=peer&allowedips=10.0.0.0%2F8&mtu=1280#third", 7
+            "wireguard://private-key@[2001:db8::1]:51820?publickey=peer&allowedips=10.0.0.0%2F8&mtu=1400#third", 7
+        )
+        wg_different_peer = parse_config(
+            "wireguard://private-key@[2001:db8::1]:51820?publickey=another-peer&allowedips=0.0.0.0%2F0&mtu=1280#fourth", 8
+        )
+        wg_different_port = parse_config(
+            "wireguard://private-key@[2001:db8::1]:51821?publickey=peer&allowedips=0.0.0.0%2F0&mtu=1280#fifth", 9
         )
         assert wg_base.semantic_digest == wg_remark.semantic_digest
-        assert wg_base.semantic_digest != wg_variant.semantic_digest
+        assert wg_base.semantic_digest == wg_variant.semantic_digest
+        assert wg_base.semantic_digest != wg_different_peer.semantic_digest
+        assert wg_base.semantic_digest != wg_different_port.semantic_digest
+
+        wg_snapshot_candidates, wg_snapshot_skips = select_candidates(
+            [wg_base, wg_variant, wg_different_peer, wg_different_port], set()
+        )
+        assert [item.line for item in wg_snapshot_candidates] == [
+            wg_base.line, wg_different_peer.line, wg_different_port.line
+        ]
+        assert wg_snapshot_skips == {"already_posted": 0, "same_run": 1}
+
+        # Previously stored WireGuard variant hashes are recognized for the
+        # exact historical URI. New ledger rows use endpoint-auth identity.
+        legacy_wg_digest = legacy_semantic_delivery_digest(wg_base.line, wg_base.protocol)
+        selected_legacy_wg, skipped_legacy_wg = select_candidates(
+            [wg_base], {legacy_wg_digest}
+        )
+        assert selected_legacy_wg == []
+        assert skipped_legacy_wg == {"already_posted": 1, "same_run": 0}
 
         # A failed post keeps only successfully confirmed messages checkpointed.
         partial_state = Path(directory) / "state" / "partial.sha256"

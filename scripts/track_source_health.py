@@ -264,8 +264,9 @@ def process(input_csv: pathlib.Path, history_path: pathlib.Path, output_csv: pat
         snapshot["identity_version"] = identity_version
     if snapshot_id:
         snapshot["snapshot_id"] = snapshot_id
-        # A rerun of the same GitHub Actions attempt replaces its own snapshot
-        # instead of counting the same observation twice toward the 14-run window.
+        # GitHub keeps GITHUB_RUN_ID stable across reruns while incrementing
+        # GITHUB_RUN_ATTEMPT. Key only by run ID so a rerun replaces the prior
+        # observation instead of counting the same scheduled collection twice.
         snapshots = [item for item in snapshots if item.get("snapshot_id") != snapshot_id]
     snapshots.append(snapshot)
     snapshots = snapshots[-max_snapshots:]
@@ -373,15 +374,15 @@ def self_test() -> None:
         # existing snapshot rather than falsely advancing the maturity window.
         first_attempt = process(
             source_csv, history, output, captured_at="2026-01-07T00:00:00Z",
-            identity_version="endpoint-auth-v2", snapshot_id="run-123:1",
+            identity_version="endpoint-auth-v2", snapshot_id="run-123",
         )
         second_attempt = process(
             source_csv, history, output, captured_at="2026-01-07T00:05:00Z",
-            identity_version="endpoint-auth-v2", snapshot_id="run-123:1",
+            identity_version="endpoint-auth-v2", snapshot_id="run-123",
         )
         assert first_attempt["snapshot_count"] == second_attempt["snapshot_count"] == 2
         persisted_after_retry = json.loads(history.read_text(encoding="utf-8"))
-        assert sum(snapshot.get("snapshot_id") == "run-123:1" for snapshot in persisted_after_retry["snapshots"]) == 1
+        assert sum(snapshot.get("snapshot_id") == "run-123" for snapshot in persisted_after_retry["snapshots"]) == 1
 
         # Source-health data is an evidence record: missing or malformed metrics
         # must fail explicitly instead of being coerced into zero values.
@@ -443,9 +444,8 @@ def main() -> int:
         snapshot_id = args.snapshot_id
         if snapshot_id is None:
             run_id = os.environ.get("GITHUB_RUN_ID")
-            run_attempt = os.environ.get("GITHUB_RUN_ATTEMPT")
-            if run_id and run_attempt:
-                snapshot_id = f"github-actions:{run_id}:{run_attempt}"
+            if run_id:
+                snapshot_id = f"github-actions:{run_id}"
         stats = process(pathlib.Path(args.input), pathlib.Path(args.history),
                         pathlib.Path(args.output), args.max_snapshots,
                         identity_version=identity_version, snapshot_id=snapshot_id)

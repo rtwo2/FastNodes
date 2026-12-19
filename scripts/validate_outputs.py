@@ -1241,7 +1241,7 @@ def self_test() -> None:
     ]
     with tempfile.TemporaryDirectory() as protocol_tmp:
         protocol_path = pathlib.Path(protocol_tmp) / "typed-http-socks.txt"
-        protocol_path.write_text("\\n".join(typed_http_socks) + "\\n", encoding="utf-8")
+        protocol_path.write_text("\n".join(typed_http_socks) + "\n", encoding="utf-8")
         count, duplicates = validate_lines(protocol_path)
         if count != len(typed_http_socks) or duplicates:
             raise ValidationError(

@@ -370,7 +370,7 @@ def self_test() -> None:
                                   identity_version="endpoint-auth-v2")
         assert changed_policy["identity_reset"] and changed_policy["snapshot_count"] == 1, changed_policy
 
-        # Reprocessing the same Actions run attempt is idempotent: it replaces its
+        # Reprocessing the same Actions workflow run after a rerun is idempotent: it replaces its
         # existing snapshot rather than falsely advancing the maturity window.
         first_attempt = process(
             source_csv, history, output, captured_at="2026-01-07T00:00:00Z",

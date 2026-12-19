@@ -342,9 +342,11 @@ duplicate snapshot identities, incomplete histories and identity-version
 mismatches are non-qualifying states, not zeros.
 
 The tracker rejects missing, malformed, duplicate or negative source-health
-metrics instead of silently coercing them to zero. Snapshot IDs include the
-the stable GitHub workflow-run ID, so a rerun replaces rather than duplicates
-the earlier observation.
+metrics instead of silently coercing them to zero. The collection workflow
+reports tracker failures as warnings and keeps production publication moving;
+invalid or unrecorded metrics are not used for maintenance decisions. Snapshot
+IDs use the stable GitHub workflow-run ID, so a rerun replaces rather than
+duplicates the earlier observation.
 
 For future source maintenance:
 

@@ -1,6 +1,6 @@
 # FastNodes — Project history
 
-This record consolidates the repository commit history available through 19 December 2026, merged PR summaries, production-run observations, and retained project notes. It describes the behavior ultimately adopted; superseded experiments are not presented as current rules.
+This record consolidates the repository commit history available through 20 December 2026, merged PR summaries, production-run observations, and retained project notes. It describes the behavior ultimately adopted; superseded experiments are not presented as current rules.
 
 ## Current project contract
 
@@ -22,10 +22,17 @@ Fetching may be parallel, but replay follows configured source order and origina
 ### 2026-12-19 — v1.1 foundation
 - PR #150 consolidated scheduling, IPv6 verification, immutable Telegram snapshots, durable semantic delivery, protocol validation, source-health diagnostics, and ranking calibration.
 - PR #151 aligned Telegram delivery identity with collector endpoint-auth identity, including WireGuard, while preserving exact historic-link migration compatibility.
-- Reviewed 14 source-health snapshots and removed 363 feeds in the initial audit, followed by two individually verified rolling-history follow-ups (#1476 and #1479). All 365 removed feeds had advertised profiles but zero average first-winner contribution and zero independent corroboration; retained 817 in original relative order.
+- Reviewed 14 source-health snapshots and removed 363 feeds in the initial audit, followed by two rolling-history follow-ups (#1476 and #1479). A later 14-snapshot audit after #1485 identified six more redundant individual paths. All 371 removed feeds had advertised profiles but zero first-winner contribution and zero independent corroboration; 811 remain in their original relative order.
 - Expanded the dedicated IPv6 Xray lane from 500 to 1,000 additional unique hosts with a separate six-minute budget; native IPv6 full-Xray pass remained mandatory.
 - Clarified that the first-source WireGuard configuration wins when non-authentication settings differ.
 - CI #754/#755 passed for PR #151. Production #1476 began on that merged foundation before this later documentation/version PR.
+
+### 2026-12-20 — source-history recovery and final redundancy cleanup
+- PR #156 made historical source maintenance advisory, hardened source-health metric validation, and made run snapshots idempotent across GitHub Actions reruns.
+- Production #1485 completed successfully on the merged PR #156 commit. Its post-run 14-snapshot audit identified six additional zero-value source paths: one TGParse export and five ShatakVPN country exports.
+- The six feeds had advertised profiles but zero first-winner contribution and zero independent cross-source-group corroboration in every compatible observation window. Their productive upstream siblings were retained.
+- Removed the six paths without replacement or reordering. The source inventory is now 811 URLs, with 371 cumulative full-history zero-value retirements from the 1,182-source starting inventory.
+- The v1.1 release baseline is the PR #152 merge commit; the PR #151 identity foundation remains a preceding milestone, not the version-release baseline.
 
 ### 2026-12-16 — Telegram delivery reliability
 - Improved copyable Telegram messages, per-configuration metadata, and Xray round-trip latency reporting.
@@ -141,4 +148,4 @@ The Cloudflare edge-verification Worker and collection scheduler are deployed se
 
 ---
 
-**Current release:** FastNodes v1.1 · **Baseline:** fdf1b80764a4ca17f843c7be0185526b1d0eed17
+**Current release:** FastNodes v1.1 · **Release baseline (PR #152):** 0195f0f6ab8d28f10082d991b83c7eef2a792a6b · **Latest maintenance baseline (PR #156):** c4931ab67cd65f81b285f5e23354fae9f2498889

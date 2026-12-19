@@ -1,6 +1,6 @@
 # Source-list maintenance
 
-_Last reviewed: 17 December 2026_
+_Last reviewed: 20 December 2026_
 
 ## Scope and method
 
@@ -760,3 +760,25 @@ advertised-coverage or corroboration average across the 14 snapshots, so there
 was no zero-value source meeting the previous removal criterion. Exact source
 aliases continue to be blocked by the source-list validator.
 
+
+
+## Full-history zero-value follow-up (20 December 2026)
+
+Production collection [#1485](https://github.com/rtwo2/FastNodes/actions/runs/50542157731) completed successfully and refreshed the 14-snapshot source-health window. Its post-collection maintenance audit identified six more feeds that met every removal condition: all were present in all 14 compatible endpoint-auth snapshots, advertised profiles, and had exactly zero first-winner contributions and zero independent cross-source-group corroborations.
+
+| Removed feed | Average parsed profiles | Average advertised unique profiles | Average first-winner | Average independent corroboration |
+|---|---:|---:|---:|---:|
+| `Surfboardv2ray/TGParse/main/configtg.txt` | 8,004.50 | 3,794.00 | 0 | 0 |
+| `ShatakVPN/ConfigForge-V2Ray/configs/il/all.txt` | 1,340.57 | 977.57 | 0 | 0 |
+| `ShatakVPN/ConfigForge-V2Ray/configs/bg/all.txt` | 1,340.57 | 976.57 | 0 | 0 |
+| `ShatakVPN/ConfigForge-V2Ray/configs/pt/all.txt` | 1,340.57 | 976.71 | 0 | 0 |
+| `ShatakVPN/ConfigForge-V2Ray/configs/br/all.txt` | 1,340.57 | 976.71 | 0 | 0 |
+| `ShatakVPN/ConfigForge-V2Ray/configs/kz/all.txt` | 1,340.57 | 976.71 | 0 | 0 |
+
+These are path-level removals, not provider-wide exclusions. Productive Surfboardv2ray/TGParse feeds remain, including `splitted/mixed`, `archives/latest_backup/mixed`, and the VLESS/mixed exports. Productive ShatakVPN feeds also remain, including `configs/all.txt`, `configs/ir/all.txt`, `configs/cn/all.txt`, `configs/ae/all.txt`, and other country feeds with measured winner or independent corroboration value.
+
+The five ShatakVPN exports had nearly identical parsed and advertised counts, but added neither a first winner nor cross-group corroboration. The TGParse `configtg.txt` export duplicated profiles already represented by other productive feeds in that upstream family. This decision uses the complete history, not a latest-run `overlap-only` label.
+
+The six URLs were removed without replacement. The active inventory is now **811 source URLs**, with **371 cumulative full-history zero-value retirements** from the 1,182-source starting inventory. Every surviving URL retains its exact previous relative position. Endpoint/auth identity, WireGuard handling, source-order winner selection, and Top/Verified evidence requirements are unchanged.
+
+Intermittent TelegaVPN feeds and other overlap-labelled sources with positive historical corroboration remain configured. No source was removed solely for having zero first-winner contribution.

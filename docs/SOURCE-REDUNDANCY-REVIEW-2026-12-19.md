@@ -32,8 +32,11 @@ full history window.
 | Full-history zero-value feeds retired in the initial #1474 review | 363 |
 | Additional zero-value feed retired after refreshed #1476 history | 1 |
 | Additional zero-value feed retired after refreshed #1479 history | 1 |
-| Total zero-value feeds retired after follow-ups | **365** |
-| Retained source URLs after follow-ups | **817** |
+| Total zero-value feeds retired after the #1479 follow-up | **365** |
+| Retained source URLs after the #1479 follow-up | **817** |
+| Additional feeds retired after the #1485 14-snapshot follow-up | **6** |
+| Current cumulative full-history zero-value retirements | **371** |
+| Current retained source URLs | **811** |
 | Bytes fetched by the original 363 feeds in #1474 | 102,072,361 (97.34 MiB) |
 | Profiles parsed by those feeds in #1474 | 283,076 |
 
@@ -188,7 +191,39 @@ The correction separates responsibilities:
   decisions. Stable GitHub workflow-run IDs make snapshot recording idempotent across
   reruns, replacing the earlier attempt's observation rather than counting it again.
 
-No source was removed and no source was reordered as part of this correction.
-The 817 configured URLs, endpoint-auth identity, first-source-wins behavior,
-WireGuard handling, full-Xray Top/Verified requirements and Telegram process
-remain unchanged.
+At the time of this operational correction, no source was removed and no source
+was reordered. The then-current inventory was 817 URLs; endpoint-auth identity,
+first-source-wins behavior, WireGuard handling, full-Xray Top/Verified requirements
+and the Telegram process remained unchanged.
+
+### Full-history cleanup after production run #1485 (20 December 2026)
+
+The successful [production run #1485](https://github.com/rtwo2/FastNodes/actions/runs/50542157731)
+recorded a complete 14-snapshot window and reported six further zero-value
+candidates. Each had advertised profiles and valid observations in all 14
+snapshots, but exactly zero first-winner contributions and zero independent
+cross-source-group corroborations:
+
+| Removed URL | Average advertised unique | Average parsed | Winner total | Corroboration total |
+|---|---:|---:|---:|---:|
+| `Surfboardv2ray/TGParse/main/configtg.txt` | 3,794.00 | 8,004.50 | 0 | 0 |
+| `ShatakVPN/ConfigForge-V2Ray/configs/il/all.txt` | 977.57 | 1,340.57 | 0 | 0 |
+| `ShatakVPN/ConfigForge-V2Ray/configs/bg/all.txt` | 976.57 | 1,340.57 | 0 | 0 |
+| `ShatakVPN/ConfigForge-V2Ray/configs/pt/all.txt` | 976.71 | 1,340.57 | 0 | 0 |
+| `ShatakVPN/ConfigForge-V2Ray/configs/br/all.txt` | 976.71 | 1,340.57 | 0 | 0 |
+| `ShatakVPN/ConfigForge-V2Ray/configs/kz/all.txt` | 976.71 | 1,340.57 | 0 | 0 |
+
+These are individual path removals. Other Surfboardv2ray/TGParse feeds and
+ShatakVPN feeds with positive winner/corroboration history remain active. In
+particular, the retained TGParse `splitted/mixed` feed averaged 3 first-winner
+and 3,791 independent corroborations per snapshot; other retained TGParse
+exports also corroborated nodes. ShatakVPN `configs/all.txt`, `configs/ir/all.txt`,
+`configs/cn/all.txt`, `configs/ae/all.txt`, and `configs/kr/all.txt` have
+positive historical first-winner or corroboration value.
+
+The six URLs were deleted without replacement or reordering. The current
+inventory is **811 URLs**, and cumulative full-history zero-value retirements
+are **371** from the original 1,182-source inventory. All 811 retained URLs
+preserve their exact previous relative order. The normalized endpoint-auth
+identity, first-source-winner policy, WireGuard handling, Top/Verified evidence
+thresholds and Telegram delivery behavior are unchanged.

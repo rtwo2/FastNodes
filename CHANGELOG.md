@@ -15,7 +15,7 @@ Notable FastNodes changes are recorded here. Unified product versioning starts a
 - Reaffirmed node identity as **normalized server/IP + remote port + secure authentication material**.
 - Reaffirmed **first valid source-list occurrence wins** across ingestion, catalogue, history, verification attribution, category feeds, validation, and Telegram delivery.
 - Aligned Telegram semantic identity with the collector, including WireGuard. Keys are authentication; addresses, DNS, MTU, AllowedIPs, keepalive, and reserved bytes are not.
-- Retired 363 feeds only after 14-snapshot history showed advertised profiles but zero average first-winner contribution and zero independent corroboration. Retained 819 in original relative order.
+- Retired 363 feeds in the initial 14-snapshot audit, then two additional feeds after the #1476 and #1479 rolling-history refreshes; all 365 met the same advertised-profile, zero first-winner, and zero independent-corroboration criteria. Retained 817 in original relative order.
 - Expanded the independently budgeted IPv6 Xray lane to 1,000 additional unique hosts and a six-minute ceiling. Full native-IPv6 Xray round-trip remains mandatory.
 - Preserved full-Xray-only eligibility for verified.txt and top.txt, separate discovery feeds, and diversity controls.
 

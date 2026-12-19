@@ -1981,7 +1981,10 @@ namespace ProxyCollector.Collector
         // Azure-vantage failure says nothing about Iran, so failures never drop.
         private const int XrayTopN = 3000;   // v6.20: back to the proven size — ~2600 outbounds started fine on Aug 25; startup output scales with outbound count, and 50 parallel probes fit ~3000 in the budget anyway
         private const int XrayIpv6ExtraCandidateLimit = 500; // Additional unique IPv6 hosts get a separate family-specific probe lane.
-        private static readonly TimeSpan XrayStageBudget = TimeSpan.FromMinutes(8); // 8 min hard budget prevents time-wasting
+        private static readonly TimeSpan XrayStageBudget = TimeSpan.FromMinutes(8); // General IPv4/alternate-address lane.
+        private static readonly TimeSpan XrayIpv6StageBudget = TimeSpan.FromMinutes(4); // Independent native-IPv6/WARP verification budget.
+
+        internal static bool HasXrayProbeBudget(TimeSpan elapsed, TimeSpan budget) => elapsed < budget;
 
         private static bool IsXrayCandidate(ParsedProxy p) =>
             NormalizeProto(p.Protocol) is "vless" or "vmess" or "trojan" or "ss" or
@@ -2183,7 +2186,7 @@ namespace ProxyCollector.Collector
                 ? primaryTargets.Where(target => target.Address.AddressFamily != AddressFamily.InterNetworkV6).ToList()
                 : primaryTargets;
             if (primaryProbeTargets.Count > 0)
-                await RunXrayProbeBatchAsync(primaryProbeTargets, xrayBin, stageSw, "preferred-address");
+                await RunXrayProbeBatchAsync(primaryProbeTargets, xrayBin, stageSw, XrayStageBudget, "preferred-address");
 
             // Retry alternate IPv4 addresses in the ordinary lane. IPv6 alternatives
             // are retained for the dedicated WARP lane so a missing runner route cannot
@@ -2208,7 +2211,7 @@ namespace ProxyCollector.Collector
             int alternateBatches = 0;
             foreach (var batch in generalAlternateTargets.Chunk(XrayTopN))
             {
-                if (stageSw.Elapsed >= XrayStageBudget) break;
+                if (!HasXrayProbeBudget(stageSw.Elapsed, XrayStageBudget)) break;
 
                 var stillNeeded = batch
                     .Where(target => ShouldProbeXrayAddress(target.Node, target.Address)).ToList();
@@ -2216,7 +2219,8 @@ namespace ProxyCollector.Collector
 
                 alternateBatches++;
                 await RunXrayProbeBatchAsync(
-                    stillNeeded, xrayBin, stageSw, $"alternate-address batch {alternateBatches}");
+                    stillNeeded, xrayBin, stageSw, XrayStageBudget,
+                    $"alternate-address batch {alternateBatches}");
             }
 
             // IPv6 endpoints are explicitly pinned to resolved IPv6 literals. With
@@ -2231,14 +2235,13 @@ namespace ProxyCollector.Collector
                     .ToList()
                 : ipv6PriorityTargets.Where(target => !target.Node.XrayVerifiedIpv6).ToList();
 
-            if (ipv6TargetsForLane.Count > 0 && stageSw.Elapsed < XrayStageBudget)
+            // Start an independent clock after the general lane. Exhausting its
+            // eight-minute budget does not prevent this IPv6 lane from starting.
+            var ipv6StageSw = Stopwatch.StartNew();
+            if (ipv6TargetsForLane.Count > 0 &&
+                HasXrayProbeBudget(ipv6StageSw.Elapsed, XrayIpv6StageBudget))
             {
-                if (useCloudflareWarpIpv6 &&
-                    XrayStageBudget - stageSw.Elapsed < TimeSpan.FromSeconds(60))
-                {
-                    LogWarning("Cloudflare WARP IPv6 lane was not started because less than 60 seconds remained in the shared Xray stage budget.");
-                }
-                else if (useCloudflareWarpIpv6)
+                if (useCloudflareWarpIpv6)
                 {
                     try
                     {
@@ -2255,7 +2258,7 @@ namespace ProxyCollector.Collector
                             int ipv6BatchNumber = 0;
                             foreach (var batch in ipv6TargetsForLane.Chunk(XrayTopN))
                             {
-                                if (stageSw.Elapsed >= XrayStageBudget) break;
+                                if (!HasXrayProbeBudget(ipv6StageSw.Elapsed, XrayIpv6StageBudget)) break;
 
                                 var stillNeededIpv6 = batch
                                     .Where(target => !target.Node.XrayVerifiedIpv6)
@@ -2264,7 +2267,7 @@ namespace ProxyCollector.Collector
 
                                 ipv6BatchNumber++;
                                 await RunXrayProbeBatchAsync(
-                                    stillNeededIpv6, xrayBin, stageSw,
+                                    stillNeededIpv6, xrayBin, ipv6StageSw, XrayIpv6StageBudget,
                                     $"IPv6-priority batch {ipv6BatchNumber} (Cloudflare WARP)");
                             }
                         }
@@ -2283,7 +2286,7 @@ namespace ProxyCollector.Collector
                     int ipv6BatchNumber = 0;
                     foreach (var batch in ipv6TargetsForLane.Chunk(XrayTopN))
                     {
-                        if (stageSw.Elapsed >= XrayStageBudget) break;
+                        if (!HasXrayProbeBudget(ipv6StageSw.Elapsed, XrayIpv6StageBudget)) break;
 
                         var stillNeededIpv6 = batch
                             .Where(target => !target.Node.XrayVerifiedIpv6)
@@ -2292,20 +2295,22 @@ namespace ProxyCollector.Collector
 
                         ipv6BatchNumber++;
                         await RunXrayProbeBatchAsync(
-                            stillNeededIpv6, xrayBin, stageSw,
+                            stillNeededIpv6, xrayBin, ipv6StageSw, XrayIpv6StageBudget,
                             $"IPv6-priority batch {ipv6BatchNumber}");
                     }
                 }
             }
 
-            if (ipv6TargetsForLane.Count > 0 && stageSw.Elapsed >= XrayStageBudget)
-                LogWarning($"Xray IPv6 priority lane: {ipv6TargetsForLane.Count} selected targets were not started because the shared {XrayStageBudget.TotalMinutes:0}-minute stage budget was exhausted.");
+            if (ipv6TargetsForLane.Count > 0 &&
+                !HasXrayProbeBudget(ipv6StageSw.Elapsed, XrayIpv6StageBudget))
+                LogWarning($"Xray IPv6 priority lane: {ipv6TargetsForLane.Count} selected targets were not started before its independent {XrayIpv6StageBudget.TotalMinutes:0}-minute budget expired.");
 
             int testedNodes = proxies.Count(node => node.XrayTested);
             int verifiedNodes = proxies.Count(node => node.XrayVerified);
             int verifiedIpv6Nodes = proxies.Count(node => node.XrayVerifiedIpv6);
             LogInfo($"Xray deep check: {verifiedNodes}/{testedNodes} nodes completed a FULL proxy roundtrip " +
-                    $"({stageSw.Elapsed.TotalSeconds:0}s; IPv6 full-roundtrip nodes={verifiedIpv6Nodes}; " +
+                    $"(general lane {stageSw.Elapsed.TotalSeconds:0}s; IPv6 lane {ipv6StageSw.Elapsed.TotalSeconds:0}s/" +
+                    $"{XrayIpv6StageBudget.TotalMinutes:0}m; IPv6 full-roundtrip nodes={verifiedIpv6Nodes}; " +
                     $"alternate batches {alternateBatches}; alternate address attempts queued {pendingAlternates.Count}; " +
                     $"IPv6-priority targets={ipv6PriorityTargets.Count}; " +
                     $"unresolved {noAddress}, unsafe address sets {unsafeAddressSet}). Failures are not drops.");
@@ -2315,6 +2320,7 @@ namespace ProxyCollector.Collector
             IReadOnlyList<(ParsedProxy Node, IPAddress Address)> targets,
             string xrayBin,
             Stopwatch stageSw,
+            TimeSpan stageBudget,
             string batchLabel)
         {
             const int basePort = 21000;
@@ -2326,7 +2332,7 @@ namespace ProxyCollector.Collector
 
             foreach (var target in targets)
             {
-                if (stageSw.Elapsed >= XrayStageBudget) break;
+                if (!HasXrayProbeBudget(stageSw.Elapsed, stageBudget)) break;
 
                 int localPort = basePort + portMap.Count;
                 var outbound = BuildXrayOutbound(target.Node, $"ob{localPort}", target.Address.ToString());
@@ -2392,7 +2398,7 @@ namespace ProxyCollector.Collector
                 drainErr = proc.StandardError.ReadToEndAsync();
 
                 bool ready = false;
-                for (int i = 0; i < 900 && !ready && stageSw.Elapsed < XrayStageBudget; i++)
+                for (int i = 0; i < 900 && !ready && HasXrayProbeBudget(stageSw.Elapsed, stageBudget); i++)
                 {
                     if (proc.HasExited) break;
                     await Task.Delay(100);
@@ -2432,7 +2438,7 @@ namespace ProxyCollector.Collector
                     new ParallelOptions { MaxDegreeOfParallelism = 50 },
                     async (localPort, ct) =>
                     {
-                        if (stageSw.Elapsed >= XrayStageBudget) return;
+                        if (!HasXrayProbeBudget(stageSw.Elapsed, stageBudget)) return;
 
                         var target = portMap[localPort];
                         ParsedProxy node = target.Node;
@@ -5018,6 +5024,8 @@ namespace ProxyCollector.Collector
         public int EvidenceTier { get; set; }
         public string VerificationStatus { get; set; } = "";
         public bool XrayVerified { get; set; }
+        // Older ranking-baseline.json snapshots deserialize to "unknown".
+        public string ProtocolFamily { get; set; } = "unknown";
     }
 
     public class NodeHistory

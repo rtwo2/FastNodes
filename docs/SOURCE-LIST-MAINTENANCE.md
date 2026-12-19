@@ -665,3 +665,75 @@ sources were added or removed. The normalized server/IP + remote-port +
 secure-auth identity, source-order winner mechanism, WireGuard behavior,
 verification criteria, Top/Verified selection and output contracts remain
 unchanged.
+
+## Source priority refresh (19 December 2026)
+
+The source order was refreshed from the latest completed production collection,
+run #1470, using the 14-snapshot source-health history on the `outputs` branch.
+The window runs from **2026-12-19 01:29:11 UTC through 2026-12-19 14:32:21 UTC**.
+All **1,182 configured URLs matched all 14 snapshots**; no feed remained an
+untracked trial. Run #1471 had started but was still in the collector stage when
+this review was captured, so its partial data was not used.
+
+The ranking calculation remains the documented order-independent process:
+
+- For both advertised unique connection profiles and independent cross-source
+  group corroborations, blend 80% of the 14-snapshot average with 20% of the
+  latest run.
+- Apply the 75% advertised-coverage / 25% corroboration mix using
+  `log(1 + count)`.
+- Multiply by fetch reliability, parse reliability among successful fetches,
+  and nested-provider success rate (neutral when no nested-provider requests
+  were made).
+- Select greedily, subtracting 2.3 score points for each already-placed feed
+  from the same GitHub repository, Telegram channel, or non-GitHub host.
+  Ties preserve the previous relative order.
+
+First-winner `unique` counts and parsed-zero-unique penalties remain excluded:
+they depend on the source order being chosen. The normalized endpoint-auth
+identity and deterministic first-source winner are unchanged.
+
+### Material priority changes
+
+| Feed | Previous | New | 14-run average advertised | 14-run average corroborated | Fetch successes |
+|---|---:|---:|---:|---:|---:|
+| sevcator VLESS | 20 | 1 | 108,270 | 44,647 | 14/14 |
+| nikita29a mirror/20 | 37 | 2 | 36,693 | 19,364 | 14/14 |
+| noctiro aggregate | 38 | 8 | 16,244 | 9,786 | 14/14 |
+| dpangestuw HTTP/SOCKS aggregate | 1,182 | 20 | 6,807 | 5,789 | 14/14 |
+| morpheusadam bundle | 1 | 30 | 68,548 | 0 | 14/14 |
+| MADEVAL aggregate | 9 | 38 | 17,771 | 23 | 14/14 |
+
+The dpangestuw feed was deliberately held at the end in the earlier review
+because it had no local history. That condition has now changed: it has 14
+successful fetch/parse observations and sustained advertised coverage plus
+independent corroboration. It can therefore participate in the scored order.
+The morpheusadam feed remains high because of its very large advertised
+coverage, but its lack of independent corroboration and the repository
+diversity penalty move it below more balanced feeds. This is an ordering
+correction, not a source deletion.
+
+### Intermittent TelegaVPN feeds
+
+All four feeds remain configured. Their history does not justify deleting the
+whole upstream: three still add some distinct corroboration, and the VLESS feed
+is a particularly useful corroborator despite intermittent fetches.
+
+| Feed | Previous | New | Fetch successes | Average advertised | Average corroborated |
+|---|---:|---:|---:|---:|---:|
+| base64/vless.txt | 176 | 206 | 12/14 | 46.4 | 46.1 |
+| v2raytun/all.txt | 291 | 411 | 7/14 | 26.2 | 5.8 |
+| base64/all.txt | 349 | 365 | 9/14 | 34.3 | 0.9 |
+| singbox/all.json | 387 | 315 | 10/14 | 37.9 | 1.6 |
+
+The latest #1470 source-health summary reported 1,182/1,182 parsed-yielding
+feeds, zero fetch failures, 70 successful nested-provider fetches and zero
+provider failures. Across the complete 14-run window, the four TelegaVPN
+feeds' varying success rates are reflected in their reliability multipliers;
+they are demoted where appropriate, not removed.
+
+No source was removed in this refresh. Every configured feed had a positive
+advertised-coverage or corroboration average across the 14 snapshots, so there
+was no zero-value source meeting the previous removal criterion. Exact source
+aliases continue to be blocked by the source-list validator.
+

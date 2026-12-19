@@ -15,9 +15,11 @@ Never commit the bot token or put it in workflow YAML, logs, or issue comments. 
 
 ## What gets published
 
-The separate **Publish Telegram configs** workflow starts only after a successful production collection has published the new `outputs` snapshot. It can also be started manually to resume delivery.
+The separate **Publish Telegram configs** workflow is dispatched only after a successful production collection has published its output snapshot. It can also be started manually to resume delivery.
 
-Every eligible line from the current `sub/verified.txt` snapshot is sent as a separate Telegram text message. The publisher never uploads the subscription file, a CSV, an album, or a message containing multiple configs.
+The collection job creates an immutable artifact named `fastnodes-telegram-snapshot-<attempt>` containing that run's `verified.txt`, its Xray RTT sidecar and a manifest. The manifest binds the artifact to the collection run ID/attempt, source commit, published `outputs` commit SHA and SHA-256 checksums of both files. The publisher downloads the artifact from that exact collection run and validates the manifest before reading it. It never fetches the latest `outputs` branch to decide what that collection published.
+
+The dispatch job appends `run_id:run_attempt:outputs_sha` to `state/telegram-pending-collections-v1.txt` on the dedicated `telegram-state` branch. The publisher drains this durable queue in FIFO order. Each eligible line from each queued immutable `verified.txt` snapshot is sent as a separate Telegram text message. The publisher never uploads the subscription file, a CSV, an album, or a message containing multiple configs.
 
 ### Message layout
 
@@ -36,11 +38,17 @@ The flag is taken from the collector-generated location remark; it is not guesse
 
 ### Incremental delivery and recovery
 
-Only exact share-link lines not already recorded by the Telegram delivery ledger are eligible. The publisher checkpoints the SHA-256 fingerprint after **each successful Telegram message**, so a failed or interrupted run resumes without reposting messages it already confirmed. A limited 429 retry loop honors Telegram's explicit `retry_after` value; ambiguous network timeouts are not retried automatically because Telegram may already have accepted the post.
+The delivery ledger stores two SHA-256 fingerprints after **each successful Telegram message**: the exact configuration-line hash (also used to match the Xray RTT sidecar) and a semantic delivery hash. The semantic hash for ordinary protocols uses the shared validator's normalized server/IP + remote port + secure-authentication identity, so changing only a URI fragment/remark does not create another post. WireGuard URI delivery keeps path and query profile settings in the identity and ignores only the fragment; different AllowedIPs, key, DNS, MTU, keepalive or other query variants remain separately deliverable.
+
+The publisher checks both fingerprints against the all-time ledger and uses the semantic fingerprint to skip duplicate nodes within one snapshot. Existing exact-link ledger rows remain effective after this change. Since the old ledger stored only hashes and not original links, historical entries cannot be retroactively converted to semantic hashes; a remark-only variant of an old post may therefore be recognized as new once during migration. Every post made after this change stores both hashes and prevents later remark-only reposts.
+
+The publisher checkpoints both fingerprints after **each successful Telegram message**, so a failed or interrupted run resumes without reposting messages it already confirmed. A limited 429 retry loop honors Telegram's explicit `retry_after` value; ambiguous network timeouts are not retried automatically because Telegram may already have accepted the post.
 
 Posts are paced conservatively. Progress is written to the Actions log every 25 confirmed messages.
 
-The delivery ledger is stored on the dedicated `telegram-state` branch at `state/telegram-posted-config-messages-v2.sha256`. It is intentionally separate from the `outputs` branch: collection output publication and Telegram state updates therefore do not overwrite each other's changes. The message-only ledger retains every previously confirmed exact-link delivery and has no application-level rolling entry limit; hashes from the old TXT/CSV document publishing are not used as message-delivery evidence. It blocks an identical config link, not a different link that may point to the same underlying node. The publisher fails closed when an existing ledger is empty, contains a malformed hash, or cannot be decoded as UTF-8, rather than silently forgetting an entry and risking a repeat post.
+The delivery ledger and pending queue are stored on the dedicated `telegram-state` branch. The ledger path is `state/telegram-posted-config-messages-v2.sha256`; the FIFO queue path is `state/telegram-pending-collections-v1.txt`. They are intentionally separate from the `outputs` branch: collection output publication and Telegram state updates therefore do not overwrite each other's changes. The all-time ledger has no application-level rolling entry limit; hashes from the old TXT/CSV document publishing are not used as message-delivery evidence. It fails closed when an existing ledger is empty, contains a malformed hash, or cannot be decoded as UTF-8, rather than silently forgetting an entry and risking a repeat post.
+
+GitHub Actions permits only one running and one pending run in a concurrency group, so multiple dispatch events are not themselves a reliable queue. The durable branch queue is the source of truth: each production collection appends its own immutable snapshot reference, the single drainer processes all entries visible when it starts, and any unprocessed entry stays queued. A new dispatch can be coalesced without losing snapshots because a later drainer reads the complete queue. Successfully completed entries are removed from the latest branch state with a retry that preserves collection entries enqueued concurrently. A failed or interrupted item remains queued; confirmed messages remain protected by the ledger when the item is retried.
 
 Existing channel posts are not edited when the layout changes. The compact format applies to newly published messages; already confirmed configurations remain in the delivery ledger and are not reposted just to change their appearance.
 
@@ -57,13 +65,14 @@ Existing channel posts are not edited when the layout changes. The compact forma
 - Manual smoke runs with a nonzero `source_limit` do not post.
 - Failed collection, validation, or output publication prevents Telegram publishing.
 - An empty `verified.txt` does not seed an empty channel or post a historical fallback.
-- Missing Telegram secrets cause a clear skip; the next configured successful production run performs the initial seed.
-- No new eligible configs means no Telegram post.
-- A failure to enqueue the independent Telegram publisher is visible as a failed `DispatchTelegram` job. The already-published `outputs` snapshot is not rolled back.
-- Telegram API errors do not fail the collector job. Successful messages are recorded individually; the delivery-ledger persistence step retries its `telegram-state` branch update.
+- Missing Telegram secrets leave the durable queue untouched; a later configured drainer can resume it.
+- No new eligible configs means no Telegram post; after a successful no-op, that snapshot is acknowledged and removed from the queue.
+- A failure to enqueue a collection snapshot or start the independent publisher is visible as a failed `DispatchTelegram` job. The already-published `outputs` snapshot is not rolled back, and the collection can be re-enqueued by a later recovery action if needed.
+- Telegram API errors do not fail the collector job. The publisher checkpoints successful messages and stops on an ambiguous or definitive failure. The persistence step saves those confirmed fingerprints and removes only fully processed queue entries, retrying concurrent `telegram-state` updates without deleting newly enqueued work.
+- A snapshot is acknowledged only after its immutable artifact and manifest validate and its publisher invocation returns successfully.
 - Invalid UTF-8 in `verified.txt` is rejected before posting; configuration text is never silently rewritten with replacement characters.
 - The Xray RTT sidecar must have valid positive timings and match the exact config hashes in `verified.txt`; a stale, partial, or malformed sidecar fails closed.
-- CI runs `python3 scripts/telegram_publish.py --self-test`; the self-test makes no network requests.
+- CI runs `python3 scripts/telegram_publish.py --self-test` and `python3 scripts/telegram_queue.py --self-test`; both self-tests make no network requests.
 - Telegram publishing is a separate workflow with its own 90-minute job budget. A failure inside that publisher workflow does not change the completed collector job result.
 
-The publisher sends no overall collection statistics or status messages. The channel contains only individual configuration messages, each with its own metadata and one copyable config block; no files or CSVs are posted.
+Each immutable artifact is retained for 90 days. The publisher sends no overall collection statistics or status messages. The channel contains only individual configuration messages, each with its own metadata and one copyable config block; no files or CSVs are posted.

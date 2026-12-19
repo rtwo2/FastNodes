@@ -5,7 +5,8 @@
 The collection scheduler is a dedicated Cloudflare Worker named
 **fastnodes-collection-scheduler**. It triggers the production GitHub Actions
 workflow on an hourly target, with five-minute checks to recover from a missed
-or temporarily failed dispatch attempt.
+or temporarily failed dispatch attempt. A bounded retry policy allows at most
+three production attempts in one UTC hour (the initial attempt plus two retries).
 
 This is separate from the existing FastNodes edge-verification Worker
 (v3.5.0). Do not rename, redeploy, or change the edge-verification Worker,
@@ -43,9 +44,9 @@ Cron Trigger on the collection scheduler Worker in the Cloudflare dashboard:
     */5 * * * *
 
 Cloudflare Cron uses UTC. This runs a scheduler check every five minutes;
-it does NOT run the proxy collection every five minutes. Before dispatching,
-the worker checks GitHub history and avoids another dispatch when a current-hour
-collection run is already visible.
+it does NOT run the proxy collection every five minutes. The worker distinguishes
+production and smoke-test workflow runs using their explicit GitHub run names.
+Smoke tests are never included in the production cadence/retry calculation.
 
 Do not add this Cron Trigger to the existing edge-verification Worker.
 Manage this dashboard-created trigger in the dashboard unless the deployment
@@ -57,20 +58,40 @@ Worker's cloudflare/wrangler.toml.
 At each invocation the Worker:
 
 1. Reads the latest 100 runs of the collect.yml workflow on main.
-2. Skips dispatch while any run is queued, requested, waiting, pending,
-   or in progress.
-3. Skips dispatch when any run was created during the current UTC hour.
-   This also recognizes manual and code-push collection runs.
-4. Otherwise dispatches collect.yml on main with source_limit set to 0,
+2. Identifies production runs by the `PRODUCTION COLLECTION` run name and
+   ignores `SMOKE TEST (...)` runs. Legacy unmarked manual runs are treated
+   as production during migration, which fails safe against duplicate dispatch.
+3. Skips dispatch while any production run is queued, requested, waiting,
+   pending, or in progress, including a production run from an earlier UTC hour.
+4. Skips dispatch when a production run has succeeded during the current UTC hour.
+5. If the current hour contains only retryable failed production attempts,
+   dispatches another full run while the hourly attempt budget remains.
+6. Otherwise dispatches collect.yml on main with source_limit set to 0,
    which selects the full production collection and publication path.
 
 A failed API request throws an error and appears as a failed Worker
 invocation. A later five-minute check can try again. A successful dispatch
 is followed by a GitHub run that the next check can observe.
 
-An active run from an earlier hour also blocks a new dispatch until it
-finishes. Once it finishes, a later check may dispatch in the then-current
-UTC hour, unless that hour already has a collection run.
+### Bounded retries
+
+The hourly limit is **three production attempts total**: one initial collection
+plus at most two retries. Failure, timeout, cancellation, startup failure and
+action-required conclusions may be retried. A successful run satisfies the
+current UTC hour; an active production run blocks overlapping work; and after
+three failed attempts the scheduler waits for the next UTC hour. A failed
+production attempt from a previous hour does not consume the new hour's budget.
+
+Smoke tests use a unique GitHub Actions concurrency group based on their run
+ID. They cannot occupy the production collection concurrency slot or leave a
+pending smoke run that supersedes the hourly production dispatch. The
+Cloudflare scheduler also ignores their active/completed runs when deciding
+whether production is due.
+
+If an existing production run from an earlier hour is still active, it blocks
+another production dispatch until it finishes. If that run fails, the next
+five-minute check can retry in the current hour subject to the three-attempt
+limit.
 
 ## Safe cutover sequence
 
@@ -93,8 +114,9 @@ the old schedule first.
 
 - Review Worker invocation logs for missing-token, authentication, rate-limit,
   or GitHub API errors.
-- Check GitHub Actions for one production collection run in each UTC hour
-  when the previous run has completed.
+- Check GitHub Actions for one successful production collection per UTC
+  hour. Up to two additional production attempts may appear in an hour when
+  preceding attempts fail; smoke tests are separate and do not count.
 - Remember that Cloudflare Cron and GitHub Actions are managed services;
   neither should be treated as a hard real-time scheduler.
 - Rotate GITHUB_TOKEN before its expiration and update the Worker secret.

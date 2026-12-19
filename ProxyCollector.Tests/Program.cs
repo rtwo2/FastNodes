@@ -48,6 +48,17 @@ internal static class Program
         Checks.Equal("hysteria", CollectorType.NormalizeProto("hysteria"),
             "Hysteria v1 is not incorrectly merged with Hysteria2");
 
+        Checks.Equal("ss", CollectorType.GetRankingProtocolFamily("shadowsocks"),
+            "ranking calibration groups Shadowsocks under the SS family");
+        Checks.Equal("hysteria2", CollectorType.GetRankingProtocolFamily("hy2"),
+            "ranking calibration groups the Hysteria2 alias");
+        Checks.Equal("wireguard", CollectorType.GetRankingProtocolFamily("wg"),
+            "ranking calibration groups the WireGuard alias");
+        Checks.Equal("mieru", CollectorType.GetRankingProtocolFamily("mierus"),
+            "ranking calibration groups Mieru share-link aliases");
+        Checks.Equal("socks", CollectorType.GetRankingProtocolFamily("socks4a"),
+            "ranking calibration groups SOCKS variants");
+
         var firstEndpoint = new ProxyCollector.Collector.FinalProxy
         {
             Link = "vless://first-secret@Node.Example.NET.:443?security=tls&sni=front-one.example.net",
@@ -2558,6 +2569,43 @@ internal static class Program
         Checks.Equal(0, ipv6BackfillDiagnostics.Ipv6EligibleUnselectedCandidates,
             "IPv6 diagnostics report no individually cap-eligible candidate left unselected");
 
+        // Candidates can remain eligible under every final diversity cap but
+        // still miss selection because their evidence lane or total capacity is full.
+        var capEligibleCandidates = new[]
+        {
+            new ProxyCollector.Collector.FinalProxy
+            {
+                Link = "vless://full@full-lane.example.net:443",
+                Host = "full-lane.example.net", HostGroup = "full-lane.example.net",
+                ProviderGroup = "full-provider", TransportGroup = "tcp",
+                Port = "443", Proto = "vless", SourceGroup = "full-source",
+                XrayVerified = true, Score = 100
+            },
+            new ProxyCollector.Collector.FinalProxy
+            {
+                Link = "vmess://partial@partial-lane.example.net:443",
+                Host = "partial-lane.example.net", HostGroup = "partial-lane.example.net",
+                ProviderGroup = "partial-provider", TransportGroup = "ws",
+                Port = "443", Proto = "vmess", SourceGroup = "partial-source",
+                TlsVerified = true, Score = 90
+            }
+        };
+        var capEligibleTop = CollectorType.SelectTopWithIpv6Diversity(
+            CollectorType.RankTopCandidates(capEligibleCandidates),
+            new HashSet<string>(StringComparer.Ordinal),
+            maxCount: 1, ipv6SharePercent: 0);
+        var capEligibleDiagnostics = CollectorType.AnalyzeTopSelection(
+            CollectorType.RankTopCandidates(capEligibleCandidates),
+            capEligibleTop,
+            new HashSet<string>(StringComparer.Ordinal),
+            maxCount: 1, ipv6SharePercent: 0);
+        Checks.Equal(1, capEligibleDiagnostics.EligibleUnselectedCandidates,
+            "Top diagnostics distinguish cap-eligible unselected candidates from diversity-blocked candidates");
+        Checks.Equal(1, capEligibleDiagnostics.LaneEligibleUnselectedCandidates[1],
+            "Top diagnostics attribute cap-eligible remainder to its evidence lane");
+        Checks.Equal(0, capEligibleDiagnostics.LaneCapBlockedCandidates.Sum(),
+            "a candidate omitted by a lane quota is not falsely reported as diversity-cap blocked");
+
         var ipv6ProfileCandidates = new[]
         {
             new ProxyCollector.Collector.FinalProxy
@@ -2611,6 +2659,15 @@ internal static class Program
         var tiedTop = CollectorType.SelectTopWithIpv6Diversity(tied, new HashSet<string>(StringComparer.Ordinal));
         Checks.That(tiedTop.Select(x => x.Link).SequenceEqual(tied.Select(x => x.Link).OrderBy(x => x, StringComparer.Ordinal)),
             "ranked shortlist uses URI as a stable final tie-breaker");
+
+        // The general 8-minute IPv4 lane and the dedicated IPv6 lane own
+        // independent clocks: exhausting the former must not starve IPv6.
+        var exhaustedGeneralLane = TimeSpan.FromMinutes(8);
+        var freshIpv6Lane = TimeSpan.Zero;
+        Checks.That(!CollectorType.HasXrayProbeBudget(exhaustedGeneralLane, TimeSpan.FromMinutes(8)),
+            "the general Xray lane stops when its own eight-minute budget is exhausted");
+        Checks.That(CollectorType.HasXrayProbeBudget(freshIpv6Lane, TimeSpan.FromMinutes(4)),
+            "an exhausted general lane does not consume the independent four-minute IPv6 budget");
 
         var strongRoundtrip = new ProxyCollector.Collector.FinalProxy
         {

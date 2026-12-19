@@ -16,7 +16,7 @@ from urllib.parse import parse_qsl, quote, unquote, unquote_to_bytes, urlsplit
 SCHEMES = (
     "vmess", "vless", "trojan", "ss", "shadowsocks", "ssr", "hysteria",
     "hysteria2", "hy2", "tuic", "naive", "anytls", "brook", "snell",
-    "juicity", "mierus", "wireguard", "wg", "http", "https",
+    "juicity", "mieru", "mierus", "wireguard", "wg", "http", "https",
     "socks5", "socks4", "socks4a", "socks",
 )
 SCHEME_PATTERN = "|".join(sorted((re.escape(s) for s in SCHEMES), key=len, reverse=True))
@@ -1228,6 +1228,31 @@ def self_test() -> None:
     for line in good:
         if not URI_RE.fullmatch(line):
             raise ValidationError(f"self-test rejected valid URI: {line}")
+
+    # The shared validator is authoritative for typed HTTP/HTTPS and SOCKS
+    # feeds too; the former workflow-level grep check omitted HTTP(S).
+    # Mieru's long and short URI schemes are both supported by the C# parser.
+    mieru_uri = "mieru://user:pass@mieru.example.net?port=6666&protocol=UDP"
+    if not URI_RE.fullmatch(mieru_uri) or semantic_node_identity(mieru_uri) is None:
+        raise ValidationError("self-test failed to accept the C#-supported mieru:// scheme")
+
+    typed_http_socks = [
+        "http://http.example.net:8080",
+        "https://https.example.net:443?sni=front.example.net",
+        "socks://user:pass@socks.example.net:1080",
+        "socks5://user:pass@socks5.example.net:1080",
+        "socks4://user@socks4.example.net:1080",
+        "socks4a://user@socks4a.example.net:1080",
+    ]
+    with tempfile.TemporaryDirectory() as protocol_tmp:
+        protocol_path = pathlib.Path(protocol_tmp) / "typed-http-socks.txt"
+        protocol_path.write_text("\n".join(typed_http_socks) + "\n", encoding="utf-8")
+        count, duplicates = validate_lines(protocol_path)
+        if count != len(typed_http_socks) or duplicates:
+            raise ValidationError(
+                "self-test failed to validate every supported HTTP/HTTPS/SOCKS protocol "
+                f"(count={count}, duplicates={duplicates})"
+            )
 
     if _normalize_identity_host("BÜCHER.Example.") != _normalize_identity_host("xn--bcher-kva.example"):
         raise ValidationError("self-test failed to normalize a valid Unicode DNS hostname")

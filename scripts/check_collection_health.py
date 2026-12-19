@@ -214,6 +214,40 @@ def evaluate(root: pathlib.Path, baseline: dict | None = None,
                     "compare history/streak migration and eligibility counts before changing selection policy"
                 )
 
+    # Protocol-family feeds live under protocols/ and may be split into
+    # numbered chunks. Track their aggregate counts independently so a healthy
+    # master catalogue cannot hide a disappearing protocol family.
+    protocol_names = sorted({
+        pathlib.PurePosixPath(path).name
+        for path in set(files) | set(previous)
+        if path.startswith("protocols/") and
+        re.fullmatch(r"[a-z0-9_-]+(?:_part[0-9]+)?\.txt", pathlib.PurePosixPath(path).name)
+    })
+    protocol_contraction = {}
+    for filename in protocol_names:
+        stem = pathlib.PurePosixPath(filename).stem
+        base = re.sub(r"_part[0-9]+$", "", stem)
+        canonical = f"protocols/{base}.txt"
+        pattern = re.compile(rf"protocols/{re.escape(base)}_part[0-9]+\.txt")
+        current_count = sum(
+            int(row.get("lines", 0) or 0) for path, row in files.items()
+            if path == canonical or pattern.fullmatch(path)
+        )
+        previous_count = sum(
+            int(row.get("lines", 0) or 0) for path, row in previous.items()
+            if path == canonical or pattern.fullmatch(path)
+        )
+        protocol_contraction[base] = {
+            "previous_lines": previous_count or None,
+            "current_lines": current_count,
+            "retention_fraction": round(current_count / previous_count, 4) if previous_count else None,
+        }
+        if previous_count >= 100 and current_count < math.ceil(previous_count * CATEGORY_WARNING_RETAINED):
+            warnings.append(
+                f"protocol family {base} dropped sharply: {previous_count:,} -> {current_count:,} lines "
+                f"({current_count / previous_count:.1%} retained; inspect source coverage and protocol eligibility)"
+            )
+
     tracked_feeds = ("everything.txt", "stable.txt", "curated.txt", "verified.txt",
                      "verified_tls.txt", "top.txt", "top_discovery.txt",
                      "top_ipv6.txt", "top_ipv6_discovery.txt", "ipv4_only.txt", "ipv6_only.txt")
@@ -247,6 +281,7 @@ def evaluate(root: pathlib.Path, baseline: dict | None = None,
         "current": {"total_files": current["total_files"], "total_bytes": current["total_bytes"],
                     "total_mib": round(current["total_bytes"] / MIB, 2), "largest_files": largest},
         "outputs": keys, "feed_contraction": feed_contraction,
+        "protocol_family_contraction": protocol_contraction,
         "largest_growth_by_bytes": growth, "largest_shrink_by_bytes": shrink,
         "warnings": warnings, "errors": errors
     }
@@ -264,6 +299,9 @@ def self_test() -> None:
         (root / "stable.txt").write_text("s\n" * 100, encoding="utf-8")
         (root / "curated.txt").write_text("c\n" * 40, encoding="utf-8")
         (root / "ipv6_only.txt").write_text("v6\n" * 1_000, encoding="utf-8")
+        (root / "protocols").mkdir()
+        (root / "protocols" / "vless.txt").write_text("vless\n" * 100, encoding="utf-8")
+        (root / "protocols" / "vless_part2.txt").write_text("vless\n" * 20, encoding="utf-8")
         snap = inspect_tree(root)
         baseline = {"captured_at": "test", "identity_version": "connection-profile-v2",
                     "total_bytes": snap["total_bytes"], "files": dict(snap["files"])}
@@ -271,9 +309,14 @@ def self_test() -> None:
         baseline["files"]["everything_part2.txt"] = {"bytes": snap["files"]["everything_part2.txt"]["bytes"] * 2, "lines": 10_000}
         baseline["files"]["stable.txt"] = {"bytes": 400, "lines": 200}
         baseline["files"]["curated.txt"] = {"bytes": 200, "lines": 100}
+        baseline["files"]["protocols/vless.txt"] = {"bytes": 400, "lines": 250}
+        baseline["files"]["protocols/vless_part2.txt"] = {"bytes": 200, "lines": 100}
         report, errors = evaluate(root, baseline)
         assert not errors, errors
         assert report["outputs"]["everything.txt"]["lines"] == 20_000
+        assert report["protocol_family_contraction"]["vless"]["previous_lines"] == 350
+        assert report["protocol_family_contraction"]["vless"]["current_lines"] == 120
+        assert any("protocol family vless dropped sharply" in warning for warning in report["warnings"])
 
         legacy_baseline = dict(baseline)
         legacy_baseline["identity_version"] = LEGACY_IDENTITY_VERSION

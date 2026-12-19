@@ -1,4 +1,5 @@
 name: Collect Proxies
+run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.source_limit != '0' && format('SMOKE TEST ({0} sources)', inputs.source_limit) || 'PRODUCTION COLLECTION' }}
 
 on:
   # Run a fresh collection after collector code changes on main.
@@ -31,6 +32,8 @@ permissions:
 
 jobs:
   Collect:
+    outputs:
+      outputs_sha: ${{ steps.publish_outputs.outputs.outputs_sha }}
     runs-on: ubuntu-24.04
     timeout-minutes: 50
 
@@ -1395,6 +1398,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # Required-file and HTML checks live here; supported protocol parsing and
+          # semantic duplicate validation are centralized in validate_outputs.py below.
           shopt -s nullglob
           top_part_files=(sub/top_part*.txt)
           top_files=(sub/top.txt "${top_part_files[@]}")
@@ -1415,10 +1420,6 @@ jobs:
               echo "::error::HTML/error response detected in generated subscription: $file"
               exit 1
             fi
-            if ! grep -Eiq '^(vmess|vless|trojan|ss|shadowsocks|ssr|hysteria2?|hy2|tuic|naive|anytls|brook|snell|juicity|mierus|wireguard|wg|socks5?|socks4)://' "$file"; then
-              echo "::error::No recognized proxy URI schemes found in $file"
-              exit 1
-            fi
           done
 
           for file in "${verified_files[@]}" "${verified_last_good_files[@]}"; do
@@ -1429,10 +1430,6 @@ jobs:
             if [[ -s "$file" ]]; then
               if grep -Eiq '<!doctype html|<html|access denied|rate limit exceeded' "$file"; then
                 echo "::error::HTML/error response detected in verification feed: $file"
-                exit 1
-              fi
-              if ! grep -Eiq '^(vmess|vless|trojan|ss|shadowsocks|ssr|hysteria2?|hy2|tuic|naive|anytls|brook|snell|juicity|mierus|wireguard|wg|socks5?|socks4)://' "$file"; then
-                echo "::error::No recognized proxy URI schemes found in verification feed: $file"
                 exit 1
               fi
             fi
@@ -1491,27 +1488,28 @@ jobs:
 
 
       - name: Publish generated data to outputs branch
+        id: publish_outputs
         if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}
         shell: bash
         run: |
           set -euo pipefail
           git config user.name "GitHub Actions"
           git config user.email "actions@github.com"
+          OUTPUT_BASE_SHA=$(cat /tmp/fastnodes-output-base-sha)
 
           # Compare the generated tree and published documentation with the exact
           # outputs snapshot restored at the start of this run.
           git add -f -A -- sub state
           git add README.md DATA-TERMS.md LICENSE docs/EDGE-WORKER-CONTRACT.md docs/REPOSITORY-OPERATIONS.md docs/FASTNODES-SOFTWARE-MANUAL.md docs/PRODUCTION-REVIEW-2026-11-29.md docs/SOURCE-LIST-MAINTENANCE.md docs/IPV6-VERIFICATION-WARP.md
           if git diff --cached --quiet refs/remotes/origin/outputs -- sub state README.md DATA-TERMS.md LICENSE docs/EDGE-WORKER-CONTRACT.md docs/REPOSITORY-OPERATIONS.md docs/FASTNODES-SOFTWARE-MANUAL.md docs/PRODUCTION-REVIEW-2026-11-29.md docs/SOURCE-LIST-MAINTENANCE.md docs/IPV6-VERIFICATION-WARP.md; then
-            echo "No output changes — skipping publication"
+            echo "No output changes — reusing immutable outputs snapshot ${OUTPUT_BASE_SHA}"
+            echo "outputs_sha=${OUTPUT_BASE_SHA}" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
           shopt -s nullglob
           EVERYTHING_FILES=(sub/everything*.txt)
           PROXY_COUNT=$(awk 'END { print NR }' "${EVERYTHING_FILES[@]}")
-          OUTPUT_BASE_SHA=$(cat /tmp/fastnodes-output-base-sha)
-
           # Publish the generated snapshot, persistent collector state, terms,
           # operational notes and full manual. Source history remains intact on main.
           git checkout --orphan fastnodes-output
@@ -1522,11 +1520,61 @@ jobs:
 
           git fetch origin outputs
           if git push --force-with-lease="refs/heads/outputs:${OUTPUT_BASE_SHA}" origin fastnodes-output:outputs; then
-            echo "Output publication succeeded"
+            OUTPUTS_SHA=$(git rev-parse HEAD)
+            echo "outputs_sha=${OUTPUTS_SHA}" >> "$GITHUB_OUTPUT"
+            echo "Output publication succeeded: ${OUTPUTS_SHA}"
           else
             echo "::error::outputs branch changed during collection; refusing to overwrite the newer publication. Rerun the workflow."
             exit 1
           fi
+
+      - name: Prepare immutable Telegram snapshot manifest
+        if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}
+        shell: bash
+        env:
+          OUTPUTS_SHA: ${{ steps.publish_outputs.outputs.outputs_sha }}
+        run: |
+          set -euo pipefail
+          test -f sub/verified.txt
+          test -f sub/diagnostics/verified-latency.csv
+          SNAPSHOT_DIR="$RUNNER_TEMP/fastnodes-telegram-snapshot"
+          mkdir -p "$SNAPSHOT_DIR/diagnostics"
+          cp sub/verified.txt "$SNAPSHOT_DIR/verified.txt"
+          cp sub/diagnostics/verified-latency.csv "$SNAPSHOT_DIR/diagnostics/verified-latency.csv"
+          python3 - "$SNAPSHOT_DIR/manifest.json" "$OUTPUTS_SHA" <<'PY'
+          import hashlib
+          import json
+          import os
+          import pathlib
+          import sys
+
+          root = pathlib.Path(os.environ["RUNNER_TEMP"]) / "fastnodes-telegram-snapshot"
+          def sha256(path):
+              return hashlib.sha256(path.read_bytes()).hexdigest()
+
+          manifest = {
+              "schema_version": 1,
+              "collection_run_id": int(os.environ["GITHUB_RUN_ID"]),
+              "collection_run_attempt": int(os.environ["GITHUB_RUN_ATTEMPT"]),
+              "collection_head_sha": os.environ["GITHUB_SHA"],
+              "outputs_sha": sys.argv[2],
+              "verified_sha256": sha256(root / "verified.txt"),
+              "latency_sha256": sha256(root / "diagnostics" / "verified-latency.csv"),
+          }
+          (root / "manifest.json").write_text(
+              json.dumps(manifest, sort_keys=True, indent=2) + "\n",
+              encoding="utf-8"
+          )
+          PY
+
+      - name: Upload immutable Telegram collection artifact
+        if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: fastnodes-telegram-snapshot-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/fastnodes-telegram-snapshot/
+          if-no-files-found: error
+          retention-days: 90
 
   DispatchTelegram:
     name: Dispatch Telegram publishing
@@ -1535,12 +1583,76 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       actions: write
+      contents: write
     steps:
-      - name: Start the independent Telegram publisher
+      - name: Checkout publisher workflow revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+
+      - name: Enqueue immutable collection snapshot
+        env:
+          OUTPUTS_SHA: ${{ needs.Collect.outputs.outputs_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$OUTPUTS_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Collection did not expose a valid immutable outputs commit SHA."
+            exit 1
+          fi
+
+          git config user.name "GitHub Actions"
+          git config user.email "actions@github.com"
+          QUEUE_FILE="state/telegram-pending-collections-v1.txt"
+          QUEUE_ENTRY="${GITHUB_RUN_ID}:${GITHUB_RUN_ATTEMPT}:${OUTPUTS_SHA}"
+          queued=false
+
+          for attempt in 1 2 3 4 5; do
+            git fetch --no-tags origin refs/heads/telegram-state:refs/remotes/origin/telegram-state
+            git checkout --force -B telegram-state refs/remotes/origin/telegram-state
+            mkdir -p state
+            touch "$QUEUE_FILE"
+
+            if ! grep -Fxq "$QUEUE_ENTRY" "$QUEUE_FILE"; then
+              printf '%s\n' "$QUEUE_ENTRY" >> "$QUEUE_FILE"
+            fi
+            git add -f "$QUEUE_FILE"
+
+            if git diff --cached --quiet; then
+              echo "Collection snapshot is already queued."
+              queued=true
+              break
+            fi
+
+            git commit -m "Queue Telegram snapshot for collection run ${GITHUB_RUN_ID} attempt ${GITHUB_RUN_ATTEMPT}"
+            if git push origin HEAD:refs/heads/telegram-state; then
+              echo "Queued immutable collection snapshot: $QUEUE_ENTRY"
+              queued=true
+              break
+            fi
+            echo "Telegram queue changed concurrently; refreshing before retry $attempt."
+          done
+
+          if [[ "$queued" != true ]]; then
+            echo "::error::Could not enqueue collection snapshot after five attempts."
+            exit 1
+          fi
+
+      - name: Start the independent Telegram queue drainer
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPOSITORY: ${{ github.repository }}
+        shell: bash
         run: |
           set -euo pipefail
-          gh workflow run telegram-publish.yml --repo "$REPOSITORY" --ref main
+          for attempt in 1 2 3; do
+            if gh workflow run telegram-publish.yml --repo "$REPOSITORY" --ref main; then
+              echo "Telegram queue drainer dispatched."
+              exit 0
+            fi
+            echo "Telegram dispatch failed; retrying ($attempt/3)."
+            sleep "$((attempt * 2))"
+          done
+          echo "::error::Could not dispatch Telegram queue drainer after three attempts."
+          exit 1
 

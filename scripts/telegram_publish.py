@@ -723,6 +723,14 @@ def self_test() -> None:
     assert vmess_entry.country == "Germany" and vmess_entry.city == "Frankfurt am Main"
     assert vmess_entry.country_flag == "🇩🇪"
     assert "📍 <b>🇩🇪 Frankfurt am Main, Germany</b>" in entry_html(vmess_entry)
+    vmess_relabelled_payload = dict(vmess_payload)
+    vmess_relabelled_payload["ps"] = "🇫🇷 France - Paris | another display remark"
+    vmess_relabelled_encoded = base64.urlsafe_b64encode(
+        json.dumps(vmess_relabelled_payload, ensure_ascii=False).encode("utf-8")
+    ).decode("ascii").rstrip("=")
+    vmess_relabelled = parse_config("vmess://" + vmess_relabelled_encoded, 3)
+    assert vmess_entry.digest != vmess_relabelled.digest
+    assert vmess_entry.semantic_digest == vmess_relabelled.semantic_digest
 
     udp_entry = parse_config("hysteria2://password@example.com:443#%F0%9F%87%A9%F0%9F%87%AA%20Germany%20-%20Berlin", 3)
     assert udp_entry.protocol == "hysteria2"

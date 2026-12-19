@@ -3008,6 +3008,31 @@ internal static class Program
         Checks.That(additionalIpv6Targets.All(target => target.Node != sameHostIpv6Variant),
             "the IPv6 lane selects at most one additional profile per hostname");
 
+        var expandedIpv6Candidates = Enumerable.Range(0, CollectorType.XrayIpv6ExtraCandidateLimit + 25)
+            .Select(index => new ProxyCollector.Collector.ParsedProxy
+            {
+                Host = $"expanded-ipv6-{index}.example.net"
+            })
+            .ToList();
+        var expandedIpv6Addresses = expandedIpv6Candidates.ToDictionary(
+            candidate => candidate.Host,
+            _ => IPAddress.Parse("2606:4700:4700::1111"),
+            StringComparer.OrdinalIgnoreCase);
+        var expandedIpv6Targets = CollectorType.SelectAdditionalIpv6XrayTargets(
+            expandedIpv6Candidates,
+            new HashSet<ProxyCollector.Collector.ParsedProxy>(),
+            expandedIpv6Addresses,
+            maxCount: CollectorType.XrayIpv6ExtraCandidateLimit);
+        Checks.Equal(CollectorType.XrayIpv6ExtraCandidateLimit, expandedIpv6Targets.Count,
+            "the dedicated IPv6 lane can use its expanded 1,000-host budget without exceeding the hard cap");
+        Checks.Equal(CollectorType.XrayIpv6ExtraCandidateLimit,
+            expandedIpv6Targets.Select(target => target.Node.Host)
+                .Distinct(StringComparer.OrdinalIgnoreCase).Count(),
+            "the expanded IPv6 lane still selects no more than one profile per hostname");
+        Checks.That(expandedIpv6Targets.All(target =>
+                target.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6),
+            "the expanded IPv6 lane pins every additional target to a native IPv6 address");
+
         var freshNativeCandidate = new ProxyCollector.Collector.FinalProxy
         {
             Link = "hysteria2://fresh@fresh-native.example.net:443",

@@ -1980,9 +1980,9 @@ namespace ProxyCollector.Collector
         // authentication + end-to-end proxy of real traffic. Promotion-only: an
         // Azure-vantage failure says nothing about Iran, so failures never drop.
         private const int XrayTopN = 3000;   // v6.20: back to the proven size — ~2600 outbounds started fine on Aug 25; startup output scales with outbound count, and 50 parallel probes fit ~3000 in the budget anyway
-        private const int XrayIpv6ExtraCandidateLimit = 500; // Additional unique IPv6 hosts get a separate family-specific probe lane.
+        internal const int XrayIpv6ExtraCandidateLimit = 1000; // Additional unique IPv6 hosts get a separate family-specific probe lane.
         private static readonly TimeSpan XrayStageBudget = TimeSpan.FromMinutes(8); // General IPv4/alternate-address lane.
-        private static readonly TimeSpan XrayIpv6StageBudget = TimeSpan.FromMinutes(4); // Independent native-IPv6/WARP verification budget.
+        private static readonly TimeSpan XrayIpv6StageBudget = TimeSpan.FromMinutes(6); // Independent native-IPv6/WARP verification budget.
 
         internal static bool HasXrayProbeBudget(TimeSpan elapsed, TimeSpan budget) => elapsed < budget;
 

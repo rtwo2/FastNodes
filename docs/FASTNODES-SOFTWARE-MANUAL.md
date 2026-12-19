@@ -335,7 +335,7 @@ Example combined feed:
 
 This describes VLESS over WebSocket, with no outer TLS/REALITY and with the ML-KEM hybrid VLESS Encryption method.
 
-**Profile coverage:** these feeds are generated from the complete connection-profile catalogue. A VLESS WS/no-outer-TLS/ML-KEM profile remains independent from a TCP/TLS or different-credential profile at the same endpoint. The same preservation applies to VMess, Trojan, Shadowsocks, Hysteria, TUIC, AnyTLS, SOCKS, WireGuard, and all other supported protocol families.
+**Profile coverage:** these feeds are projections of the complete connection-profile catalogue, not separate node identities. A VLESS profile with a different ML-KEM/X25519 authentication token or server-authentication key remains distinct. A WS/TCP, TLS/REALITY, SNI, path, or client-local setting change by itself does not split the same endpoint-auth node. The first valid source-list occurrence supplies the retained link and configuration across VLESS, VMess, Trojan, Shadowsocks, Hysteria, TUIC, AnyTLS, SOCKS, WireGuard, and every other supported protocol family.
 
 ## 4.6 Part-file rules
 
@@ -931,9 +931,9 @@ The .conf files are suitable for compatible WireGuard applications. The YAML out
 
 ## 13.2 WireGuard deduplication and validation
 
-WireGuard exports use effective peer identity. Different private keys, peer public keys, preshared keys, AllowedIPs, and reserved bytes remain distinct profiles on the same host/port. Differences limited to Interface Address, DNS, MTU, or PersistentKeepalive do not create another peer entry; the first selected profile's local settings are retained in its export. Clash/Mihomo YAML preserves reserved-byte variants. Standard .conf cannot represent reserved bytes or arbitrary unknown URI options, so it emits only one file for each distinct configuration expressible in that format; variants that cannot be represented remain available in the richer share-link/Clash feeds. Exact effective repeats collapse.
+WireGuard exports use the same global node identity as every other protocol: normalized server/IP + remote port + private key, peer public key, and optional preshared key. Changes to Interface Address, DNS, MTU, PersistentKeepalive, AllowedIPs, reserved bytes, URI query ordering, or display remarks do not create another node. The first valid source-list occurrence wins, and its full parsed configuration supplies the generated Clash/Mihomo YAML and .conf file.
 
-Each export retains the complete settings from its own profile. The exporter still validates IP lists, DNS values, endpoint syntax, MTU range, keys, and the expected Interface/Peer structure. Deduplication does not relax structural or key validation.
+The YAML export preserves supported settings—including reserved bytes—from that winning configuration. Standard .conf cannot represent reserved bytes or arbitrary unknown URI options, so those fields are omitted only where the format has no equivalent. This format limitation does not create a second node or allow a later source to replace the winner. The exporter still validates IP lists, DNS values, endpoint syntax, MTU range, keys, and the expected Interface/Peer structure. Deduplication does not relax structural or key validation.
 
 ## 13.3 AmneziaWG reserved bytes
 
@@ -1300,9 +1300,9 @@ If a target fails TCP before TLS, it is not tested by the TLS portion. If SNI co
 
 ## 18.9 A duplicate profile validator failure appears
 
-Compare the complete normalized connection profile. Exact repeats should collapse even when display fragments or query ordering differ. Different protocols, transports, SNI values, passwords, UUIDs, encryption options, WireGuard keys, or other connection-affecting settings must remain separate.
+Compare only the normalized server/IP, remote port, and secure authentication material. Exact endpoint-auth repeats must collapse even when protocol spelling, transport, TLS/SNI, path, flow, display fragments, query ordering, or non-authentication settings differ. Different servers/IPs, remote ports, or authentication material (UUIDs, passwords, keys, REALITY fields, VLESS server-auth keys, or protocol-specific secrets) must remain distinct.
 
-Check that the earliest valid occurrence in the workflow source list is the one retained. Add a shared parser/validator fixture for any URI spelling or opaque format that extracts the host or port incorrectly. Keep validation strict; diagnostics must never print credential-bearing links.
+Check that the earliest valid occurrence in the workflow source list is the one retained, even when a later duplicate has stronger verification or a different protocol/configuration label. Add a shared parser/validator fixture for any URI spelling or opaque format that extracts endpoint or authentication fields incorrectly. Keep validation strict; diagnostics must never print credential-bearing links.
 
 ## 18.10 Output branch publication fails with a lease error
 

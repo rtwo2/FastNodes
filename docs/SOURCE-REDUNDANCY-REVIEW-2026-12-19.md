@@ -1,0 +1,105 @@
+# Source redundancy and IPv6 follow-up — 19 December 2026
+
+## Evidence window and correct redundancy definition
+
+This follow-up uses the complete 14-snapshot
+`source-health-trends.csv` restored from the outputs branch after production
+collection **#1474**. The report covered all 1,182 configured feeds and was
+captured at approximately 17:13 UTC on 19 December 2026.
+
+The source-health trend field `classification` is a **latest-run status**, not
+a historical verdict. A feed can be labelled `overlap-only` in the latest run
+while still having supplied corroborating profiles in earlier runs. This
+follow-up therefore does not use that label to decide removals.
+
+A source is eligible for redundancy removal only when all of these hold:
+
+1. It has at least 14 snapshots.
+2. It advertised at least one profile in the observed history.
+3. Its average first-winner contribution (`average_unique`) is exactly zero.
+4. Its average independent cross-source-group corroboration
+   (`average_corroborated`) is exactly zero.
+
+This requires evidence that a feed returned usable profiles but never won an
+endpoint-auth identity and never added independent corroboration during the
+full history window.
+
+## Source inventory change
+
+| Measure | Result |
+|---|---:|
+| Source URLs before cleanup | 1,182 |
+| Full-history zero-value feeds retired | 363 |
+| Retained source URLs | **819** |
+| Bytes fetched by those 363 feeds in #1474 | 102,072,361 (97.34 MiB) |
+| Profiles parsed by those feeds in #1474 | 283,076 |
+
+The 363 retired feeds span 41 upstream repository/host groups. Every one of
+those groups retains at least one other source with positive historical
+first-winner or corroboration value. The source order of all retained URLs is
+unchanged.
+
+Importantly, **33 feeds labelled `overlap-only` in the latest report had
+positive historical corroboration**. They are retained. The three
+TelegaVPN formats with intermittent fetch failures also remain because they
+have measurable historical corroboration:
+
+| TelegaVPN feed | Fetch failures across 14 snapshots | Average corroborations per snapshot |
+|---|---:|---:|
+| `sub/v2raytun/all.txt` | 9 | 5.14 |
+| `sub/base64/all.txt` | 6 | 1.43 |
+| `sub/singbox/all.json` | 7 | 1.64 |
+| `sub/base64/vless.txt` | 3 | 42.57 |
+
+The Au1rxx Germany-only feed is among the 363 removed feeds: it averaged only
+2.79 parsed profiles per snapshot, had zero first-winner and corroboration
+value, and failed to fetch in two snapshots.
+
+### Winner-order preservation
+
+The 363 zero-value paths are removed from the static `Sources:` list. Every
+retained URL preserves its exact previous relative position; the list is not
+re-ranked. Thus source priority remains the deterministic first-winner rule
+across collection, category selection, subscription output and source
+attribution.
+
+The production source-list validator now checks the rolling history metrics
+directly. It rejects only feeds that have at least 14 snapshots, advertised
+profiles in history, and zero average first-winner and corroboration value.
+It deliberately ignores latest-run `classification`; sources with positive
+historical value and new or incompletely observed sources remain eligible.
+Regression tests cover the false-positive case that caused the earlier draft
+guard to be too broad.
+
+## IPv6 Xray verification
+
+The three latest completed runs show:
+
+| Measure | #1472 | #1473 | #1474 |
+|---|---:|---:|---:|
+| Additional unique IPv6 hosts selected | 500 | 500 | 500 |
+| IPv6 address attempts | 531 | 531 | 532 |
+| Full Xray round-trip successes over IPv6 | 7 | 6 | 3 |
+| IPv6 lane time used | 60 sec | 61 sec | 60 sec |
+| Targets not started due to the IPv6 time budget | 0 | 0 | 0 |
+
+The existing 500-host lane uses about one minute of its four-minute budget.
+The PR expands it to **1,000 additional unique hosts** and a separate
+**six-minute ceiling**. Each hostname still contributes at most one
+additional profile to the lane, every attempt remains pinned to a native
+IPv6 address, and promotion still requires a full Xray proxy round-trip.
+DNS AAAA, TCP reachability, TLS handshake, and partial evidence never count
+as a pass.
+
+A regression test exercises the 1,000-host hard cap, native-IPv6 target
+pinning, and one-profile-per-host limit.
+
+## Deliberately unchanged
+
+- Normalized server/IP + remote port + secure authentication material identity.
+- Source-order first-winner selection for duplicate endpoint-auth profiles.
+- WireGuard parsing, with node identity determined only by endpoint + remote port + authentication keys.
+- Current-run full-Xray-only `verified.txt` and `top.txt` requirements.
+- Top and IPv6 diversity caps.
+- The existing Cloudflare edge Worker and collection scheduler.
+- The immutable Telegram snapshot queue and semantic delivery ledger.

@@ -21,7 +21,7 @@ FastNodes uses two related identities for different jobs:
 
 Protocol spelling, transport, SNI/TLS mode, paths, flow, fingerprints, display labels, client-local DNS/MTU options and unknown non-authentication settings do not split a node. Protocol aliases and different protocol families can therefore collapse when the endpoint and secure authentication match. Different endpoint, remote port, or authentication values remain distinct. WireGuard Interface Address, DNS, MTU, keepalive, AllowedIPs and reserved bytes do not split a peer; the private/public/preshared keys do.
 
-The first valid node in configured source-list order wins. Fetching remains concurrent, but results are replayed in source-list order and original line order. Later equivalent entries may increase distinct-source corroboration, but cannot replace the winning link or transfer verification/source-tested evidence. A later transport/SNI variant with the same authentication is not independently promoted or exported.
+The first valid node in configured source-list order wins. Fetching remains concurrent, but results are replayed in source-list order and original line order. Later equivalent entries may increase distinct-source corroboration, but cannot replace the winning link or transfer verification/source-tested evidence. This same endpoint-auth identity is used by the Python output validator and Telegram's semantic delivery ledger; the Telegram publisher also recognizes exact legacy WireGuard ledger fingerprints during migration.
 
 ## Source order and source-quality metrics
 

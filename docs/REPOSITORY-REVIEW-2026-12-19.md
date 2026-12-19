@@ -167,7 +167,7 @@ The following collector invariants remain unchanged:
 - normalized server/IP + remote port + secure-authentication identity and
   endpoint deduplication;
 - deterministic first-source winner behavior;
-- WireGuard parsing, retention and variant handling;
+- WireGuard parsing and endpoint-auth identity handling;
 - full-Xray requirements for `verified.txt` and `top.txt`;
 - Top provider/source/hostname/transport/protocol diversity limits;
 - Cloudflare/WARP safety policy and edge-verification semantics.
@@ -221,14 +221,18 @@ messages remain checkpointed.
 ### Semantic Telegram delivery deduplication
 
 The publisher keeps the exact config-line SHA-256 used by the Xray RTT sidecar
-and legacy delivery ledger, and now also persists a semantic SHA-256. For
-ordinary URI protocols the semantic fingerprint uses the shared validator's
-normalized endpoint + remote-port + secure-authentication identity, ignoring
-display remarks. WireGuard URI variants retain path/query profile settings in
-the delivery fingerprint and ignore only the URI fragment. This is a separate
-publishing safeguard and does not alter collector deduplication. Historical
-exact hashes continue to work; because they do not contain original link text,
-they cannot be retroactively converted to semantic hashes.
+and legacy delivery ledger, and also persists a semantic SHA-256. For every
+supported protocol, including WireGuard, the semantic fingerprint uses the
+shared validator's normalized endpoint + remote-port + secure-authentication
+identity, ignoring display remarks and non-authentication profile options.
+This keeps Telegram same-run and historical semantic deduplication aligned
+with collector identity.
+
+The publisher recognizes the former WireGuard path/query fingerprint for an
+exact legacy URI so already-posted identical profiles are not immediately
+resent. Because the old ledger stores hashes only, it cannot infer identity
+equivalence across historical WireGuard links whose non-authentication
+settings differed. New ledger writes use the canonical endpoint-auth identity.
 
 ### Shared protocol validation and Top diagnostics
 
@@ -258,7 +262,7 @@ The shared Python output validator now accepts `mieru://`, matching the C# parse
 
 Regression tests now cover smoke-run isolation, bounded production retries,
 durable queue ordering and manifest checks, semantic remark deduplication,
-WireGuard variant preservation, independent IPv6 budget availability,
+WireGuard endpoint-auth delivery deduplication, independent IPv6 budget availability,
 typed HTTP/HTTPS/SOCKS validation and cap-eligible Top leftovers.
 
 The changes do not weaken full-Xray evidence thresholds, relax Top diversity,
@@ -266,3 +270,8 @@ alter source-priority winner semantics or change the endpoint-auth
 deduplication layer. The source-list priority refresh remains an independently
 documented change in the same consolidated PR.
 
+
+
+## Source redundancy and IPv6 follow-up
+
+The full-window zero-value source cleanup and expanded IPv6 Xray lane are documented in [`SOURCE-REDUNDANCY-REVIEW-2026-12-19.md`](SOURCE-REDUNDANCY-REVIEW-2026-12-19.md). The validator intentionally ignores latest-run `overlap-only` labels when prior snapshots show corroboration. The retained source order, endpoint-auth identity, WireGuard parsing remains intact; WireGuard node identity follows endpoint + remote port + authentication keys, and the full-Xray promotion contract remains intact.

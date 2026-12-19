@@ -79,8 +79,10 @@ reordering remain deliberate human maintenance decisions.
 
 Source-health CSV ingestion is strict: missing, malformed, duplicate or negative
 numeric metrics fail explicitly rather than being silently replaced with zero.
-Each GitHub Actions run attempt has a stable snapshot identity; retrying the same
-attempt replaces its existing observation instead of counting it twice.
+Each GitHub Actions workflow run has a stable snapshot identity based on
+GITHUB_RUN_ID, which remains unchanged when GitHub increments GITHUB_RUN_ATTEMPT.
+A rerun therefore replaces that workflow run's previous observation instead of
+counting the same collection twice.
 
 DNS remains active for safety, GeoIP and address-family classification; it does not merge advertised hostnames with resolved IP literals. Source-health metrics and catalogue/output dedup use endpoint-auth node identity, while network-safety checks remain endpoint-based. Presence/TLS/Xray history and the independent Python output validator must use the same effective-profile policy. When the identity version changes, do not guess a mapping from old endpoint/node hashes to the new key; let old records age out and rebuild streaks.
 

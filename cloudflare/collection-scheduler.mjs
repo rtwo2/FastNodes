@@ -148,7 +148,7 @@ export function createFastNodesCollectionScheduler(options = {}) {
       return Number.isFinite(createdAt) &&
         createdAt >= hourStart &&
         createdAt < hourEnd;
-    });
+    }).sort((left, right) => Date.parse(right.created_at) - Date.parse(left.created_at));
 
     const latestRun = currentHourRuns[0];
 

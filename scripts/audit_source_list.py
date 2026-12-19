@@ -11,7 +11,7 @@ import json
 import pathlib
 import sys
 
-from check_source_list import canonical_source_url, extract_source_urls
+from check_source_list import SourceListError, canonical_source_url, extract_source_urls
 
 
 METRICS = ("advertised_unique", "unique", "corroborated", "parsed", "fetch_successes")
@@ -36,6 +36,8 @@ def evaluate_history(
 ) -> dict:
     if minimum_snapshots < 1:
         raise ValueError("minimum_snapshots must be at least 1")
+    if isinstance(history, dict) and history.get("status") in {"unavailable", "invalid"} and "schema_version" not in history:
+        return history
     if not isinstance(history, dict) or history.get("schema_version") != 1:
         return unavailable("invalid", "Unsupported or malformed source-health history schema.")
     snapshots = history.get("snapshots")
@@ -317,8 +319,8 @@ def main() -> int:
         # Candidates and missing history are advisory. Structural source-list validation
         # remains the responsibility of check_source_list.py.
         return 0
-    except (OSError, ValueError) as exc:
-        print(f"Source-list maintenance audit could not run: {exc}", file=sys.stderr)
+    except (OSError, ValueError, SourceListError) as exc:
+        print(f"::warning::Source-list maintenance audit could not run: {exc}", file=sys.stderr)
         return 0
 
 

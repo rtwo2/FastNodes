@@ -190,8 +190,8 @@ def self_test() -> None:
             '"https://example.test/feed",0,0,0,0,0,0,0,0,0,0,10,0,fetch-failed\n', encoding="utf-8")
         trends = pathlib.Path(tmp) / "source-health-trends.csv"
         trends.write_text(
-            "url,snapshots_seen,fetch_failed_runs,unparsed_runs,provider_failure_runs,classification,latest_parsed,latest_unique,latest_corroborated\\n"
-            "https://example.test/feed,14,8,0,0,recurring-fetch-failure,0,0,0\\n",
+            "url,snapshots_seen,fetch_failed_runs,unparsed_runs,provider_failure_runs,classification,latest_parsed,latest_unique,latest_corroborated\n"
+            "https://example.test/feed,14,8,0,0,recurring-fetch-failure,0,0,0\n",
             encoding="utf-8",
         )
         report = render(path, trends)

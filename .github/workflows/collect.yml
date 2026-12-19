@@ -1057,14 +1057,18 @@ jobs:
               echo "Source-list maintenance audit report unavailable; collection continues without a retirement decision." >> "$GITHUB_STEP_SUMMARY"
             fi
           fi
-          python3 scripts/summarize_ranking_calibration.py \
+          if ! python3 scripts/summarize_ranking_calibration.py \
             --input sub/diagnostics/ranking-calibration-summary.csv \
             --output sub/diagnostics/ranking-calibration-notes.md \
-            --min-sample 50
-          python3 scripts/summarize_protocol_calibration.py \
+            --min-sample 50; then
+            echo "::warning::Ranking calibration summary failed; collection continues without refreshing this diagnostic report."
+          fi
+          if ! python3 scripts/summarize_protocol_calibration.py \
             --input sub/diagnostics/ranking-protocol-calibration-summary.csv \
             --output sub/diagnostics/ranking-protocol-calibration-notes.md \
-            --min-sample 50
+            --min-sample 50; then
+            echo "::warning::Protocol calibration summary failed; collection continues without refreshing this diagnostic report."
+          fi
 
       - name: Check collection regression and output-size ceilings
         if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}

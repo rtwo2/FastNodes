@@ -94,6 +94,8 @@ jobs:
               raise SystemExit("Collection must report source-list maintenance candidates before and after the history refresh")
           if "if python3 scripts/track_source_health.py" not in workflow or "Source-health trend update failed" not in workflow:
               raise SystemExit("Source-health trend/report failures must be warning-only for production collection")
+          if "if ! python3 scripts/summarize_ranking_calibration.py" not in workflow or "if ! python3 scripts/summarize_protocol_calibration.py" not in workflow:
+              raise SystemExit("Ranking diagnostic report failures must not block production collection")
 
           print("Production output publication contract passed.")
           PY

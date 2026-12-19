@@ -84,6 +84,8 @@ jobs:
               raise SystemExit("Telegram dispatch failures must remain visible in the collection workflow")
           if "gh workflow run telegram-publish.yml" not in dispatch_section:
               raise SystemExit("Collection workflow must explicitly dispatch the Telegram publisher")
+          if "collect-smoke-{0}" not in workflow or "SMOKE TEST" not in workflow:
+              raise SystemExit("Smoke tests must have an isolated concurrency group and identifiable run name")
 
           print("Production output publication contract passed.")
           PY

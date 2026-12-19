@@ -107,6 +107,8 @@ jobs:
         run: python3 scripts/track_source_health.py --self-test
       - name: Test ranking calibration analysis
         run: python3 scripts/summarize_ranking_calibration.py --self-test
+      - name: Test protocol-family ranking calibration analysis
+        run: python3 scripts/summarize_protocol_calibration.py --self-test
       - name: Validate Cloudflare/WARP audit self-tests
         run: python3 scripts/audit_cloudflare_warp.py --self-test
       - name: Build ProxyCollector

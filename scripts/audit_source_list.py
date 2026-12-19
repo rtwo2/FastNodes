@@ -326,6 +326,16 @@ def main() -> int:
         if args.self_test:
             raise
         print(f"::warning::Source-list maintenance audit could not run: {exc}", file=sys.stderr)
+        if args.report is not None:
+            try:
+                write_report(
+                    args.report,
+                    "# Source-list maintenance audit\\n\\n"
+                    "The advisory audit could not complete; no source-retirement decision was made. "
+                    "Collection is allowed to continue.\\n",
+                )
+            except Exception as report_exc:
+                print(f"::warning::Could not write advisory source-list report: {report_exc}", file=sys.stderr)
         return 0
 
 

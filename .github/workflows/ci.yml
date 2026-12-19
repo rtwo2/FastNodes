@@ -28,8 +28,10 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.x"
-      - name: Test Telegram publisher
-        run: python3 scripts/telegram_publish.py --self-test
+      - name: Test Telegram publisher and durable queue
+        run: |
+          python3 scripts/telegram_publish.py --self-test
+          python3 scripts/telegram_queue.py --self-test
       - name: Verify Xray RTT publishing contract
         run: |
           python3 - <<'PY'
@@ -38,13 +40,19 @@ jobs:
           outputs = Path("ProxyCollector/Collector/ProxyCollector.Outputs.cs").read_text(encoding="utf-8")
           publisher = Path("scripts/telegram_publish.py").read_text(encoding="utf-8")
           workflow = Path(".github/workflows/telegram-publish.yml").read_text(encoding="utf-8")
+          collection = Path(".github/workflows/collect.yml").read_text(encoding="utf-8")
           required = [
               (outputs, "WriteVerifiedLatencyReportAsync", "collector latency writer"),
               (outputs, "verified-latency.csv", "published latency sidecar"),
               (outputs, "XrayRoundTripMs", "measured Xray RTT field"),
               (publisher, "load_xray_latency_sidecar", "publisher sidecar reader"),
               (publisher, "FULL XRAY VERIFIED", "verified Telegram post"),
-              (workflow, "sub/diagnostics/verified-latency.csv", "Telegram workflow restore"),
+              (publisher, "semantic_node_identity", "semantic node-level delivery identity"),
+              (workflow, "gh run download", "immutable collection artifact download"),
+              (workflow, "manifest.json", "immutable collection manifest validation"),
+              (workflow, "telegram-pending-collections-v1.txt", "durable Telegram queue"),
+              (collection, "sub/diagnostics/verified-latency.csv", "collection Xray RTT artifact input"),
+              (collection, "fastnodes-telegram-snapshot-", "immutable collection artifact upload"),
           ]
           missing = [label for content, needle, label in required if needle not in content]
           if missing:

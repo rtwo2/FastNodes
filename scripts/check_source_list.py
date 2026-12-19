@@ -212,7 +212,7 @@ def self_test() -> None:
     duplicates = find_alias_duplicates(fixture)
     if len(duplicates) != 1 or len(next(iter(duplicates.values()))) != 2:
         raise SourceListError("duplicate-detection regression")
-    history_fixture = "\\ufeff" + """url,snapshots_seen,advertised_unique_observed_runs,average_unique,average_corroborated,classification
+    history_fixture = "\ufeff" + """url,snapshots_seen,advertised_unique_observed_runs,average_unique,average_corroborated,classification
 https://raw.githubusercontent.com/Owner/Repo/refs/heads/main/zero.txt,14,14,0,0,overlap-only
 https://raw.githubusercontent.com/Owner/Repo/refs/heads/main/historically-useful.txt,14,14,0,1.5,overlap-only
 https://raw.githubusercontent.com/Owner/Repo/refs/heads/main/new-source.txt,3,3,0,0,overlap-only

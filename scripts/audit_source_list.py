@@ -319,7 +319,12 @@ def main() -> int:
         # Candidates and missing history are advisory. Structural source-list validation
         # remains the responsibility of check_source_list.py.
         return 0
-    except (OSError, ValueError, SourceListError) as exc:
+    except Exception as exc:
+        # The maintenance report is intentionally fail-open: even an unexpected
+        # audit/runtime problem must not block collection. Its self-test remains
+        # fail-closed so CI still catches implementation defects.
+        if args.self_test:
+            raise
         print(f"::warning::Source-list maintenance audit could not run: {exc}", file=sys.stderr)
         return 0
 

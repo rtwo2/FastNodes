@@ -299,6 +299,9 @@ def self_test() -> None:
         (root / "stable.txt").write_text("s\n" * 100, encoding="utf-8")
         (root / "curated.txt").write_text("c\n" * 40, encoding="utf-8")
         (root / "ipv6_only.txt").write_text("v6\n" * 1_000, encoding="utf-8")
+        (root / "protocols").mkdir()
+        (root / "protocols" / "vless.txt").write_text("vless\\n" * 100, encoding="utf-8")
+        (root / "protocols" / "vless_part2.txt").write_text("vless\\n" * 20, encoding="utf-8")
         snap = inspect_tree(root)
         baseline = {"captured_at": "test", "identity_version": "connection-profile-v2",
                     "total_bytes": snap["total_bytes"], "files": dict(snap["files"])}
@@ -306,9 +309,14 @@ def self_test() -> None:
         baseline["files"]["everything_part2.txt"] = {"bytes": snap["files"]["everything_part2.txt"]["bytes"] * 2, "lines": 10_000}
         baseline["files"]["stable.txt"] = {"bytes": 400, "lines": 200}
         baseline["files"]["curated.txt"] = {"bytes": 200, "lines": 100}
+        baseline["files"]["protocols/vless.txt"] = {"bytes": 400, "lines": 250}
+        baseline["files"]["protocols/vless_part2.txt"] = {"bytes": 200, "lines": 100}
         report, errors = evaluate(root, baseline)
         assert not errors, errors
         assert report["outputs"]["everything.txt"]["lines"] == 20_000
+        assert report["protocol_family_contraction"]["vless"]["previous_lines"] == 350
+        assert report["protocol_family_contraction"]["vless"]["current_lines"] == 120
+        assert any("protocol family vless dropped sharply" in warning for warning in report["warnings"])
 
         legacy_baseline = dict(baseline)
         legacy_baseline["identity_version"] = LEGACY_IDENTITY_VERSION

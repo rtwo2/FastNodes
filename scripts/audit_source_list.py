@@ -330,9 +330,9 @@ def main() -> int:
             try:
                 write_report(
                     args.report,
-                    "# Source-list maintenance audit\\n\\n"
+                    "# Source-list maintenance audit\n\n"
                     "The advisory audit could not complete; no source-retirement decision was made. "
-                    "Collection is allowed to continue.\\n",
+                    "Collection is allowed to continue.\n",
                 )
             except Exception as report_exc:
                 print(f"::warning::Could not write advisory source-list report: {report_exc}", file=sys.stderr)

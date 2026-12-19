@@ -2,7 +2,7 @@
 // This Worker is intentionally separate from the FastNodes edge-verification Worker.
 //
 // Configure a Cloudflare Cron Trigger of */5 * * * * in the dashboard.
-// The five-minute trigger is a retry/check cadence, not a five-minute collection cadence.
+// The five-minute trigger is a check/retry cadence, not a five-minute collection cadence.
 // GitHub Actions remains responsible for running and publishing the collection.
 //
 // Required Worker secret: GITHUB_TOKEN
@@ -14,6 +14,9 @@ const REPOSITORY = "FastNodes";
 const WORKFLOW_FILE = "collect.yml";
 const API_BASE = "https://api.github.com";
 const API_VERSION = "2026-03-10";
+const MAX_PRODUCTION_ATTEMPTS_PER_UTC_HOUR = 3; // Initial run plus at most two retries.
+const PRODUCTION_RUN_TITLE = "PRODUCTION COLLECTION";
+const SMOKE_RUN_TITLE_PREFIX = "SMOKE TEST";
 
 const ACTIVE_STATUSES = new Set([
   "queued",
@@ -22,6 +25,27 @@ const ACTIVE_STATUSES = new Set([
   "waiting",
   "pending"
 ]);
+const RETRYABLE_CONCLUSIONS = new Set([
+  "failure",
+  "timed_out",
+  "cancelled",
+  "startup_failure",
+  "action_required"
+]);
+
+function isProductionRun(run) {
+  if (run?.event === "push") return true;
+  if (run?.event !== "workflow_dispatch") return false;
+
+  // New runs receive an explicit run-name in collect.yml, so a smoke run is
+  // never mistaken for a scheduled production collection. Treat legacy
+  // workflow_dispatch runs without a marker as production during migration:
+  // their source_limit input is not exposed by the workflow-runs list API.
+  const title = String(run?.display_title || "").trim().toUpperCase();
+  if (title.startsWith(SMOKE_RUN_TITLE_PREFIX)) return false;
+  if (title === PRODUCTION_RUN_TITLE) return true;
+  return true;
+}
 
 async function githubRequest(fetchImpl, path, token, options = {}) {
   const response = await fetchImpl(API_BASE + path, {
@@ -104,32 +128,64 @@ export function createFastNodesCollectionScheduler(options = {}) {
       throw new Error("GitHub returned an invalid workflow-runs response.");
     }
 
-    // Do not dispatch while any main-branch collection is queued or running.
-    const activeRun = runs.find(run => ACTIVE_STATUSES.has(run.status));
+    // Smoke tests are intentionally excluded: an active or completed bounded
+    // smoke run must never suppress the hourly full production collection.
+    const productionRuns = runs.filter(isProductionRun);
+
+    // Do not overlap any active production run, even if it started in a
+    // previous UTC hour. Active smoke tests are deliberately ignored.
+    const activeRun = productionRuns.find(run => ACTIVE_STATUSES.has(run.status));
     if (activeRun) {
       logger.log(
-        "[FastNodes] Skipping: collection #" + activeRun.run_number +
+        "[FastNodes] Skipping: production collection #" + activeRun.run_number +
         " is " + activeRun.status + ". " + (activeRun.html_url || "")
       );
       return { status: "skipped-active", run: activeRun.run_number };
     }
 
-    // Avoid another dispatch when a current-hour collection run is already visible in GitHub.
-    // This also recognizes manual and code-push collection runs.
-    const currentHourRun = runs.find(run => {
+    const currentHourRuns = productionRuns.filter(run => {
       const createdAt = Date.parse(run.created_at);
       return Number.isFinite(createdAt) &&
         createdAt >= hourStart &&
         createdAt < hourEnd;
     });
 
-    if (currentHourRun) {
+    // A successful production collection already satisfies this UTC hour.
+    const successfulRun = currentHourRuns.find(run => run.conclusion === "success");
+    if (successfulRun) {
       logger.log(
-        "[FastNodes] Skipping: collection #" + currentHourRun.run_number +
-        " was already created during this UTC hour (" +
-        currentHourRun.event + "). " + (currentHourRun.html_url || "")
+        "[FastNodes] Skipping: production collection #" + successfulRun.run_number +
+        " already succeeded during this UTC hour. " + (successfulRun.html_url || "")
       );
-      return { status: "skipped-already-ran", run: currentHourRun.run_number };
+      return { status: "skipped-already-succeeded", run: successfulRun.run_number };
+    }
+
+    const attemptsUsed = currentHourRuns.length;
+    if (attemptsUsed >= MAX_PRODUCTION_ATTEMPTS_PER_UTC_HOUR) {
+      logger.log(
+        "[FastNodes] Retry limit reached for " + hourLabel + ": " +
+        attemptsUsed + "/" + MAX_PRODUCTION_ATTEMPTS_PER_UTC_HOUR +
+        " production attempts. Waiting for the next UTC hour."
+      );
+      return {
+        status: "skipped-retry-limit",
+        attempts: attemptsUsed,
+        maxAttempts: MAX_PRODUCTION_ATTEMPTS_PER_UTC_HOUR,
+        utcHour: hourLabel
+      };
+    }
+
+    const latestRun = currentHourRuns[0];
+    if (latestRun && !RETRYABLE_CONCLUSIONS.has(latestRun.conclusion)) {
+      logger.log(
+        "[FastNodes] Skipping: latest production run #" + latestRun.run_number +
+        " has non-retryable conclusion " + String(latestRun.conclusion) + "."
+      );
+      return {
+        status: "skipped-nonretryable",
+        run: latestRun.run_number,
+        conclusion: latestRun.conclusion
+      };
     }
 
     // source_limit=0 is the full production collection and publication path.
@@ -152,12 +208,21 @@ export function createFastNodesCollectionScheduler(options = {}) {
       }
     );
 
+    const attempt = attemptsUsed + 1;
+    const status = attemptsUsed > 0 ? "retry-dispatched" : "dispatched";
     logger.log(
-      "[FastNodes] Production collection dispatched successfully. UTC hour: " +
-      hourLabel + "."
+      "[FastNodes] " + (attemptsUsed > 0 ? "Production retry" : "Production collection") +
+      " dispatched successfully. Attempt " + attempt + "/" +
+      MAX_PRODUCTION_ATTEMPTS_PER_UTC_HOUR + ". UTC hour: " + hourLabel + "."
     );
 
-    return { status: "dispatched", utcHour: hourLabel };
+    return {
+      status,
+      attempt,
+      maxAttempts: MAX_PRODUCTION_ATTEMPTS_PER_UTC_HOUR,
+      previousRun: latestRun?.run_number ?? null,
+      utcHour: hourLabel
+    };
   }
 
   return {
@@ -176,7 +241,8 @@ export function createFastNodesCollectionScheduler(options = {}) {
           repository: OWNER + "/" + REPOSITORY,
           workflow: WORKFLOW_FILE,
           mode: "Cron-only",
-          message: "Scheduler is deployed. Collection dispatches are controlled by its Cron Trigger."
+          retryPolicy: "One initial production run plus at most two retries per UTC hour",
+          message: "Scheduler dispatches are controlled by its Cron Trigger."
         },
         {
           headers: {

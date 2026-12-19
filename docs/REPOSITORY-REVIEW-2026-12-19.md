@@ -156,23 +156,101 @@ verified configurations and persisting the all-time delivery ledger.
 
 ## Review decision
 
-The production pipeline is healthy and consistently publishing. The concrete
-maintenance opportunity is source priority calibration from the completed
-14-run evidence window, plus correcting stale priority-history comments. This
-PR refreshes only the source ordering and its maintenance/review documentation.
+The production pipeline was healthy and consistently publishing at the start
+of this review. The evidence-backed source-priority refresh remains the first
+part of this PR. The follow-up hardening below adds safeguards for the concrete
+scheduling, IPv6-budget, Telegram snapshot/queue and diagnostics gaps found
+during the expanded review.
 
-No change is made to:
+The following collector invariants remain unchanged:
 
-- normalized server/IP + remote port + secure-authentication identity or
+- normalized server/IP + remote port + secure-authentication identity and
   endpoint deduplication;
 - deterministic first-source winner behavior;
-- WireGuard parsing, retention or variant handling;
-- Xray verification thresholds, current-run evidence status or Top/Verified
-  membership;
+- WireGuard parsing, retention and variant handling;
+- full-Xray requirements for `verified.txt` and `top.txt`;
 - Top provider/source/hostname/transport/protocol diversity limits;
-- Cloudflare/WARP safety policy, edge promotion semantics or publication;
-- Telegram duplicate-delivery ledger or independent publishing flow.
+- Cloudflare/WARP safety policy and edge-verification semantics.
 
-CI is expected to validate the source list and run the existing publisher,
-output, Worker, scheduler, WARP, source-health, ranking, build and integration
-tests for this pull request.
+Telegram's separate delivery ledger now also stores a semantic posting
+fingerprint. This is not used by collector deduplication and does not change
+the normalized endpoint-auth identity or source winner rules.
+
+## Follow-up hardening — 19 December 2026
+
+### Scheduling and smoke-test isolation
+
+The collection workflow now gives nonzero-`source_limit` smoke runs a unique
+concurrency group keyed by their run ID. They cannot occupy the production
+concurrency slot or leave a pending smoke run that supersedes a scheduled
+production dispatch. GitHub run names distinguish `SMOKE TEST (...)` from
+`PRODUCTION COLLECTION`, and the Cloudflare scheduler excludes smoke runs
+from production cadence decisions.
+
+A failed production run is retried by the five-minute scheduler checks, but
+only up to three production attempts per UTC hour: one initial attempt and
+two retries. Successful production runs satisfy the hour; active production
+runs block overlap; a failed prior-hour run does not consume the next hour's
+budget.
+
+### Independent IPv6 Xray budget
+
+The general Xray lane retains its eight-minute budget. The native-IPv6/WARP
+lane now starts its own four-minute stopwatch after the general lane. Exhausting
+the IPv4/general budget no longer prevents IPv6 candidates from receiving
+their own bounded full-Xray attempts. Both lanes still require the same
+successful full proxy round-trip before promotion; no TLS-only or DNS-only
+evidence is substituted.
+
+### Immutable Telegram artifacts and durable queue
+
+After a successful production collection publishes its outputs snapshot, the
+workflow uploads an immutable artifact containing that collection's
+`verified.txt`, Xray RTT sidecar and a manifest binding the files to the
+collection run/attempt and published outputs commit SHA. The publisher downloads
+the artifact from that exact run and validates its checksums instead of reading
+whichever `outputs` branch snapshot happens to be latest.
+
+Each collection enqueues a reference on `telegram-state`. A serial publisher
+drains the durable FIFO queue, so GitHub's single pending concurrency slot
+cannot coalesce away collection snapshots. Successfully processed entries are
+removed from the latest queue state with a retry that preserves new concurrent
+enqueues. A failed item stays queued; already confirmed individual Telegram
+messages remain checkpointed.
+
+### Semantic Telegram delivery deduplication
+
+The publisher keeps the exact config-line SHA-256 used by the Xray RTT sidecar
+and legacy delivery ledger, and now also persists a semantic SHA-256. For
+ordinary URI protocols the semantic fingerprint uses the shared validator's
+normalized endpoint + remote-port + secure-authentication identity, ignoring
+display remarks. WireGuard URI variants retain path/query profile settings in
+the delivery fingerprint and ignore only the URI fragment. This is a separate
+publishing safeguard and does not alter collector deduplication. Historical
+exact hashes continue to work; because they do not contain original link text,
+they cannot be retroactively converted to semantic hashes.
+
+### Shared protocol validation and Top diagnostics
+
+The duplicate Bash URI-scheme grep was removed from the production workflow.
+The shared Python validator is authoritative for typed protocols, including
+HTTP, HTTPS and SOCKS variants; its self-tests now exercise those schemes.
+
+Top-selection diagnostics now report candidates that remain eligible under
+all final diversity caps but were not selected because the output capacity or
+evidence-lane quota was exhausted. These are counted separately from
+candidates blocked by source/provider/hostname/transport/protocol caps, whose
+per-dimension counts can overlap.
+
+### Regression coverage and unchanged policy
+
+Regression tests now cover smoke-run isolation, bounded production retries,
+durable queue ordering and manifest checks, semantic remark deduplication,
+WireGuard variant preservation, independent IPv6 budget availability,
+typed HTTP/HTTPS/SOCKS validation and cap-eligible Top leftovers.
+
+The changes do not weaken full-Xray evidence thresholds, relax Top diversity,
+alter source-priority winner semantics or change the endpoint-auth
+deduplication layer. The source-list priority refresh remains an independently
+documented change in the same consolidated PR.
+

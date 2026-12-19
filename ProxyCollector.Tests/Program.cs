@@ -48,6 +48,17 @@ internal static class Program
         Checks.Equal("hysteria", CollectorType.NormalizeProto("hysteria"),
             "Hysteria v1 is not incorrectly merged with Hysteria2");
 
+        Checks.Equal("ss", CollectorType.GetRankingProtocolFamily("shadowsocks"),
+            "ranking calibration groups Shadowsocks under the SS family");
+        Checks.Equal("hysteria2", CollectorType.GetRankingProtocolFamily("hy2"),
+            "ranking calibration groups the Hysteria2 alias");
+        Checks.Equal("wireguard", CollectorType.GetRankingProtocolFamily("wg"),
+            "ranking calibration groups the WireGuard alias");
+        Checks.Equal("mieru", CollectorType.GetRankingProtocolFamily("mierus"),
+            "ranking calibration groups Mieru share-link aliases");
+        Checks.Equal("socks", CollectorType.GetRankingProtocolFamily("socks4a"),
+            "ranking calibration groups SOCKS variants");
+
         var firstEndpoint = new ProxyCollector.Collector.FinalProxy
         {
             Link = "vless://first-secret@Node.Example.NET.:443?security=tls&sni=front-one.example.net",

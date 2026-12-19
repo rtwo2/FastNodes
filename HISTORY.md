@@ -120,7 +120,8 @@ full-Xray verification policy or Telegram behavior changed in this correction.
 | `.github/workflows/telegram-publish.yml` | Serial Telegram queue draining and delivery-state persistence |
 | `ProxyCollector/` | .NET collection, parsing, network checks, Xray conversion, output generation |
 | `scripts/validate_outputs.py` | Independent subscription output validation |
-| `scripts/check_source_list.py` | Blocking source-list structure and raw-file alias validation |\n| `scripts/audit_source_list.py` | Non-blocking full-history source maintenance candidate report |
+| `scripts/check_source_list.py` | Blocking source-list structure and raw-file alias validation |
+| `scripts/audit_source_list.py` | Non-blocking full-history source maintenance candidate report |
 | `scripts/telegram_publish.py` and `telegram_queue.py` | Telegram selection, semantic deduplication, queue, ledger |
 | `cloudflare/collection-scheduler.mjs` | Hourly GitHub Actions dispatch and missed-run recovery |
 | `cloudflare/worker-core.mjs` | Testable edge TCP/TLS probe logic |

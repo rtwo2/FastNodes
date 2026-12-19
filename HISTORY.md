@@ -105,9 +105,11 @@ structure and duplicate raw-file aliases. The new audit reads exact persisted
 JSON counts, requires a full compatible window, rejects duplicate/malformed
 snapshots and missing metrics, and never removes or reorders a source.
 Source-health CSV parsing also rejects malformed numeric data instead of
-silently converting it to zero. Snapshot IDs use the stable GitHub workflow-run
-ID, which is unchanged across attempts, so a rerun replaces the prior observation
-rather than counting the same collection twice.
+silently converting it to zero. Tracker/report failures are warning-only and do
+not stop production publication; invalid or unrecorded metrics are excluded from
+maintenance decisions. Snapshot IDs use the stable GitHub workflow-run ID, which
+is unchanged across attempts, so a rerun replaces the prior observation rather
+than counting the same collection twice.
 
 No source membership, order, endpoint-auth identity, WireGuard behavior,
 full-Xray verification policy or Telegram behavior changed in this correction.

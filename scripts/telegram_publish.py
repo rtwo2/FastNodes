@@ -27,6 +27,11 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
+try:
+    from validate_outputs import semantic_node_identity
+except ImportError:  # Support package-style imports in local tooling.
+    from scripts.validate_outputs import semantic_node_identity
+
 TELEGRAM_API = "https://api.telegram.org"
 STATE_DEFAULT = Path("state/telegram-posted-config-messages-v2.sha256")
 MAX_MESSAGE_UNITS = 3700
@@ -42,6 +47,7 @@ class ConfigEntry:
     index: int
     line: str
     digest: str
+    semantic_digest: str
     protocol: str
     host: str | None
     port: int | None
@@ -84,6 +90,47 @@ def parse_vmess_payload(value: str) -> dict | None:
         return result if isinstance(result, dict) else None
     except json.JSONDecodeError:
         return None
+
+
+def semantic_delivery_digest(line: str, protocol: str) -> str:
+    """Fingerprint a posted node independently of display remarks.
+
+    Non-WireGuard protocols reuse the shared output validator's normalized
+    endpoint + remote-port + secure-authentication identity. WireGuard keeps
+    its complete URI path/query as variant material because AllowedIPs, keys,
+    DNS, MTU, keepalive and other peer/profile settings must not be collapsed.
+    Only the URI fragment is ignored as a display remark.
+    """
+    raw = line.strip()
+    try:
+        if protocol in {"wireguard", "wg"}:
+            parsed = urllib.parse.urlsplit(raw)
+            query = tuple(sorted(
+                urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
+            ))
+            base_identity = semantic_node_identity(raw)
+            identity = (
+                "wireguard-variant-v1",
+                base_identity,
+                parsed.path,
+                query,
+            )
+        else:
+            identity = semantic_node_identity(raw)
+    except (ValueError, TypeError, UnicodeError):
+        identity = None
+
+    if identity is None:
+        # Invalid or unsupported identities remain protected by exact-link
+        # deduplication rather than guessing that two different links match.
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+    payload = json.dumps(
+        identity, ensure_ascii=False, separators=(",", ":"), sort_keys=True
+    )
+    return hashlib.sha256(
+        ("fastnodes-telegram-semantic-v1\\0" + payload).encode("utf-8")
+    ).hexdigest()
 
 
 def parse_config(line: str, index: int) -> ConfigEntry:
@@ -168,10 +215,12 @@ def parse_config(line: str, index: int) -> ConfigEntry:
     transport = first_value(query, "type", "network", "net", default="tcp").lower()
     security = first_value(query, "security", "tls", default="none").lower()
     digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    semantic_digest = semantic_delivery_digest(raw, protocol)
     return ConfigEntry(
         index=index,
         line=raw,
         digest=digest,
+        semantic_digest=semantic_digest,
         protocol=protocol,
         host=host,
         port=port,
@@ -390,18 +439,18 @@ def select_candidates(
     entries: list[ConfigEntry],
     posted: set[str],
 ) -> tuple[list[ConfigEntry], dict[str, int]]:
-    """Skip exact configs already sent and duplicate lines in the current snapshot."""
+    """Skip exact or semantic configs already sent and duplicates in this snapshot."""
     seen_this_run: set[str] = set()
     candidates: list[ConfigEntry] = []
     skipped = {"already_posted": 0, "same_run": 0}
 
     for entry in entries:
-        if entry.line in seen_this_run:
+        if entry.semantic_digest in seen_this_run:
             skipped["same_run"] += 1
             continue
-        seen_this_run.add(entry.line)
+        seen_this_run.add(entry.semantic_digest)
 
-        if entry.digest in posted:
+        if entry.digest in posted or entry.semantic_digest in posted:
             skipped["already_posted"] += 1
             continue
         candidates.append(entry)
@@ -516,7 +565,10 @@ def publish_entries(
     )
     for index, entry in enumerate(entries):
         sender(token, chat_id, build_entry_message(entry))
+        # Keep the original exact-link hash for legacy-ledger compatibility and
+        # the semantic hash to prevent remark/format-only reposts in future runs.
         posted.add(entry.digest)
+        posted.add(entry.semantic_digest)
         save_posted_hashes(state_path, posted)
         state_changed()
 
@@ -801,19 +853,46 @@ def self_test() -> None:
         assert "⚡ <b>Xray RTT</b> · 121 ms" in sent_messages[0]
         assert "⚡ <b>Xray RTT</b> · 246 ms" in sent_messages[1]
         assert delays == [MESSAGE_INTERVAL_SECONDS]
-        assert len(load_posted_hashes(state)) == len(parsed_entries)
-        # All-time exact-link ledger behavior: old exact links are skipped, new
-        # strings remain eligible, and duplicates in the same feed are skipped.
+        assert len(load_posted_hashes(state)) == len(parsed_entries) * 2
+        # Legacy exact-link ledger rows remain effective after the semantic
+        # migration. New rows store both fingerprints so a remark-only change is
+        # skipped even when it arrives in a later collection run.
         relabelled = parse_config(sample.replace("Lauterbourg", "Paris"), 3)
         changed_endpoint = parse_config(second_endpoint, 4)
+        assert entry.digest != relabelled.digest
+        assert entry.semantic_digest == relabelled.semantic_digest
         selected, skips = select_candidates(
-            [entry, relabelled, changed_endpoint, changed_endpoint],
+            [entry, changed_endpoint, changed_endpoint],
             {entry.digest},
         )
-        assert [item.line for item in selected] == [
-            relabelled.line, changed_endpoint.line
-        ]
+        assert [item.line for item in selected] == [changed_endpoint.line]
         assert skips == {"already_posted": 1, "same_run": 1}
+
+        semantic_ledger_candidates, semantic_ledger_skips = select_candidates(
+            [relabelled], {entry.digest, entry.semantic_digest}
+        )
+        assert semantic_ledger_candidates == []
+        assert semantic_ledger_skips == {"already_posted": 1, "same_run": 0}
+
+        same_snapshot_candidates, same_snapshot_skips = select_candidates(
+            [entry, relabelled, changed_endpoint], set()
+        )
+        assert [item.line for item in same_snapshot_candidates] == [entry.line, changed_endpoint.line]
+        assert same_snapshot_skips == {"already_posted": 0, "same_run": 1}
+
+        # WireGuard endpoint/auth identity is not enough to collapse variants:
+        # profile-specific query/path settings remain part of Telegram delivery.
+        wg_base = parse_config(
+            "wireguard://private-key@[2001:db8::1]:51820?publickey=peer&allowedips=0.0.0.0%2F0&mtu=1280#first", 5
+        )
+        wg_remark = parse_config(
+            "wireguard://private-key@[2001:db8::1]:51820?mtu=1280&allowedips=0.0.0.0%2F0&publickey=peer#second", 6
+        )
+        wg_variant = parse_config(
+            "wireguard://private-key@[2001:db8::1]:51820?publickey=peer&allowedips=10.0.0.0%2F8&mtu=1280#third", 7
+        )
+        assert wg_base.semantic_digest == wg_remark.semantic_digest
+        assert wg_base.semantic_digest != wg_variant.semantic_digest
 
         # A failed post keeps only successfully confirmed messages checkpointed.
         partial_state = Path(directory) / "state" / "partial.sha256"
@@ -840,7 +919,7 @@ def self_test() -> None:
             assert "simulated Telegram failure" in str(exc)
         else:
             raise AssertionError("publisher must propagate a failed post")
-        assert len(load_posted_hashes(partial_state)) == 1
+        assert len(load_posted_hashes(partial_state)) == 2
 
     # Telegram's explicit 429 retry_after is honored; ambiguous network failures
     # are not retried because the API may already have accepted the post.

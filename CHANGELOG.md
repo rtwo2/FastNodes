@@ -1,0 +1,65 @@
+# Changelog
+
+Notable FastNodes changes are recorded here. Unified product versioning starts at **v1.1**. For design decisions and the fuller timeline, see [HISTORY.md](HISTORY.md).
+
+## [v1.1] — 2026-12-19
+
+### Release consistency
+- Established v1.1 as the single FastNodes product release identifier.
+- Added root VERSION and centralized .NET assembly/package metadata.
+- Aligned collector banner/User-Agent, edge Worker build label, Wrangler setting, scheduler User-Agent, tests, README, and current operations documentation.
+- Added a CI guard for release-version drift.
+- Preserved independent third-party package, Xray-core, Cloudflare compatibility, GitHub API, and persistent schema/ledger versions.
+
+### Collection and identity
+- Reaffirmed node identity as **normalized server/IP + remote port + secure authentication material**.
+- Reaffirmed **first valid source-list occurrence wins** across ingestion, catalogue, history, verification attribution, category feeds, validation, and Telegram delivery.
+- Aligned Telegram semantic identity with the collector, including WireGuard. Keys are authentication; addresses, DNS, MTU, AllowedIPs, keepalive, and reserved bytes are not.
+- Retired 363 feeds only after 14-snapshot history showed advertised profiles but zero average first-winner contribution and zero independent corroboration. Retained 819 in original relative order.
+- Expanded the independently budgeted IPv6 Xray lane to 1,000 additional unique hosts and a six-minute ceiling. Full native-IPv6 Xray round-trip remains mandatory.
+- Preserved full-Xray-only eligibility for verified.txt and top.txt, separate discovery feeds, and diversity controls.
+
+### Documentation and validation
+- Rebuilt README with quick-start feeds, evidence definitions, identity/winner rules, Mermaid diagrams, feed families, Telegram operations, and safety guidance.
+- Added this changelog and a consolidated project history from repository commits and prior review notes.
+- Updated current software, edge Worker, scheduler, repository, and Telegram operations documentation.
+- CI #754 and #755 passed for the merged v1.1 foundation in PR #151. Production #1476 started from that foundation; this PR's own metadata/documentation changes require CI validation.
+
+## Milestones before v1.1
+
+### 2026-12-16 — Telegram reliability and source review
+- Improved copyable Telegram messages, per-node metadata, and measured Xray round-trip latency.
+- Isolated Telegram publication from collection using immutable snapshots, durable FIFO queue, serialized publishing, per-message checkpoints, and persistent delivery ledger.
+- Added semantic duplicate suppression and removed redundant recent-run history.
+- Refreshed source priority using 14-run evidence while preserving deterministic winner order.
+
+### 2026-12-15 — IPv6 and output publication
+- Added Cloudflare WARP-backed native-IPv6 egress for a dedicated Xray lane; WARP connectivity itself is not proxy verification.
+- Reserved Xray probe capacity for IPv6 candidates without weakening full-Xray pass criteria.
+- Restored and guarded validated publication to the outputs branch.
+- Added individual Telegram posts for newly verified configurations.
+- Audited intermittent/empty sources using contribution and corroboration history.
+
+### 2026-12-09 to 2026-12-11 — Protocol coverage and scheduling
+- Expanded HTTP(S)/SOCKS source coverage while keeping these in dedicated feeds outside shared Top/verified outputs.
+- Enforced source priority in ordinary categories and split files.
+- Moved hourly production dispatch to a dedicated Cloudflare scheduler, separate from the edge Worker.
+- Hardened scheduler API requests and source-health/Cloudflare diagnostics; updated Xray fingerprint compatibility.
+
+### 2026-12-01 to 2026-12-04 — Identity, parser, and ranking
+- Aligned parser and output validator for VMess, Shadowsocks, encoded credentials, WebSocket Host values, and share-link normalization.
+- Made source trends identity-aware and improved Top diversity/source attribution diagnostics.
+- Improved corroboration-aware and IPv6 Top selection without weakening the Xray evidence threshold.
+- Simplified deduplication toward the endpoint-plus-authentication policy now documented as the v1.1 contract.
+
+### 2026-11-25 to 2026-11-30 — Collector foundations
+- Improved concurrent source fetching, parsing, raw-line accounting, history, source diagnostics, and output safeguards.
+- Separated endpoint TCP outcomes from TLS/SNI verification in the edge Worker; required applied/echoed SNI and authorized certificates for edge TLS success.
+- Preserved WireGuard metadata and improved exports.
+- Added protocol, transport, security, VLESS Encryption, IPv4/IPv6, and evidence-specific feed dimensions.
+- Established full-Xray round-trip evidence as the requirement for Top and current verified outputs.
+- Created the operations manual and separated generated outputs from source code.
+
+---
+
+[Full project history](HISTORY.md) · [Repository](https://github.com/rtwo2/FastNodes)

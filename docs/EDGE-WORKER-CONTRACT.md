@@ -42,11 +42,15 @@ The four-probe cap leaves headroom beneath Cloudflare's documented simultaneous 
 connection limit. Do not increase it without reviewing the platform socket limits and
 the real deployment behavior.
 
+## Release and deployment label
+
+The current FastNodes product release is **v1.1**. The collector expects the edge Worker label `fastnodes-worker-v1.1`. This repository change does not deploy the separately hosted Cloudflare Worker. Deploy matching Worker source and configured `WORKER_BUILD` label in the Cloudflare environment separately.
+
 ## Response
 
 Return a JSON object containing:
 
-- `workerVersion`: deployment build label (normally `fastnodes-worker-v3.5.0`)
+- `workerVersion`: deployment build label (normally `fastnodes-worker-v1.1`)
 - `results`: one result for every accepted target, in request order
 
 Each result includes:
@@ -82,7 +86,7 @@ round-trip remains the strongest current-run evidence.
 - Edge failures do not remove nodes from the broad catalogue.
 
 The collector logs the Worker build label. The expected label for this source revision is
-`fastnodes-worker-v3.5.0`; an absent or different value is a deployment mismatch warning,
+`fastnodes-worker-v1.1`; an absent or different value is a deployment mismatch warning,
 not an automatic node-removal or collection-failure condition. The label is configured
 metadata, not a cryptographic attestation of the deployed script bytes.
 
@@ -122,6 +126,6 @@ requested value.
 3. Keep the matching value in GitHub Actions as `WORKER_AUTH`; keep the URL in `WORKER_URL`.
 4. Keep `WORKER_BUILD` set to the build label in `wrangler.toml`; increment it for each deployment.
 5. Run the Worker unit tests and the controlled `host != sni` ClientHello test.
-6. Confirm the next collection log reports `fastnodes-worker-v3.5.0` and credited custom-SNI evidence.
+6. Confirm the next collection log reports `fastnodes-worker-v1.1` and credited custom-SNI evidence.
 
 Never commit the AUTH secret, embed it in source, or put it in the request body.

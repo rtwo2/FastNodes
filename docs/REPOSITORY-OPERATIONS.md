@@ -12,6 +12,12 @@ The collector restores `sub/` and `state/` from `outputs` before a full run. It
 validates the newly generated tree before publishing. The output branch should be
 initialized before removing the checked-in snapshot from `main`.
 
+## Release versioning
+
+The root `VERSION` file is the canonical FastNodes product release. `Directory.Build.props` applies the same release to .NET assembly/package metadata; collector banner and User-Agent, edge Worker build label, scheduler User-Agent, tests, README, and current operations documentation are checked together by `scripts/check_release_version.py` in CI.
+
+Third-party NuGet versions, the pinned Xray-core release, Cloudflare compatibility dates, GitHub API version dates, and persistent data/schema identifiers are separate compatibility contracts. They are not FastNodes product releases and must not be rewritten to v1.1. The edge Worker and collection scheduler are deployed separately from GitHub source; changing repository files alone does not deploy the live Cloudflare services.
+
 ## Endpoint-auth node identity and endpoint safety
 
 FastNodes uses two related identities for different jobs:

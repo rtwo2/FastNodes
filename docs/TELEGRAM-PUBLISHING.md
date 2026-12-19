@@ -1,5 +1,8 @@
 # Telegram channel publishing
 
+> Applies to FastNodes release **v1.1**. Queue and delivery-ledger schema identifiers below are independent persistence formats, not product release versions.
+
+
 FastNodes publishes only current-run Xray-verified configurations to a public Telegram channel. Each configuration is posted separately as a clean, copyable text message. Telegram delivery runs in its own workflow after collection succeeds, so channel publishing cannot consume the collection job's runtime budget.
 
 ## One-time Telegram setup

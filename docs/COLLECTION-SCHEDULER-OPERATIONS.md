@@ -9,9 +9,11 @@ or temporarily failed dispatch attempt. A bounded retry policy allows at most
 three production attempts in one UTC hour (the initial attempt plus two retries).
 
 This is separate from the existing FastNodes edge-verification Worker
-(v3.5.0). Do not rename, redeploy, or change the edge-verification Worker,
+(v1.1). Do not rename, redeploy, or change the edge-verification Worker,
 its route, its AUTH secret, or its existing Wrangler configuration when
 operating the collection scheduler.
+
+The scheduler identifies itself as `FastNodes-Collection-Scheduler/v1.1`, aligned with the FastNodes product release. The GitHub API compatibility date is a separate upstream API version.
 
 The scheduler does not collect proxies itself. GitHub Actions continues to
 build, test, collect, validate, and publish the feeds.

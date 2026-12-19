@@ -9,6 +9,7 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Security;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Text;
@@ -26,6 +27,11 @@ namespace ProxyCollector.Collector
 {
     public partial class ProxyCollector
     {
+        private static string ProductVersion =>
+            typeof(ProxyCollector).Assembly
+                .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+                ?? throw new InvalidOperationException("FastNodes release version metadata is missing.");
+
         private static readonly SourceFetchBudget FetchMemoryBudget = new(
             sourceBudgetBytes: 1280L * 1024 * 1024,
             providerBudgetBytes: 256L * 1024 * 1024);
@@ -44,7 +50,7 @@ namespace ProxyCollector.Collector
         })
         {
             Timeout = TimeSpan.FromSeconds(40),
-            DefaultRequestHeaders = { { "User-Agent", "FastNodes/6.22 (+https://github.com/rtwo2/FastNodes)" } }
+            DefaultRequestHeaders = { { "User-Agent", $"FastNodes/{ProductVersion} (+https://github.com/rtwo2/FastNodes)" } }
         };
         private static async ValueTask<Stream> ConnectToPublicAddressAsync(
             SocketsHttpConnectionContext context, CancellationToken cancellationToken)
@@ -1256,7 +1262,7 @@ namespace ProxyCollector.Collector
         // ====================== ENTRY POINT ======================
         public async Task StartAsync()
         {
-            const string version = "v6.24";
+            string version = ProductVersion;
             Banner(version);
             GroupStart("📦 GeoIP database + blacklist setup");
             await DownloadGeoIPDatabases(_http);
@@ -1560,7 +1566,7 @@ namespace ProxyCollector.Collector
             catch (Exception ex) { LogWarning($"TLS verification failed (non-fatal — proceeding unverified): {ex.Message}"); }
             GroupEnd();
 
-            // v6.15: xray-core deep check — a REAL proxy roundtrip (fetch generate_204
+            // Xray-core deep check — a REAL proxy roundtrip (fetch generate_204
             // THROUGH the node) on the current top candidates. Runs BEFORE stability so
             // streak tracking sees current-run truth. Promotion-only, as always.
             GroupStart("🛰️ Xray deep check (top-N roundtrip — promotion only)");
@@ -1973,7 +1979,7 @@ namespace ProxyCollector.Collector
             return targets;
         }
 
-        // ====================== XRAY DEEP CHECK (v6.15) ======================
+        // ====================== XRAY DEEP CHECK ======================
         // The strongest life signal that exists without a machine in Iran: run the REAL
         // xray-core binary with one socks-inbound + one outbound per candidate, and
         // fetch generate_204 THROUGH each node. Success = full protocol handshake +
@@ -2909,8 +2915,8 @@ namespace ProxyCollector.Collector
             catch { return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); }
         }
 
-        // ====================== EDGE VERIFICATION (v6.15) ======================
-        internal const string ExpectedEdgeWorkerBuild = "fastnodes-worker-v3.5.0";
+        // ====================== EDGE VERIFICATION ======================
+        internal static readonly string ExpectedEdgeWorkerBuild = $"fastnodes-worker-{ProductVersion}";
 
         internal static string ReadEdgeWorkerBuild(JsonElement responseRoot)
         {

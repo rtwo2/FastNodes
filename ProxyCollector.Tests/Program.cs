@@ -373,17 +373,17 @@ internal static class Program
         Checks.Equal(2, distinctProviderUrls.Count,
             "provider URL dedup preserves case-sensitive paths while collapsing exact repeats");
 
-        using (var workerResponseDocument = JsonDocument.Parse("""{"workerVersion":"fastnodes-worker-v3.5.0"}"""))
-            Checks.Equal("fastnodes-worker-v3.5.0",
+        using (var workerResponseDocument = JsonDocument.Parse("""{"workerVersion":"fastnodes-worker-v1.1"}"""))
+            Checks.Equal("fastnodes-worker-v1.1",
                 CollectorType.ReadEdgeWorkerBuild(workerResponseDocument.RootElement),
                 "edge collector reads the deployed Worker build label");
         using (var legacyWorkerResponseDocument = JsonDocument.Parse("""{"results":[]}"""))
             Checks.Equal("unreported",
                 CollectorType.ReadEdgeWorkerBuild(legacyWorkerResponseDocument.RootElement),
                 "legacy Worker responses are identified as unreported, not silently assumed current");
-        Checks.That(CollectorType.IsExpectedEdgeWorkerBuild("fastnodes-worker-v3.5.0"),
+        Checks.That(CollectorType.IsExpectedEdgeWorkerBuild("fastnodes-worker-v1.1"),
             "the expected Worker deployment label is recognized");
-        Checks.That(!CollectorType.IsExpectedEdgeWorkerBuild("fastnodes-worker-v3.4") &&
+        Checks.That(!CollectorType.IsExpectedEdgeWorkerBuild("fastnodes-worker-v1.0") &&
                     !CollectorType.IsExpectedEdgeWorkerBuild("unreported"),
             "stale or absent Worker build labels are flagged");
 

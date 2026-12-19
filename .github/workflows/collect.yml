@@ -75,7 +75,11 @@ jobs:
             --minimum-history-snapshots 14 \
             --report /tmp/fastnodes-source-list-maintenance-preflight.md
           if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
-            cat /tmp/fastnodes-source-list-maintenance-preflight.md >> "$GITHUB_STEP_SUMMARY"
+            if [[ -s /tmp/fastnodes-source-list-maintenance-preflight.md ]]; then
+              cat /tmp/fastnodes-source-list-maintenance-preflight.md >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "Source-list maintenance audit report unavailable; collection continues without a retirement decision." >> "$GITHUB_STEP_SUMMARY"
+            fi
           fi
 
       - name: Run output-validator self-tests
@@ -1039,7 +1043,11 @@ jobs:
             --minimum-history-snapshots 14 \
             --report sub/diagnostics/source-list-maintenance.md
           if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
-            cat sub/diagnostics/source-list-maintenance.md >> "$GITHUB_STEP_SUMMARY"
+            if [[ -s sub/diagnostics/source-list-maintenance.md ]]; then
+              cat sub/diagnostics/source-list-maintenance.md >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "Source-list maintenance audit report unavailable; collection continues without a retirement decision." >> "$GITHUB_STEP_SUMMARY"
+            fi
           fi
           python3 scripts/summarize_ranking_calibration.py \
             --input sub/diagnostics/ranking-calibration-summary.csv \

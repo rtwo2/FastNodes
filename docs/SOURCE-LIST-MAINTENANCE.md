@@ -343,8 +343,8 @@ mismatches are non-qualifying states, not zeros.
 
 The tracker rejects missing, malformed, duplicate or negative source-health
 metrics instead of silently coercing them to zero. Snapshot IDs include the
-GitHub run and attempt, so rerunning the same attempt replaces rather than
-duplicates its observation.
+the stable GitHub workflow-run ID, so a rerun replaces rather than duplicates
+the earlier observation.
 
 For future source maintenance:
 

@@ -300,8 +300,8 @@ def self_test() -> None:
         (root / "curated.txt").write_text("c\n" * 40, encoding="utf-8")
         (root / "ipv6_only.txt").write_text("v6\n" * 1_000, encoding="utf-8")
         (root / "protocols").mkdir()
-        (root / "protocols" / "vless.txt").write_text("vless\\n" * 100, encoding="utf-8")
-        (root / "protocols" / "vless_part2.txt").write_text("vless\\n" * 20, encoding="utf-8")
+        (root / "protocols" / "vless.txt").write_text("vless\n" * 100, encoding="utf-8")
+        (root / "protocols" / "vless_part2.txt").write_text("vless\n" * 20, encoding="utf-8")
         snap = inspect_tree(root)
         baseline = {"captured_at": "test", "identity_version": "connection-profile-v2",
                     "total_bytes": snap["total_bytes"], "files": dict(snap["files"])}

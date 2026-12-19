@@ -1482,7 +1482,9 @@ jobs:
           else
             python3 scripts/summarize_source_health.py --input /tmp/fastnodes-source-health.csv --output /tmp/fastnodes-source-health-summary.md
           fi
-          cp sub/diagnostics/ranking-protocol-calibration-notes.md /tmp/fastnodes-ranking-protocol-calibration-notes.md
+          if [[ -s sub/diagnostics/ranking-protocol-calibration-notes.md ]]; then
+            cp sub/diagnostics/ranking-protocol-calibration-notes.md /tmp/fastnodes-ranking-protocol-calibration-notes.md
+          fi
 
       - name: Upload build and collector logs
         if: always()

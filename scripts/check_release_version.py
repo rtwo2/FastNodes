@@ -57,6 +57,10 @@ def main() -> int:
     require(collector, '"FastNodes/{ProductVersion} ', "collector User-Agent")
     require(collector, "string version = ProductVersion;", "collector banner")
     require(collector, 'ExpectedEdgeWorkerBuild = $"fastnodes-worker-{ProductVersion}"', "expected edge build")
+    require(collector, "XrayIpv6ExtraCandidateLimit = 1000", "dedicated IPv6 candidate limit")
+    require(collector, "XrayIpv6StageBudget = TimeSpan.FromMinutes(6)", "dedicated IPv6 stage budget")
+    if re.search(r"\bv\d+\.\d+(?:\.\d+)?\b", collector.read_text(encoding="utf-8")):
+        fail("legacy vN.N milestone labels remain in collector source; use descriptive comments instead")
 
     require(root / "cloudflare/worker-core.mjs", f'export const WORKER_VERSION = "{numeric}";', "edge Worker version")
     require(root / "cloudflare/fastnodes-worker.js", f"{release} —", "edge Worker source header")
@@ -67,6 +71,16 @@ def main() -> int:
     require(root / "cloudflare/collection-scheduler.test.mjs",
             f"FastNodes-Collection-Scheduler/{release} (+https://github.com/rtwo2/FastNodes)",
             "scheduler User-Agent test")
+    require(root / "docs/IPV6-VERIFICATION-WARP.md",
+            "up to **1,000 additional unique IPv6-capable hosts**",
+            "IPv6 operations candidate limit")
+    require(root / "docs/IPV6-VERIFICATION-WARP.md",
+            "independent **six-minute budget**", "IPv6 operations time budget")
+    require(root / "docs/FASTNODES-SOFTWARE-MANUAL.md",
+            "up to 1,000 additional unique IPv6-capable hosts",
+            "software manual IPv6 candidate limit")
+    require(root / "docs/FASTNODES-SOFTWARE-MANUAL.md",
+            "independent six-minute budget", "software manual IPv6 time budget")
     require(root / "ProxyCollector.Tests/Program.cs", worker_label, "Worker build regression test")
     require(root / "ProxyCollector.Tests/Program.cs", "fastnodes-worker-v1.0", "stale Worker rejection test")
 
@@ -83,9 +97,15 @@ def main() -> int:
         require(root / path, marker, f"{path} release marker")
 
     manual = (root / "docs/FASTNODES-SOFTWARE-MANUAL.md").read_text(encoding="utf-8")
-    for stale in ("v6.24", "v3.4", "Edition 1.3", "| Edition | 1.4 |"):
+    for stale in ("v6.24", "v3.4", "Edition 1.3", "| Edition | 1.4 |",
+                  "500 additional unique IPv6-capable hosts", "500-host reservation"):
         if stale in manual:
             fail(f"obsolete manual product-version marker remains: {stale}")
+
+    ipv6_doc = (root / "docs/IPV6-VERIFICATION-WARP.md").read_text(encoding="utf-8")
+    for stale in ("500-host IPv6 reservation", "500 additional unique IPv6-capable hosts"):
+        if stale in ipv6_doc:
+            fail(f"obsolete IPv6 lane limit remains in operations documentation: {stale}")
 
     print(f"FastNodes release version is consistent: {release}")
     return 0

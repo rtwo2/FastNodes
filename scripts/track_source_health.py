@@ -9,18 +9,19 @@ import argparse
 import csv
 import json
 import math
+import os
 import pathlib
 import sys
 from datetime import datetime, timezone
 
 SCHEMA_VERSION = 1
-REQUIRED = {
-    "url", "fetch_successes", "raw_bytes", "extracted_lines", "parsed", "advertised_unique", "unique", "status"
-}
 NUMERIC_FIELDS = (
     "fetch_successes", "raw_bytes", "raw_lines", "extracted_lines", "parsed", "advertised_unique", "unique",
     "corroborated", "provider_successes", "provider_failures", "fetch_elapsed_ms", "parse_elapsed_ms",
 )
+# Every field used by trend eligibility or reporting must be present and parse cleanly.
+# A malformed corroboration count must never silently become zero.
+REQUIRED = {"url", "status", *NUMERIC_FIELDS}
 OUTPUT_FIELDS = (
     "url", "snapshots_seen", "fetch_success_runs", "fetch_failed_runs", "parse_success_runs",
     "unparsed_runs", "provider_failure_runs", "parsed_zero_unique_runs", "corroborating_runs",
@@ -50,19 +51,32 @@ def read_source_csv(path: pathlib.Path) -> dict[str, dict]:
         if missing:
             raise TrendError("source-health CSV is missing columns: " + ", ".join(sorted(missing)))
         result: dict[str, dict] = {}
-        for row in reader:
+        for line_number, row in enumerate(reader, start=2):
+            if not row or all(not str(value or "").strip() for value in row.values()):
+                continue
             url = (row.get("url") or "").strip()
             if not url:
-                continue
+                raise TrendError(f"source-health CSV has an empty URL at line {line_number}")
+            if url in result:
+                raise TrendError(f"source-health CSV contains duplicate source URL at line {line_number}: {url}")
             normalized = {}
             for key in NUMERIC_FIELDS:
+                raw_value = row.get(key)
+                if raw_value is None or not str(raw_value).strip():
+                    raise TrendError(f"source-health CSV has a missing {key} value at line {line_number}")
                 try:
-                    normalized[key] = max(0, int(row.get(key, 0) or 0))
-                except (ValueError, TypeError):
-                    normalized[key] = 0
-            normalized["status"] = (row.get("status") or "unknown").strip() or "unknown"
-            # Duplicate URLs in the same CSV should not distort trends. Keep the last
-            # deterministic row, matching the final source-health report.
+                    value = int(str(raw_value).strip())
+                except (ValueError, TypeError) as exc:
+                    raise TrendError(
+                        f"source-health CSV has an invalid {key} value at line {line_number}: {raw_value!r}"
+                    ) from exc
+                if value < 0:
+                    raise TrendError(f"source-health CSV has a negative {key} value at line {line_number}")
+                normalized[key] = value
+            status = (row.get("status") or "").strip()
+            if not status:
+                raise TrendError(f"source-health CSV has an empty status at line {line_number}")
+            normalized["status"] = status
             result[url] = normalized
     if not result:
         raise TrendError("source-health CSV contains no source rows")
@@ -211,7 +225,7 @@ def write_atomic(path: pathlib.Path, content: str) -> None:
 
 def process(input_csv: pathlib.Path, history_path: pathlib.Path, output_csv: pathlib.Path,
             max_snapshots: int = 14, captured_at: str | None = None,
-            identity_version: str | None = None) -> dict:
+            identity_version: str | None = None, snapshot_id: str | None = None) -> dict:
     if max_snapshots < 1:
         raise TrendError("max-snapshots must be at least 1")
     if identity_version is not None and not identity_version.strip():
@@ -226,9 +240,33 @@ def process(input_csv: pathlib.Path, history_path: pathlib.Path, output_csv: pat
         # legacy history that predates the explicit identity-version marker.
         snapshots = []
         identity_reset = True
+    if identity_version is not None:
+        for snapshot_index, previous_snapshot in enumerate(snapshots, start=1):
+            if previous_snapshot.get("identity_version") != identity_version:
+                raise TrendError(
+                    f"source-health snapshot {snapshot_index} does not match identity policy {identity_version}"
+                )
+            for source_url, record in previous_snapshot["sources"].items():
+                if not isinstance(record, dict):
+                    raise TrendError(f"source-health history has a malformed record for {source_url}")
+                for key in NUMERIC_FIELDS:
+                    value = record.get(key)
+                    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                        raise TrendError(
+                            f"source-health history has a missing or invalid {key} metric for {source_url}; "
+                            "refusing to treat incomplete history as zero"
+                        )
+                if not isinstance(record.get("status"), str) or not record["status"].strip():
+                    raise TrendError(f"source-health history has a missing status for {source_url}")
+
     snapshot = {"captured_at_utc": captured_at or now_utc(), "sources": sources}
     if identity_version is not None:
         snapshot["identity_version"] = identity_version
+    if snapshot_id:
+        snapshot["snapshot_id"] = snapshot_id
+        # A rerun of the same GitHub Actions attempt replaces its own snapshot
+        # instead of counting the same observation twice toward the 14-run window.
+        snapshots = [item for item in snapshots if item.get("snapshot_id") != snapshot_id]
     snapshots.append(snapshot)
     snapshots = snapshots[-max_snapshots:]
     history = {"schema_version": SCHEMA_VERSION, "snapshots": snapshots}
@@ -330,7 +368,55 @@ def self_test() -> None:
         changed_policy = process(source_csv, history, output, captured_at="2026-01-06T00:00:00Z",
                                   identity_version="endpoint-auth-v2")
         assert changed_policy["identity_reset"] and changed_policy["snapshot_count"] == 1, changed_policy
-        print("Source-health trend self-tests passed: legacy compatibility, identity-version resets, removed feeds, unparsed/rejected content, provider failures, corroborating-only and overlap-only feeds, repeated zero contribution and useful sources.")
+
+        # Reprocessing the same Actions run attempt is idempotent: it replaces its
+        # existing snapshot rather than falsely advancing the maturity window.
+        first_attempt = process(
+            source_csv, history, output, captured_at="2026-01-07T00:00:00Z",
+            identity_version="endpoint-auth-v2", snapshot_id="run-123:1",
+        )
+        second_attempt = process(
+            source_csv, history, output, captured_at="2026-01-07T00:05:00Z",
+            identity_version="endpoint-auth-v2", snapshot_id="run-123:1",
+        )
+        assert first_attempt["snapshot_count"] == second_attempt["snapshot_count"] == 2
+        persisted_after_retry = json.loads(history.read_text(encoding="utf-8"))
+        assert sum(snapshot.get("snapshot_id") == "run-123:1" for snapshot in persisted_after_retry["snapshots"]) == 1
+
+        # Source-health data is an evidence record: missing or malformed metrics
+        # must fail explicitly instead of being coerced into zero values.
+        malformed_csv = root / "malformed-source-health.csv"
+        malformed_row = (
+            "https://example.test/malformed.csv", 1, 100, 10, 10, 10, 10, 0,
+            "not-an-integer", 0, 0, 10, 1, "healthy",
+        )
+        create_csv(malformed_csv, [malformed_row])
+        try:
+            read_source_csv(malformed_csv)
+        except TrendError as exc:
+            assert "corroborated" in str(exc), exc
+        else:
+            raise AssertionError("malformed corroboration metrics must not silently become zero")
+
+        missing_column_csv = root / "missing-corroborated-source-health.csv"
+        with missing_column_csv.open("w", encoding="utf-8", newline="") as stream:
+            writer = csv.writer(stream)
+            writer.writerow([
+                "url", "fetch_successes", "raw_bytes", "raw_lines", "extracted_lines",
+                "parsed", "advertised_unique", "unique", "provider_successes",
+                "provider_failures", "fetch_elapsed_ms", "parse_elapsed_ms", "status",
+            ])
+            writer.writerow([
+                "https://example.test/missing.csv", 1, 100, 10, 10, 10, 10, 0,
+                0, 0, 10, 1, "healthy",
+            ])
+        try:
+            read_source_csv(missing_column_csv)
+        except TrendError as exc:
+            assert "corroborated" in str(exc), exc
+        else:
+            raise AssertionError("missing corroboration column must be rejected")
+        print("Source-health trend self-tests passed: strict metric parsing, idempotent run snapshots, legacy compatibility, identity-version resets, removed feeds, unparsed/rejected content, provider failures, corroborating-only and overlap-only feeds, repeated zero contribution and useful sources.")
 
 
 def main() -> int:
@@ -341,6 +427,8 @@ def main() -> int:
     parser.add_argument("--max-snapshots", type=int, default=14)
     parser.add_argument("--identity-version-file", type=pathlib.Path,
                         help="reset trend history when this identity-policy marker changes")
+    parser.add_argument("--snapshot-id",
+                        help="stable identifier for one collection attempt; reruns replace the same observation")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
@@ -352,9 +440,15 @@ def main() -> int:
             identity_version = args.identity_version_file.read_text(encoding="utf-8").strip()
             if not identity_version:
                 raise TrendError(f"identity version file is empty: {args.identity_version_file}")
+        snapshot_id = args.snapshot_id
+        if snapshot_id is None:
+            run_id = os.environ.get("GITHUB_RUN_ID")
+            run_attempt = os.environ.get("GITHUB_RUN_ATTEMPT")
+            if run_id and run_attempt:
+                snapshot_id = f"github-actions:{run_id}:{run_attempt}"
         stats = process(pathlib.Path(args.input), pathlib.Path(args.history),
                         pathlib.Path(args.output), args.max_snapshots,
-                        identity_version=identity_version)
+                        identity_version=identity_version, snapshot_id=snapshot_id)
         if stats["identity_reset"]:
             print(f"Identity policy changed to {identity_version}; reset incompatible source-health trend history.")
         print(f"Tracked {stats['source_count']} sources across {stats['snapshot_count']} recent runs; wrote {args.output}.")

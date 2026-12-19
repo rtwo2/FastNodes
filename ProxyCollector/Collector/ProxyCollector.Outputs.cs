@@ -929,6 +929,7 @@ namespace ProxyCollector.Collector
             public int Ipv6CandidateCount { get; set; }
             public int Ipv6Selected { get; set; }
             public int Ipv6EligibleUnselectedCandidates { get; set; }
+            public int EligibleUnselectedCandidates { get; set; }
             public int Ipv6CapBlockedCandidates { get; set; }
             public int Ipv6SourceCapBlockedCandidates { get; set; }
             public int Ipv6ProviderCapBlockedCandidates { get; set; }
@@ -939,6 +940,7 @@ namespace ProxyCollector.Collector
             public int[] LaneCandidateCounts { get; set; } = new int[3];
             public int[] LaneSelected { get; set; } = new int[3];
             public int[] LaneCapBlockedCandidates { get; set; } = new int[3];
+            public int[] LaneEligibleUnselectedCandidates { get; set; } = new int[3];
             public int[] LaneSourceCapBlockedCandidates { get; set; } = new int[3];
             public int[] LaneProviderCapBlockedCandidates { get; set; } = new int[3];
             public int[] LaneHostnameCapBlockedCandidates { get; set; } = new int[3];
@@ -956,7 +958,11 @@ namespace ProxyCollector.Collector
             string feedName, TopSelectionDiagnostics diagnostics)
             => $"{feedName} diversity diagnostics: candidates={diagnostics.CandidateCount}, " +
                $"requested={diagnostics.RequestedCount}, selected={diagnostics.LaneSelected.Sum()}, " +
-               $"blocked-by-any-cap={diagnostics.LaneCapBlockedCandidates.Sum()}; " +
+               $"blocked-by-any-cap={diagnostics.LaneCapBlockedCandidates.Sum()}, " +
+               $"cap-eligible-unselected={diagnostics.EligibleUnselectedCandidates} " +
+               $"(full={diagnostics.LaneEligibleUnselectedCandidates[0]}, " +
+               $"partial={diagnostics.LaneEligibleUnselectedCandidates[1]}, " +
+               $"source/stability={diagnostics.LaneEligibleUnselectedCandidates[2]}); " +
                $"source-groups={diagnostics.SourceGroupCount} (selected={diagnostics.SelectedSourceGroupCount}, " +
                $"max-selected={diagnostics.MaxSelectedFromOneSourceGroup}); " +
                $"caps source={diagnostics.SourceCap}, provider={diagnostics.ProviderCap}, " +
@@ -1102,7 +1108,17 @@ namespace ProxyCollector.Collector
                     diagnostics.LaneProtocolCapBlockedCandidates[lane]++;
                 }
                 if (anyCapBlocked)
+                {
                     diagnostics.LaneCapBlockedCandidates[lane]++;
+                }
+                else
+                {
+                    // These candidates fit every final diversity cap but were not
+                    // selected because evidence-lane quotas or total capacity were
+                    // exhausted. Keep them distinct from actually cap-blocked nodes.
+                    diagnostics.EligibleUnselectedCandidates++;
+                    diagnostics.LaneEligibleUnselectedCandidates[lane]++;
+                }
             }
             return diagnostics;
         }

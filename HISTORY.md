@@ -86,6 +86,31 @@ Run #1473 completed Telegram publication with 26 new messages and skipped previo
 
 The initial 14-snapshot source review ending at #1474 and the two follow-ups after #1476 and #1479 distinguished latest-run classification from historical value. Sources with positive historic corroboration were retained even if their latest-run status was overlap-only. All 365 retirements used full-history metrics, not latest-run labels.
 
+## Production source-history gate correction — 20 December 2026
+
+Run #1481 completed successfully and refreshed the 14-snapshot source-health
+window. The next production attempts #1482, #1483 and #1484 failed at the
+pre-collection source-list validation step because the Surfboardv2ray TGParse
+configtg.txt feed had matured into a full-window zero-winner, zero-corroboration
+candidate. The failure was repeatable and occurred before collection began.
+
+The root cause was the hard zero-candidate limit added to the preflight
+validator in PR #151. Source history advances only after a successful
+collection, so a feed could mature at the end of one run and block the next.
+PR #155 removed the preceding candidate but left this timing defect in place.
+
+The maintenance candidate check is now advisory and is run both before and
+after snapshot recording. The blocking checker is limited to source-list
+structure and duplicate raw-file aliases. The new audit reads exact persisted
+JSON counts, requires a full compatible window, rejects duplicate/malformed
+snapshots and missing metrics, and never removes or reorders a source.
+Source-health CSV parsing also rejects malformed numeric data instead of
+silently converting it to zero. Snapshot IDs use GitHub run and attempt, so a
+retry replaces the same observation rather than counting twice.
+
+No source membership, order, endpoint-auth identity, WireGuard behavior,
+full-Xray verification policy or Telegram behavior changed in this correction.
+
 ## Repository components
 
 | Component | Responsibility |

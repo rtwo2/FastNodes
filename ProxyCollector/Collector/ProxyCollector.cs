@@ -5024,6 +5024,8 @@ namespace ProxyCollector.Collector
         public int EvidenceTier { get; set; }
         public string VerificationStatus { get; set; } = "";
         public bool XrayVerified { get; set; }
+        // Older ranking-baseline.json snapshots deserialize to "unknown".
+        public string ProtocolFamily { get; set; } = "unknown";
     }
 
     public class NodeHistory

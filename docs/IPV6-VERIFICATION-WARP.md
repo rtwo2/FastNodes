@@ -23,7 +23,7 @@ The collector connects WARP only after the ordinary Xray batches, immediately be
 2. Cloudflare's trace endpoint reports `warp=on`;
 3. the reported egress address is a public IPv6 address.
 
-The collector then runs Xray with each proxy endpoint pinned to a resolved IPv6 literal. General-pool IPv6 candidates that were deferred from the ordinary lane are included, along with the additional bounded 500-host IPv6 reservation. Distinct endpoint/auth node identities remain distinct.
+The collector then runs Xray with each proxy endpoint pinned to a resolved IPv6 literal. General-pool IPv6 candidates deferred from the ordinary lane are included, along with up to **1,000 additional unique IPv6-capable hosts** outside that pool. The dedicated IPv6 lane has its own **six-minute budget**, independent of the eight-minute general Xray lane. Distinct endpoint/auth node identities remain distinct.
 
 WARP is disconnected in a `finally` cleanup path after the IPv6 lane. The GitHub Actions workflow also performs an unconditional best-effort disconnect after the collector step, covering unexpected collector exits.
 

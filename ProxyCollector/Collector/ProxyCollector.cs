@@ -417,7 +417,7 @@ namespace ProxyCollector.Collector
             "TR", "IQ", "AE", "AM", "AZ", "TM", "AF", "PK", "QA", "KW", "BH", "OM", "SA", "GE", "KZ"
         };
 
-        // v6.18: EMPIRICAL region ladder (user feedback): Europe performs best,
+        // EMPIRICAL region ladder (user feedback): Europe performs best,
         // IR+neighbors next, US/CA partially, Asia & CF-fronted rarely. Feeds the
         // composite score AND probe-budget priority. Output order stays alphabetical.
         // Tier 2 deliberately skipped to widen the Europe↔NorthAmerica gap.
@@ -695,7 +695,7 @@ namespace ProxyCollector.Collector
             return (addr & mask) == net;
         }
 
-        // ====================== CLOUDFLARE IP RANGES (v6.16) ======================
+        // ====================== CLOUDFLARE IP RANGES  ======================
         // Workers TCP sockets cannot connect to Cloudflare IPs (platform restriction,
         // prevents Worker→CF loops). A large share of free nodes are CF-fronted — the
         // same property that makes them reachable from censored networks. The Edge
@@ -1430,7 +1430,7 @@ namespace ProxyCollector.Collector
                     $"{emptyCredFiltered} empty credential, {invalidWireguardFiltered} invalid WireGuard filtered)");
             GroupEnd();
 
-            // v6.12: source yield report. Turns source-list maintenance from guesswork
+            // source yield report. Turns source-list maintenance from guesswork
             // into data:
             //   zero Lines                 → dead / empty / blocked from the RUNNER's
             //                                vantage point (Azure US, not your machine)
@@ -1558,7 +1558,7 @@ namespace ProxyCollector.Collector
             LogInfo($"After dead-node filters: {alive.Count} remain");
             GroupEnd();
 
-            // v6.13: promotion-only life check — completed TLS handshakes with the node's
+            // promotion-only life check — completed TLS handshakes with the node's
             // real SNI. Runs AFTER all drop filters so it probes the smallest set.
             // Fail-soft by design: a promotion feature must never kill a publishing run.
             GroupStart("🔐 TLS verification (clean-vantage life check — promotion only)");
@@ -1580,7 +1580,7 @@ namespace ProxyCollector.Collector
             catch (Exception ex) { LogWarning($"Edge verification failed (non-fatal): {ex.Message}"); }
             GroupEnd();
 
-            // v6.13: cross-run stability. state/history.json is published on the
+            // cross-run stability. state/history.json is published on the
             // outputs branch and restored before the next collection run.
             GroupStart("📚 Stability tracking (state/history.json)");
             try
@@ -1676,7 +1676,7 @@ namespace ProxyCollector.Collector
         }
 		
         // ====================== DEAD-NODE FILTERS ======================
-        // The whole point of v6.11: drop ONLY on affirmative, location-independent
+        // drop ONLY on affirmative, location-independent
         // evidence of death. Never drop on silence.
         //
         //   DNS failure (×2)  → the hostname doesn't exist for anyone on the internet
@@ -1985,7 +1985,7 @@ namespace ProxyCollector.Collector
         // fetch generate_204 THROUGH each node. Success = full protocol handshake +
         // authentication + end-to-end proxy of real traffic. Promotion-only: an
         // Azure-vantage failure says nothing about Iran, so failures never drop.
-        private const int XrayTopN = 3000;   // v6.20: back to the proven size — ~2600 outbounds started fine on Aug 25; startup output scales with outbound count, and 50 parallel probes fit ~3000 in the budget anyway
+        private const int XrayTopN = 3000;   // Broad general pool; the native-IPv6 lane has its own independent budget.
         internal const int XrayIpv6ExtraCandidateLimit = 1000; // Additional unique IPv6 hosts get a separate family-specific probe lane.
         private static readonly TimeSpan XrayStageBudget = TimeSpan.FromMinutes(8); // General IPv4/alternate-address lane.
         private static readonly TimeSpan XrayIpv6StageBudget = TimeSpan.FromMinutes(6); // Independent native-IPv6/WARP verification budget.
@@ -2231,7 +2231,7 @@ namespace ProxyCollector.Collector
 
             // IPv6 endpoints are explicitly pinned to resolved IPv6 literals. With
             // WARP enabled, this includes candidates from both the general top-N pool
-            // and the additional 500-host reservation; distinct secure node identities
+            // and the additional 1,000-host reservation; distinct secure node identities
             // remain distinct even when they share a hostname.
             var ipv6TargetsForLane = useCloudflareWarpIpv6
                 ? generalIpv6Targets.Concat(ipv6PriorityTargets)
@@ -3401,7 +3401,7 @@ namespace ProxyCollector.Collector
                 path.EndsWith(source.PathSuffix, StringComparison.OrdinalIgnoreCase));
         }
 
-        // ====================== STABILITY TRACKING (v6.13) ======================
+        // ====================== STABILITY TRACKING  ======================
         // The hourly schedule itself is a distributed liveness test — computed every
         // run, results thrown away. A node present N consecutive runs survived N
         // rounds of NXDOMAIN/RST/bogon filtering AND persisted in the (largely
@@ -3499,7 +3499,7 @@ namespace ProxyCollector.Collector
             catch (Exception ex) { LogWarning($"history.json save failed (non-fatal — stability resets next run): {ex.Message}"); }
         }
 
-        // ====================== TLS VERIFICATION (v6.13) ======================
+        // ====================== TLS VERIFICATION  ======================
         // Affirmative-LIFE, promotion only — the mirror of the drop filters. A
         // completed handshake with the node's REAL SNI proves a live TLS endpoint
         // (for REALITY it's near-full validity: the handshake is designed to succeed
@@ -3603,14 +3603,14 @@ namespace ProxyCollector.Collector
                 .Count();
             LogInfo($"TLS verify: {verified.Count}/{endpoints.Count} endpoints completed a handshake → " +
                     $"{verifiedNodes} nodes promoted. Failures are not drops.");
-            // v6.13.1: failure breakdown — makes the next log self-diagnosing.
+            // failure breakdown — makes the next log self-diagnosing.
             foreach (var kv in failStats.OrderByDescending(k => k.Value))
                 LogWarning($"  TLS fail: {kv.Key} × {kv.Value}");
             foreach (var s in failSamples)
                 LogWarning($"  TLS fail sample: {s}");
         }
 
-        // v6.13.1: returns false on failure as before, but now CATEGORIZES every failure
+        // returns false on failure as before, but now CATEGORIZES every failure
         // and keeps sample messages — the bare catch{} deleted the evidence needed to
         // debug the 0/67,935 result. Cert callback now set ONLY in the auth options
         // (was duplicated in the SslStream ctor too — redundant, and a suspect).
@@ -3790,7 +3790,7 @@ namespace ProxyCollector.Collector
         // from `?url=https%3A...` or from the first bare query token (`?https://...&target=clash`).
         // This bypasses a flaky converter when the underlying payload is already a format
         // the collector can decode, while retaining the wrapper as a fallback candidate.
-        private static List<string> GetProviderFetchCandidates(string providerUrl)
+        internal static List<string> GetProviderFetchCandidates(string providerUrl)
         {
             var candidates = new List<string>();
             if (Uri.TryCreate(providerUrl, UriKind.Absolute, out var uri))
@@ -3804,9 +3804,22 @@ namespace ProxyCollector.Collector
                         candidate = part[(equals + 1)..];
                     else if (equals >= 0)
                         continue;
-                    candidate = Uri.UnescapeDataString(candidate.Trim());
-                    if (Uri.TryCreate(candidate, UriKind.Absolute, out var sourceUri) &&
-                        (sourceUri.Scheme == Uri.UriSchemeHttps || sourceUri.Scheme == Uri.UriSchemeHttp) &&
+
+                    candidate = candidate.Trim();
+                    // First try the token exactly as it appears in the wrapper URL. A
+                    // nested URL may contain escaped path/query bytes such as %23. Fully
+                    // unescaping it first would turn %23 into a URI fragment marker, and
+                    // HttpClient never sends fragments to the provider server.
+                    if (!Uri.TryCreate(candidate, UriKind.Absolute, out var sourceUri))
+                    {
+                        // Some converters percent-encode the entire URL in the url parameter.
+                        // Decode only that outer encoding, then parse once more.
+                        candidate = Uri.UnescapeDataString(candidate);
+                        if (!Uri.TryCreate(candidate, UriKind.Absolute, out sourceUri))
+                            continue;
+                    }
+
+                    if ((sourceUri.Scheme == Uri.UriSchemeHttps || sourceUri.Scheme == Uri.UriSchemeHttp) &&
                         !sourceUri.Host.Equals(uri.Host, StringComparison.OrdinalIgnoreCase))
                         candidates.Add(sourceUri.AbsoluteUri);
                 }
@@ -4911,7 +4924,7 @@ namespace ProxyCollector.Collector
         public string ObfsPassword{ get; set; } = ""; // hysteria2 obfs (salamander) password
         public int    Aid         { get; set; } = 0;
 
-        // v6.13 quality signals (set during the pipeline, consumed by ranking/output)
+        // Quality signals (set during the pipeline, consumed by ranking/output)
         public bool   IranTested  { get; set; }  // source explicitly tests nodes (Iran-side validation)
         public int    Streak      { get; set; } = 1;  // consecutive runs present (state/history.json)
         public bool   IsStable    { get; set; }  // streak >= StableMinRuns

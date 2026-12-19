@@ -373,6 +373,21 @@ internal static class Program
         Checks.Equal(2, distinctProviderUrls.Count,
             "provider URL dedup preserves case-sensitive paths while collapsing exact repeats");
 
+        var bareEncodedPathProvider = CollectorType.GetProviderFetchCandidates(
+            "https://revil-sub.pages.dev/sub/clash-meta?https://shadowmere.xyz/api/b64sub/%23%40redfree8&target=clash");
+        Checks.That(bareEncodedPathProvider.Contains(
+                "https://shadowmere.xyz/api/b64sub/%23%40redfree8", StringComparer.Ordinal),
+            "nested provider extraction preserves an escaped hash inside a bare URL path");
+        Checks.That(!bareEncodedPathProvider.Contains(
+                "https://shadowmere.xyz/api/b64sub/#@redfree8", StringComparer.Ordinal),
+            "nested provider extraction never converts an escaped path hash into a fragment");
+
+        var outerEncodedProvider = CollectorType.GetProviderFetchCandidates(
+            "https://converter.example/sub?url=https%3A%2F%2Fshadowmere.xyz%2Fapi%2Fb64sub%2F%2523%2540redfree8");
+        Checks.That(outerEncodedProvider.Contains(
+                "https://shadowmere.xyz/api/b64sub/%23%40redfree8", StringComparer.Ordinal),
+            "nested provider extraction decodes an outer-encoded URL only once and preserves its inner path escapes");
+
         using (var workerResponseDocument = JsonDocument.Parse("""{"workerVersion":"fastnodes-worker-v1.1"}"""))
             Checks.Equal("fastnodes-worker-v1.1",
                 CollectorType.ReadEdgeWorkerBuild(workerResponseDocument.RootElement),

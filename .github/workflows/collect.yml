@@ -1028,14 +1028,22 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 scripts/track_source_health.py \
+          if python3 scripts/track_source_health.py \
             --input sub/diagnostics/source-health.csv \
             --history state/source-health-history.json \
             --output sub/diagnostics/source-health-trends.csv \
             --max-snapshots 14 \
-            --identity-version-file state/endpoint-identity-version.txt
-          # Re-audit after this run's snapshot is added. Newly mature candidates are
-          # reported in the same run that completes the 14th observation.
+            --identity-version-file state/endpoint-identity-version.txt; then
+            echo "Source-health trend history updated."
+          else
+            echo "::warning::Source-health trend update failed. Production collection continues; invalid or incomplete metrics are not used for a maintenance decision."
+            if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+              echo "Source-health trend update failed. Production collection continued; review tracker logs. No retirement decision was made from invalid or incomplete metrics." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          # Re-audit after this run's snapshot is added when tracking succeeds.
+          # Newly mature candidates are reported in the same run as their 14th
+          # observation; an unavailable or invalid history is warning-only.
           python3 scripts/audit_source_list.py \
             --workflow .github/workflows/collect.yml \
             --history state/source-health-history.json \

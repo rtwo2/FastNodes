@@ -3790,7 +3790,7 @@ namespace ProxyCollector.Collector
         // from `?url=https%3A...` or from the first bare query token (`?https://...&target=clash`).
         // This bypasses a flaky converter when the underlying payload is already a format
         // the collector can decode, while retaining the wrapper as a fallback candidate.
-        private static List<string> GetProviderFetchCandidates(string providerUrl)
+        internal static List<string> GetProviderFetchCandidates(string providerUrl)
         {
             var candidates = new List<string>();
             if (Uri.TryCreate(providerUrl, UriKind.Absolute, out var uri))
@@ -3804,9 +3804,22 @@ namespace ProxyCollector.Collector
                         candidate = part[(equals + 1)..];
                     else if (equals >= 0)
                         continue;
-                    candidate = Uri.UnescapeDataString(candidate.Trim());
-                    if (Uri.TryCreate(candidate, UriKind.Absolute, out var sourceUri) &&
-                        (sourceUri.Scheme == Uri.UriSchemeHttps || sourceUri.Scheme == Uri.UriSchemeHttp) &&
+
+                    candidate = candidate.Trim();
+                    // First try the token exactly as it appears in the wrapper URL. A
+                    // nested URL may contain escaped path/query bytes such as %23. Fully
+                    // unescaping it first would turn %23 into a URI fragment marker, and
+                    // HttpClient never sends fragments to the provider server.
+                    if (!Uri.TryCreate(candidate, UriKind.Absolute, out var sourceUri))
+                    {
+                        // Some converters percent-encode the entire URL in the url parameter.
+                        // Decode only that outer encoding, then parse once more.
+                        candidate = Uri.UnescapeDataString(candidate);
+                        if (!Uri.TryCreate(candidate, UriKind.Absolute, out sourceUri))
+                            continue;
+                    }
+
+                    if ((sourceUri.Scheme == Uri.UriSchemeHttps || sourceUri.Scheme == Uri.UriSchemeHttp) &&
                         !sourceUri.Host.Equals(uri.Host, StringComparison.OrdinalIgnoreCase))
                         candidates.Add(sourceUri.AbsoluteUri);
                 }

@@ -1229,6 +1229,26 @@ def self_test() -> None:
         if not URI_RE.fullmatch(line):
             raise ValidationError(f"self-test rejected valid URI: {line}")
 
+    # The shared validator is authoritative for typed HTTP/HTTPS and SOCKS
+    # feeds too; the former workflow-level grep check omitted HTTP(S).
+    typed_http_socks = [
+        "http://user:pass@http.example.net:8080",
+        "https://user:pass@https.example.net:443?sni=front.example.net",
+        "socks://user:pass@socks.example.net:1080",
+        "socks5://user:pass@socks5.example.net:1080",
+        "socks4://user@socks4.example.net:1080",
+        "socks4a://user@socks4a.example.net:1080",
+    ]
+    with tempfile.TemporaryDirectory() as protocol_tmp:
+        protocol_path = pathlib.Path(protocol_tmp) / "typed-http-socks.txt"
+        protocol_path.write_text("\\n".join(typed_http_socks) + "\\n", encoding="utf-8")
+        count, duplicates = validate_lines(protocol_path)
+        if count != len(typed_http_socks) or duplicates:
+            raise ValidationError(
+                "self-test failed to validate every supported HTTP/HTTPS/SOCKS protocol "
+                f"(count={count}, duplicates={duplicates})"
+            )
+
     if _normalize_identity_host("BÜCHER.Example.") != _normalize_identity_host("xn--bcher-kva.example"):
         raise ValidationError("self-test failed to normalize a valid Unicode DNS hostname")
     opaque_host_plain = _normalize_identity_host("---@FREEV2RNG")

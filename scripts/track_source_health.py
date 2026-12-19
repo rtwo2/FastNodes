@@ -429,7 +429,7 @@ def main() -> int:
     parser.add_argument("--identity-version-file", type=pathlib.Path,
                         help="reset trend history when this identity-policy marker changes")
     parser.add_argument("--snapshot-id",
-                        help="stable identifier for one collection attempt; reruns replace the same observation")
+                        help="stable GitHub workflow-run identifier; reruns replace the same observation")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:

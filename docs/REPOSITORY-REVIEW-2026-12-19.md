@@ -242,6 +242,18 @@ evidence-lane quota was exhausted. These are counted separately from
 candidates blocked by source/provider/hostname/transport/protocol caps, whose
 per-dimension counts can overlap.
 
+### Source-health trends, protocol-family calibration and output regressions
+
+The latest production archive (#1471) shows 1,182 configured feeds, 1,178 yielding parsed configurations and four fetch failures. The 14-snapshot source trend history classifies three TelegaVPN feeds as recurring fetch failures (5/14, 5/14 and 6/14); the fourth failed in 3/14 runs and still contributes independent corroboration in successful runs. These feeds are surfaced for review, not automatically removed or reordered.
+
+The source-health artifact now includes cross-run failure classifications alongside current-run fetch/parse/contribution counts. This makes recurring failures visible in the downloadable run artifact without conflating first-winner counts with independent corroboration.
+
+Ranking calibration now also records the protocol family associated with each previously Xray-tested node and emits a separate protocol-family summary. Alias families are canonicalized (for example Shadowsocks/SS, Hysteria2/hy2, WireGuard/wg, Mieru/mierus and SOCKS variants). Older ranking baselines deserialize with an `unknown` family and transition naturally on the next baseline refresh. The report is advisory and does not change score weights or source ordering.
+
+Output health now aggregates numbered chunks under `protocols/` and warns when an individual protocol family loses more than 25% of its prior population (with a 100-line minimum baseline). This complements the existing master-feed and Top/Verified checks, so a stable `everything.txt` cannot conceal a disappearing protocol family.
+
+The shared Python output validator now accepts `mieru://`, matching the C# parser allowlist and the validator's existing Mieru identity handling. Regression tests cover the scheme and canonical protocol-family labels.
+
 ### Regression coverage and unchanged policy
 
 Regression tests now cover smoke-run isolation, bounded production retries,

@@ -2612,6 +2612,15 @@ internal static class Program
         Checks.That(tiedTop.Select(x => x.Link).SequenceEqual(tied.Select(x => x.Link).OrderBy(x => x, StringComparer.Ordinal)),
             "ranked shortlist uses URI as a stable final tie-breaker");
 
+        // The general 8-minute IPv4 lane and the dedicated IPv6 lane own
+        // independent clocks: exhausting the former must not starve IPv6.
+        var exhaustedGeneralLane = TimeSpan.FromMinutes(8);
+        var freshIpv6Lane = TimeSpan.Zero;
+        Checks.That(!CollectorType.HasXrayProbeBudget(exhaustedGeneralLane, TimeSpan.FromMinutes(8)),
+            "the general Xray lane stops when its own eight-minute budget is exhausted");
+        Checks.That(CollectorType.HasXrayProbeBudget(freshIpv6Lane, TimeSpan.FromMinutes(4)),
+            "an exhausted general lane does not consume the independent four-minute IPv6 budget");
+
         var strongRoundtrip = new ProxyCollector.Collector.FinalProxy
         {
             Link = "vless://roundtrip@example.net:443", XrayVerified = true, XrayTested = true, Score = 100

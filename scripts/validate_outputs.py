@@ -1232,8 +1232,8 @@ def self_test() -> None:
     # The shared validator is authoritative for typed HTTP/HTTPS and SOCKS
     # feeds too; the former workflow-level grep check omitted HTTP(S).
     typed_http_socks = [
-        "http://user:pass@http.example.net:8080",
-        "https://user:pass@https.example.net:443?sni=front.example.net",
+        "http://http.example.net:8080",
+        "https://https.example.net:443?sni=front.example.net",
         "socks://user:pass@socks.example.net:1080",
         "socks5://user:pass@socks5.example.net:1080",
         "socks4://user@socks4.example.net:1080",

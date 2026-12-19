@@ -164,12 +164,14 @@ jobs:
           SourcesLimit: ${{ inputs.source_limit || '0' }}
           Sources: |
               # Maintenance-managed source priority; retained URLs keep their previous relative order.
-              # This review uses the complete 14-snapshot history ending with production run #1474.
+              # The initial #1474 audit retired 363 of 1,182 feeds after a complete 14-snapshot review.
+              # The refreshed rolling history after #1476 identified one additional qualifying feed.
+              # Final inventory: 364 retired, 818 active; the other 818 URLs retain their exact order.
               # Retire only feeds with at least 14 snapshots, at least one observed advertised profile,
               # and exactly zero average first-winner contributions AND zero independent
               # cross-source-group corroborations across the full history window.
-              # This removes 363 of 1,182 feeds; they fetched 102,072,361 bytes (97.34 MiB)
-              # and parsed 283,076 profiles in #1474 without contributing or corroborating a node.
+              # The original 363 feeds fetched 102,072,361 bytes (97.34 MiB) and parsed 283,076
+              # profiles in #1474 without contributing or corroborating a node.
               # All 41 upstream groups represented among these feeds retain another source with
               # positive historical first-winner or corroboration value.
               # Latest-run 'overlap-only' labels are not sufficient for removal: 33 feeds with
@@ -180,7 +182,7 @@ jobs:
               # The validator rejects only full-window zero-value feeds; new or incompletely
               # observed sources remain eligible. GitHub raw-file aliases are also rejected.
               # Normalized endpoint-auth deduplication and WireGuard behavior are unchanged.
-              # Active inventory: 819 URLs.
+              # Active inventory: 818 URLs.
               https://raw.githubusercontent.com/sevcator/5ubscrpt10n/main/protocols/vl.txt
               https://github.com/nikita29a/FreeProxyList/raw/refs/heads/main/mirror/20.txt
               https://raw.githubusercontent.com/pie-with-jam/5ubscrpt10n-Reborn/main/protocols/tr.txt
@@ -595,7 +597,6 @@ jobs:
               https://raw.githubusercontent.com/asgharkapk/Sub-Config-Extractor/refs/heads/main/output_configs/clash/mahdibland/SSAggregator/sub/sub_merge_base64.txt.yaml
               https://raw.githubusercontent.com/pie-with-jam/5ubscrpt10n-Reborn/main/mini/m1n1-5ub-8.txt
               https://github.com/nikita29a/FreeProxyList/raw/refs/heads/main/mirror/14.txt
-              https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/heavy/configs.txt
               https://raw.githubusercontent.com/816130/v2-configs/main/Sub14.txt
               https://raw.githubusercontent.com/ippscan/v2rayNEW-configs/main/Sub22.txt
               https://raw.githubusercontent.com/SoliSpirit/SolVPN/main/Subscribes/sub11.txt

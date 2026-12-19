@@ -22,7 +22,7 @@ Fetching may be parallel, but replay follows configured source order and origina
 ### 2026-12-19 — v1.1 foundation
 - PR #150 consolidated scheduling, IPv6 verification, immutable Telegram snapshots, durable semantic delivery, protocol validation, source-health diagnostics, and ranking calibration.
 - PR #151 aligned Telegram delivery identity with collector endpoint-auth identity, including WireGuard, while preserving exact historic-link migration compatibility.
-- Reviewed 14 source-health snapshots and removed 363 feeds only where there was historic advertised coverage but zero average first-winner contribution and zero independent corroboration. Retained 819 in original relative order.
+- Reviewed 14 source-health snapshots and removed 363 feeds in the initial audit, followed by two individually verified rolling-history follow-ups (#1476 and #1479). All 365 removed feeds had advertised profiles but zero average first-winner contribution and zero independent corroboration; retained 817 in original relative order.
 - Expanded the dedicated IPv6 Xray lane from 500 to 1,000 additional unique hosts with a separate six-minute budget; native IPv6 full-Xray pass remained mandatory.
 - Clarified that the first-source WireGuard configuration wins when non-authentication settings differ.
 - CI #754/#755 passed for PR #151. Production #1476 began on that merged foundation before this later documentation/version PR.
@@ -84,7 +84,7 @@ Production collections #1472–#1474 completed successfully. Reports showed appr
 
 Run #1473 completed Telegram publication with 26 new messages and skipped previously delivered nodes. Run #1474's Telegram publication also succeeded. These are dated observations, not guarantees of future availability.
 
-The 14-snapshot source review ending at #1474 distinguished latest-run classification from historical value. Sources with positive historic corroboration were retained even if their latest-run status was overlap-only. The 363-feed cleanup used full-history metrics, not latest-run labels.
+The initial 14-snapshot source review ending at #1474 and the two follow-ups after #1476 and #1479 distinguished latest-run classification from historical value. Sources with positive historic corroboration were retained even if their latest-run status was overlap-only. All 365 retirements used full-history metrics, not latest-run labels.
 
 ## Repository components
 

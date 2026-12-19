@@ -5,6 +5,8 @@ import { createFastNodesCollectionScheduler } from "./collection-scheduler.mjs";
 
 const NOW = "2026-12-11T09:18:00.000Z";
 const QUIET_LOGGER = { log() {} };
+const PRODUCTION = "PRODUCTION COLLECTION";
+const SMOKE = "SMOKE TEST (5 SOURCES)";
 
 function jsonResponse(value, status = 200) {
   return new Response(JSON.stringify(value), {
@@ -28,6 +30,43 @@ function controller() {
   };
 }
 
+function productionRun(overrides = {}) {
+  return {
+    run_number: 71,
+    event: "workflow_dispatch",
+    display_title: PRODUCTION,
+    status: "completed",
+    conclusion: "success",
+    created_at: "2026-12-11T09:02:00Z",
+    html_url: "https://github.com/rtwo2/FastNodes/actions/runs/71",
+    ...overrides
+  };
+}
+
+function smokeRun(overrides = {}) {
+  return {
+    run_number: 70,
+    event: "workflow_dispatch",
+    display_title: SMOKE,
+    status: "completed",
+    conclusion: "success",
+    created_at: "2026-12-11T09:02:00Z",
+    html_url: "https://github.com/rtwo2/FastNodes/actions/runs/70",
+    ...overrides
+  };
+}
+
+async function invokeWithRuns(workflowRuns) {
+  const calls = [];
+  const scheduler = createScheduler(async (url, options = {}) => {
+    calls.push({ url, options });
+    if (options.method === "POST") return new Response(null, { status: 204 });
+    return jsonResponse({ workflow_runs: workflowRuns });
+  });
+  const result = await scheduler.scheduled(controller(), { GITHUB_TOKEN: "test-token" });
+  return { result, calls };
+}
+
 test("GET health endpoint reports the scheduler without dispatching", async () => {
   let fetchCalls = 0;
   const scheduler = createScheduler(async () => {
@@ -44,6 +83,7 @@ test("GET health endpoint reports the scheduler without dispatching", async () =
   assert.equal(data.ok, true);
   assert.equal(data.repository, "rtwo2/FastNodes");
   assert.equal(data.workflow, "collect.yml");
+  assert.match(data.retryPolicy, /at most two retries per UTC hour/);
   assert.equal(fetchCalls, 0);
 });
 
@@ -71,77 +111,100 @@ test("scheduled handler requires the GitHub token secret", async () => {
   );
 });
 
-test("active collection run prevents dispatch", async () => {
-  const calls = [];
-  const scheduler = createScheduler(async (url, options = {}) => {
-    calls.push({ url, options });
-    return jsonResponse({
-      workflow_runs: [{
-        run_number: 71,
-        status: "in_progress",
-        created_at: "2026-12-11T08:55:00Z",
-        html_url: "https://github.com/rtwo2/FastNodes/actions/runs/71"
-      }]
-    });
-  });
-
-  const result = await scheduler.scheduled(controller(), {
-    GITHUB_TOKEN: "test-token"
-  });
+test("active production collection prevents overlapping dispatch across UTC hours", async () => {
+  const { result, calls } = await invokeWithRuns([
+    productionRun({
+      status: "in_progress",
+      conclusion: null,
+      created_at: "2026-12-11T08:55:00Z"
+    })
+  ]);
 
   assert.equal(result.status, "skipped-active");
   assert.equal(calls.length, 1);
   assert.match(calls[0].url, /actions\/workflows\/collect\.yml\/runs/);
 });
 
-test("a run already created in the current UTC hour prevents another dispatch", async () => {
-  const calls = [];
-  const scheduler = createScheduler(async (url, options = {}) => {
-    calls.push({ url, options });
-    return jsonResponse({
-      workflow_runs: [{
-        run_number: 72,
-        status: "completed",
-        event: "workflow_dispatch",
-        created_at: "2026-12-11T09:02:00Z",
-        html_url: "https://github.com/rtwo2/FastNodes/actions/runs/72"
-      }]
-    });
-  });
-
-  const result = await scheduler.scheduled(controller(), {
-    GITHUB_TOKEN: "test-token"
-  });
-
-  assert.equal(result.status, "skipped-already-ran");
-  assert.equal(calls.length, 1);
-});
-
-test("a completed run from the previous UTC hour does not block dispatch", async () => {
-  const calls = [];
-  const scheduler = createScheduler(async (url, options = {}) => {
-    calls.push({ url, options });
-    if (options.method === "POST") {
-      return new Response(null, { status: 204 });
-    }
-
-    return jsonResponse({
-      workflow_runs: [{
-        run_number: 73,
-        status: "completed",
-        event: "schedule",
-        created_at: "2026-12-11T08:58:00Z"
-      }]
-    });
-  });
-
-  const result = await scheduler.scheduled(controller(), {
-    GITHUB_TOKEN: "test-token"
-  });
+test("an active smoke test never suppresses the hourly production collection", async () => {
+  const { result, calls } = await invokeWithRuns([
+    smokeRun({
+      status: "in_progress",
+      conclusion: null
+    })
+  ]);
 
   assert.equal(result.status, "dispatched");
   assert.equal(calls.length, 2);
   assert.equal(calls[1].options.method, "POST");
+});
+
+test("a completed smoke test never suppresses the hourly production collection", async () => {
+  const { result, calls } = await invokeWithRuns([smokeRun()]);
+
+  assert.equal(result.status, "dispatched");
+  assert.equal(calls.length, 2);
+});
+
+test("a successful production run in the current UTC hour prevents another dispatch", async () => {
+  const { result, calls } = await invokeWithRuns([productionRun()]);
+
+  assert.equal(result.status, "skipped-already-succeeded");
+  assert.equal(calls.length, 1);
+});
+
+test("a failed production run is retried once within the same UTC hour", async () => {
+  const { result, calls } = await invokeWithRuns([
+    productionRun({ conclusion: "failure" })
+  ]);
+
+  assert.equal(result.status, "retry-dispatched");
+  assert.equal(result.attempt, 2);
+  assert.equal(result.maxAttempts, 3);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].options.method, "POST");
+});
+
+test("the third production attempt is allowed after two failed runs", async () => {
+  const { result, calls } = await invokeWithRuns([
+    productionRun({ run_number: 72, conclusion: "failure", created_at: "2026-12-11T09:12:00Z" }),
+    productionRun({ run_number: 71, conclusion: "timed_out", created_at: "2026-12-11T09:02:00Z" })
+  ]);
+
+  assert.equal(result.status, "retry-dispatched");
+  assert.equal(result.attempt, 3);
+  assert.equal(calls.length, 2);
+});
+
+test("no more than three production attempts are dispatched in one UTC hour", async () => {
+  const { result, calls } = await invokeWithRuns([
+    productionRun({ run_number: 73, conclusion: "failure", created_at: "2026-12-11T09:16:00Z" }),
+    productionRun({ run_number: 72, conclusion: "cancelled", created_at: "2026-12-11T09:10:00Z" }),
+    productionRun({ run_number: 71, conclusion: "failure", created_at: "2026-12-11T09:02:00Z" })
+  ]);
+
+  assert.equal(result.status, "skipped-retry-limit");
+  assert.equal(result.attempts, 3);
+  assert.equal(result.maxAttempts, 3);
+  assert.equal(calls.length, 1);
+});
+
+test("a failed production run from the previous UTC hour does not consume this hour's retry budget", async () => {
+  const { result, calls } = await invokeWithRuns([
+    productionRun({ conclusion: "failure", created_at: "2026-12-11T08:58:00Z" })
+  ]);
+
+  assert.equal(result.status, "dispatched");
+  assert.equal(result.attempt, 1);
+  assert.equal(calls.length, 2);
+});
+
+test("legacy workflow-dispatch runs without a run-name marker fail closed as production", async () => {
+  const { result, calls } = await invokeWithRuns([
+    productionRun({ display_title: "Collect Proxies", status: "in_progress", conclusion: null })
+  ]);
+
+  assert.equal(result.status, "skipped-active");
+  assert.equal(calls.length, 1);
 });
 
 test("dispatch requests a full production collection on main", async () => {
@@ -160,6 +223,7 @@ test("dispatch requests a full production collection on main", async () => {
   });
 
   assert.equal(result.status, "dispatched");
+  assert.equal(result.attempt, 1);
   assert.equal(calls.length, 2);
 
   const getHeaders = calls[0].options.headers;

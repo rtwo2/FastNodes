@@ -75,7 +75,7 @@ def main() -> int:
             "up to **1,000 additional unique IPv6-capable hosts**",
             "IPv6 operations candidate limit")
     require(root / "docs/IPV6-VERIFICATION-WARP.md",
-            "independent **six-minute budget**", "IPv6 operations time budget")
+            "has its own **six-minute budget**", "IPv6 operations time budget")
     require(root / "docs/FASTNODES-SOFTWARE-MANUAL.md",
             "up to 1,000 additional unique IPv6-capable hosts",
             "software manual IPv6 candidate limit")

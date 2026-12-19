@@ -31,8 +31,9 @@ full history window.
 | Source URLs before initial cleanup | 1,182 |
 | Full-history zero-value feeds retired in the initial #1474 review | 363 |
 | Additional zero-value feed retired after refreshed #1476 history | 1 |
-| Total zero-value feeds retired after follow-up | **364** |
-| Retained source URLs after follow-up | **818** |
+| Additional zero-value feed retired after refreshed #1479 history | 1 |
+| Total zero-value feeds retired after follow-ups | **365** |
+| Retained source URLs after follow-ups | **817** |
 | Bytes fetched by the original 363 feeds in #1474 | 102,072,361 (97.34 MiB) |
 | Profiles parsed by those feeds in #1474 | 283,076 |
 
@@ -60,6 +61,35 @@ Removing this single feed brings the current inventory to **818 URLs** and the
 cumulative zero-value retirement count to **364**. Every other configured URL
 keeps its existing relative position.
 
+### Rolling-history follow-up after production run #1479
+
+Production run [#1479](https://github.com/rtwo2/FastNodes/actions/runs/50528316826)
+completed successfully on the PR #154 code and refreshed the rolling 14-snapshot
+source-health history. The next manual production dispatch, #1480, stopped at
+the source-list guard because one further configured feed met the same strict
+full-history removal criteria:
+
+`https://raw.githubusercontent.com/cbusifabcap/daily_free_vpn/main/sub/sub.yml`
+
+The feed fetched and parsed successfully in **14/14 snapshots** and advertised
+profiles in all 14. However, its history showed an average of **2,122.14
+advertised unique profiles** per snapshot but exactly **0 average first-winner
+contributions** and **0 average independent cross-source-group
+corroborations**. The latest classification was overlap-only; that label was
+not used alone to decide removal. The complete history window met all four
+criteria.
+
+The cleanup is limited to this one file path. Three other configured feeds
+from the same upstream repository remain because their history has positive
+value: `Z.txt` averages 1.71 first-winner and 2,214.86 corroborated profiles;
+`sub/URI.yml` averages 12.0 corroborations; and `sub/ClashMeta.yml` averages
+16.29 first-winner and 80.29 corroborated profiles. This preserves useful
+coverage from the provider rather than removing the repository wholesale.
+
+Removing this exact path brings the active inventory to **817 URLs** and the
+cumulative full-history zero-value retirement count to **365**. The other
+817 configured URLs retain their exact relative order.
+
 Importantly, **33 feeds labelled `overlap-only` in the latest report had
 positive historical corroboration**. They are retained. The three
 TelegaVPN formats with intermittent fetch failures also remain because they
@@ -78,8 +108,8 @@ value, and failed to fetch in two snapshots.
 
 ### Winner-order preservation
 
-All 364 zero-value paths identified by the initial audit and rolling-history
-follow-up are removed from the static `Sources:` list. Every retained URL
+All 365 zero-value paths identified by the initial audit and two rolling-history
+follow-ups are removed from the static `Sources:` list. Every retained URL
 preserves its exact previous relative position; the list is not re-ranked.
 Thus source priority remains the deterministic first-winner rule across
 collection, category selection, subscription output and source attribution.

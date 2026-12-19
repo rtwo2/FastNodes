@@ -164,6 +164,17 @@ test("a failed production run is retried once within the same UTC hour", async (
   assert.equal(calls[1].options.method, "POST");
 });
 
+test("the latest failed production run is retried even if an earlier run succeeded", async () => {
+  const { result, calls } = await invokeWithRuns([
+    productionRun({ run_number: 72, conclusion: "failure", created_at: "2026-12-11T09:12:00Z" }),
+    productionRun({ run_number: 71, conclusion: "success", created_at: "2026-12-11T09:02:00Z" })
+  ]);
+
+  assert.equal(result.status, "retry-dispatched");
+  assert.equal(result.attempt, 3);
+  assert.equal(calls.length, 2);
+});
+
 test("the third production attempt is allowed after two failed runs", async () => {
   const { result, calls } = await invokeWithRuns([
     productionRun({ run_number: 72, conclusion: "failure", created_at: "2026-12-11T09:12:00Z" }),

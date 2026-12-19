@@ -59,14 +59,24 @@ jobs:
         with:
           dotnet-version: 10.x
 
-      - name: Validate prioritized source list
+      - name: Validate prioritized source list and audit maintenance candidates
+        shell: bash
         run: |
+          set -euo pipefail
+          # Structural problems (invalid lines and duplicate raw-file aliases) remain
+          # blocking. Historical zero-value candidates are advisory and cannot stop
+          # a production collection before it has a chance to refresh the history.
           python3 scripts/check_source_list.py --self-test
-          python3 scripts/check_source_list.py \
+          python3 scripts/check_source_list.py --workflow .github/workflows/collect.yml
+          python3 scripts/audit_source_list.py \
             --workflow .github/workflows/collect.yml \
-            --history sub/diagnostics/source-health-trends.csv \
+            --history state/source-health-history.json \
+            --identity-version endpoint-auth-v1 \
             --minimum-history-snapshots 14 \
-            --max-history-zero-value 0
+            --report /tmp/fastnodes-source-list-maintenance-preflight.md
+          if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+            cat /tmp/fastnodes-source-list-maintenance-preflight.md >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Run output-validator self-tests
         run: python3 scripts/validate_outputs.py --self-test
@@ -179,8 +189,9 @@ jobs:
               # TelegaVPN formats remain despite intermittent fetch failures because they have
               # historical value; see docs/SOURCE-REDUNDANCY-REVIEW-2026-12-19.md.
               # Source order is not re-ranked here. The first configured source remains winner.
-              # The validator rejects only full-window zero-value feeds; new or incompletely
-              # observed sources remain eligible. GitHub raw-file aliases are also rejected.
+              # scripts/audit_source_list.py reports only full-window zero-value candidates.
+              # That review is advisory and never blocks collection or auto-removes/reorders
+              # a source; scripts/check_source_list.py still blocks duplicate raw-file aliases.
               # Normalized endpoint-auth deduplication and WireGuard behavior are unchanged.
               # Active inventory: 817 URLs.
               https://raw.githubusercontent.com/sevcator/5ubscrpt10n/main/protocols/vl.txt
@@ -1019,6 +1030,17 @@ jobs:
             --output sub/diagnostics/source-health-trends.csv \
             --max-snapshots 14 \
             --identity-version-file state/endpoint-identity-version.txt
+          # Re-audit after this run's snapshot is added. Newly mature candidates are
+          # reported in the same run that completes the 14th observation.
+          python3 scripts/audit_source_list.py \
+            --workflow .github/workflows/collect.yml \
+            --history state/source-health-history.json \
+            --identity-version endpoint-auth-v1 \
+            --minimum-history-snapshots 14 \
+            --report sub/diagnostics/source-list-maintenance.md
+          if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+            cat sub/diagnostics/source-list-maintenance.md >> "$GITHUB_STEP_SUMMARY"
+          fi
           python3 scripts/summarize_ranking_calibration.py \
             --input sub/diagnostics/ranking-calibration-summary.csv \
             --output sub/diagnostics/ranking-calibration-notes.md \
@@ -1140,6 +1162,8 @@ jobs:
             /tmp/fastnodes-source-health-summary.md
             /tmp/fastnodes-source-health.csv
             /tmp/fastnodes-source-health-trends.csv
+            /tmp/fastnodes-source-list-maintenance-preflight.md
+            sub/diagnostics/source-list-maintenance.md
             /tmp/fastnodes-ranking-protocol-calibration-notes.md
           if-no-files-found: warn
           retention-days: 7

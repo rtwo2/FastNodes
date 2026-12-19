@@ -16,7 +16,7 @@ from urllib.parse import parse_qsl, quote, unquote, unquote_to_bytes, urlsplit
 SCHEMES = (
     "vmess", "vless", "trojan", "ss", "shadowsocks", "ssr", "hysteria",
     "hysteria2", "hy2", "tuic", "naive", "anytls", "brook", "snell",
-    "juicity", "mierus", "wireguard", "wg", "http", "https",
+    "juicity", "mieru", "mierus", "wireguard", "wg", "http", "https",
     "socks5", "socks4", "socks4a", "socks",
 )
 SCHEME_PATTERN = "|".join(sorted((re.escape(s) for s in SCHEMES), key=len, reverse=True))
@@ -1231,6 +1231,11 @@ def self_test() -> None:
 
     # The shared validator is authoritative for typed HTTP/HTTPS and SOCKS
     # feeds too; the former workflow-level grep check omitted HTTP(S).
+    # Mieru's long and short URI schemes are both supported by the C# parser.
+    mieru_uri = "mieru://user:pass@mieru.example.net?port=6666&protocol=UDP"
+    if not URI_RE.fullmatch(mieru_uri) or semantic_node_identity(mieru_uri) is None:
+        raise ValidationError("self-test failed to accept the C#-supported mieru:// scheme")
+
     typed_http_socks = [
         "http://http.example.net:8080",
         "https://https.example.net:443?sni=front.example.net",

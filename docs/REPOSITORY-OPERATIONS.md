@@ -78,7 +78,13 @@ same successful run rather than blocking the next run. Candidate removal and
 reordering remain deliberate human maintenance decisions.
 
 Source-health CSV ingestion is strict: missing, malformed, duplicate or negative
-numeric metrics fail explicitly rather than being silently replaced with zero.
+numeric metrics are rejected rather than silently replaced with zero. Because
+source-health history is diagnostic and maintenance-only, a tracker failure is
+reported as a warning and does not block production publication. The current
+snapshot is not used for maintenance decisions unless it was recorded and
+validated successfully. The audit is also fail-open for unavailable or malformed
+history.
+
 Each GitHub Actions workflow run has a stable snapshot identity based on
 GITHUB_RUN_ID, which remains unchanged when GitHub increments GITHUB_RUN_ATTEMPT.
 A rerun therefore replaces that workflow run's previous observation instead of

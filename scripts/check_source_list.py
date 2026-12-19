@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import csv
 import io
+import math
 import pathlib
 import re
 import sys
@@ -93,29 +94,69 @@ def find_alias_duplicates(urls: list[str]) -> dict[str, list[str]]:
     return {key: values for key, values in by_identity.items() if len(values) > 1}
 
 
-def find_history_overlap_only_matches(urls: list[str], history_csv: str) -> list[str]:
-    """Return configured feeds classified overlap-only by the source trend history.
+def find_history_zero_value_matches(
+    urls: list[str],
+    history_csv: str,
+    minimum_snapshots: int = 14,
+) -> list[str]:
+    """Find feeds with no first-winner or independent-corroboration value over a full window.
 
-    A feed is overlap-only when it has added neither a first-winner profile nor
-    independent cross-source-group corroboration over the rolling history window.
+    A feed is eligible only when the history is sufficiently complete, it has
+    advertised profiles in at least one observed run, and both average
+    first-winner contributions and average cross-source-group corroborations
+    are exactly zero. Latest-run classification is deliberately not used:
+    a feed may be overlap-only today but have useful corroboration in earlier runs.
     """
-    reader = csv.DictReader(io.StringIO(history_csv.lstrip("\ufeff")))
-    required = {"url", "classification"}
+    if minimum_snapshots < 1:
+        raise SourceListError("minimum history snapshots must be at least one")
+
+    reader = csv.DictReader(io.StringIO(history_csv.lstrip("\\ufeff")))
+    required = {
+        "url", "snapshots_seen", "advertised_unique_observed_runs",
+        "average_unique", "average_corroborated",
+    }
     missing = required - set(reader.fieldnames or [])
     if missing:
         raise SourceListError(
             "source-health history is missing columns: " + ", ".join(sorted(missing))
         )
 
-    overlap_only = {
-        canonical_source_url(row.get("url", "").strip())
-        for row in reader
-        if row.get("url", "").strip()
-        and row.get("classification", "").strip().lower() == "overlap-only"
-    }
+    zero_value = set()
+    for line_number, row in enumerate(reader, start=2):
+        source_url = (row.get("url") or "").strip()
+        if not source_url:
+            continue
+        try:
+            snapshots_seen = int(row["snapshots_seen"])
+            advertised_runs = int(row["advertised_unique_observed_runs"])
+            average_unique = float(row["average_unique"])
+            average_corroborated = float(row["average_corroborated"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SourceListError(
+                f"source-health history has invalid numeric data at line {line_number}"
+            ) from exc
+        if (
+            snapshots_seen < 0
+            or advertised_runs < 0
+            or not math.isfinite(average_unique)
+            or not math.isfinite(average_corroborated)
+            or average_unique < 0
+            or average_corroborated < 0
+        ):
+            raise SourceListError(
+                f"source-health history has out-of-range values at line {line_number}"
+            )
+        if (
+            snapshots_seen >= minimum_snapshots
+            and advertised_runs > 0
+            and average_unique == 0
+            and average_corroborated == 0
+        ):
+            zero_value.add(canonical_source_url(source_url))
+
     return [
         url for url in urls
-        if canonical_source_url(url) in overlap_only
+        if canonical_source_url(url) in zero_value
     ]
 
 
@@ -171,19 +212,25 @@ def self_test() -> None:
     duplicates = find_alias_duplicates(fixture)
     if len(duplicates) != 1 or len(next(iter(duplicates.values()))) != 2:
         raise SourceListError("duplicate-detection regression")
-    history_fixture = """url,classification
-https://raw.githubusercontent.com/Owner/Repo/refs/heads/main/overlap.txt,overlap-only
-https://raw.githubusercontent.com/Owner/Repo/refs/heads/main/useful.txt,contributing
+    history_fixture = """url,snapshots_seen,advertised_unique_observed_runs,average_unique,average_corroborated,classification
+https://raw.githubusercontent.com/Owner/Repo/refs/heads/main/zero.txt,14,14,0,0,overlap-only
+https://raw.githubusercontent.com/Owner/Repo/refs/heads/main/historically-useful.txt,14,14,0,1.5,overlap-only
+https://raw.githubusercontent.com/Owner/Repo/refs/heads/main/new-source.txt,3,3,0,0,overlap-only
+https://raw.githubusercontent.com/Owner/Repo/refs/heads/main/never-advertised.txt,14,0,0,0,monitor
 """
     history_urls = [
-        "https://github.com/owner/repo/raw/refs/heads/main/overlap.txt",
-        "https://raw.githubusercontent.com/owner/repo/main/useful.txt",
+        "https://github.com/owner/repo/raw/refs/heads/main/zero.txt",
+        "https://raw.githubusercontent.com/owner/repo/main/historically-useful.txt",
         "https://raw.githubusercontent.com/owner/repo/main/new-source.txt",
+        "https://raw.githubusercontent.com/owner/repo/main/never-advertised.txt",
     ]
-    matches = find_history_overlap_only_matches(history_urls, history_fixture)
+    matches = find_history_zero_value_matches(history_urls, history_fixture, minimum_snapshots=14)
     if matches != [history_urls[0]]:
-        raise SourceListError("14-snapshot overlap-only history guard regression")
-    print("Source-list canonicalization and 14-snapshot history self-tests passed.")
+        raise SourceListError(
+            "full-history zero-value guard must ignore recent overlap labels when historic value exists"
+        )
+    print("Source-list canonicalization and full-history value self-tests passed.")
+
 
 
 def main() -> int:
@@ -191,8 +238,10 @@ def main() -> int:
     parser.add_argument("--workflow", type=pathlib.Path, default=pathlib.Path(".github/workflows/collect.yml"))
     parser.add_argument("--history", type=pathlib.Path,
                         help="rolling source-health-trends.csv used to reject long-term overlap-only feeds")
-    parser.add_argument("--max-overlap-only", type=int,
-                        help="maximum configured feeds classified overlap-only in --history (use 0 to forbid them)")
+    parser.add_argument("--minimum-history-snapshots", type=int, default=14,
+                        help="minimum complete snapshot count before a zero-value feed is eligible (default: 14)")
+    parser.add_argument("--max-history-zero-value", type=int,
+                        help="maximum configured full-history feeds with zero winner and corroboration value (use 0 to forbid them)")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
 
@@ -212,25 +261,30 @@ def main() -> int:
                 f"found {sum(len(v) - 1 for v in duplicates.values())} duplicate GitHub raw URL alias(es):\n"
                 + "\n".join(details)
             )
-        if args.max_overlap_only is not None and args.max_overlap_only < 0:
-            raise SourceListError("--max-overlap-only must be zero or greater")
-        if args.max_overlap_only is not None and args.history is None:
-            raise SourceListError("--max-overlap-only requires --history")
+        if args.minimum_history_snapshots < 1:
+            raise SourceListError("--minimum-history-snapshots must be at least one")
+        if args.max_history_zero_value is not None and args.max_history_zero_value < 0:
+            raise SourceListError("--max-history-zero-value must be zero or greater")
+        if args.max_history_zero_value is not None and args.history is None:
+            raise SourceListError("--max-history-zero-value requires --history")
         if args.history is not None:
             history_csv = args.history.read_text(encoding="utf-8-sig")
-            matches = find_history_overlap_only_matches(urls, history_csv)
-            maximum = args.max_overlap_only if args.max_overlap_only is not None else 0
+            matches = find_history_zero_value_matches(
+                urls, history_csv, minimum_snapshots=args.minimum_history_snapshots
+            )
+            maximum = args.max_history_zero_value if args.max_history_zero_value is not None else 0
             if len(matches) > maximum:
                 details = "\\n".join(f"  - {url}" for url in matches[:40])
                 more = "" if len(matches) <= 40 else f"\\n  ... and {len(matches) - 40} more"
                 raise SourceListError(
-                    f"{len(matches)} configured feed(s) are overlap-only in the rolling source history; "
+                    f"{len(matches)} configured feed(s) have zero first-winner and corroboration "
+                    f"value across at least {args.minimum_history_snapshots} snapshots; "
                     f"maximum allowed is {maximum}. Remove or replace them before collection:\\n"
                     + details + more
                 )
             print(
-                f"Source-history guard passed: {len(matches)} overlap-only feed(s) retained "
-                f"(maximum {maximum}; {args.history})."
+                f"Source-history value guard passed: {len(matches)} full-window zero-value feed(s) "
+                f"(maximum {maximum}; minimum snapshots {args.minimum_history_snapshots}; {args.history})."
             )
         print(f"Source list passed: {len(urls):,} unique source URLs; no duplicate GitHub raw-file aliases.")
         return 0

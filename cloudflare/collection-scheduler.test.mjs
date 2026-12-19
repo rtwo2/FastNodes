@@ -240,7 +240,7 @@ test("dispatch requests a full production collection on main", async () => {
   const getHeaders = calls[0].options.headers;
   assert.equal(getHeaders.Authorization, "Bearer secret-value");
   assert.equal(getHeaders.Accept, "application/vnd.github+json");
-  assert.equal(getHeaders["User-Agent"], "FastNodes-Collection-Scheduler/1.0 (+https://github.com/rtwo2/FastNodes)");
+  assert.equal(getHeaders["User-Agent"], "FastNodes-Collection-Scheduler/v1.1 (+https://github.com/rtwo2/FastNodes)");
   assert.equal(calls[0].options.method, undefined);
 
   const dispatch = calls[1];
@@ -250,7 +250,7 @@ test("dispatch requests a full production collection on main", async () => {
     dispatch.options.headers["Content-Type"],
     "application/json"
   );
-  assert.equal(dispatch.options.headers["User-Agent"], "FastNodes-Collection-Scheduler/1.0 (+https://github.com/rtwo2/FastNodes)");
+  assert.equal(dispatch.options.headers["User-Agent"], "FastNodes-Collection-Scheduler/v1.1 (+https://github.com/rtwo2/FastNodes)");
   assert.deepEqual(JSON.parse(dispatch.options.body), {
     ref: "main",
     inputs: { source_limit: "0" }

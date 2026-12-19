@@ -1,0 +1,12 @@
+<Project>
+  <PropertyGroup>
+    <!-- Bump VERSION once; CI verifies all product-version surfaces stay aligned. -->
+    <FastNodesVersion>1.1</FastNodesVersion>
+    <Version>$(FastNodesVersion)</Version>
+    <VersionPrefix>$(FastNodesVersion)</VersionPrefix>
+    <AssemblyVersion>$(FastNodesVersion).0.0</AssemblyVersion>
+    <FileVersion>$(FastNodesVersion).0.0</FileVersion>
+    <InformationalVersion>v$(FastNodesVersion)</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+</Project>

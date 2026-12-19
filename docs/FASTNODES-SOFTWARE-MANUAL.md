@@ -5,10 +5,9 @@
 
 **A complete guide to the collector, verification pipeline, subscriptions, ranking, and maintenance**
 
-Edition 1.3 · 29 November 2026  
-Implementation baseline: `d2b0caa13d8a64d82c395e5d9e78c08d49d73163`  
-Collector source version: v6.24 · Cloudflare Worker source: v3.4
-
+FastNodes release: **v1.1** · Reviewed 19 December 2026
+Main baseline: `fdf1b80764a4ca17f843c7be0185526b1d0eed17`
+Collector, edge Worker, and collection scheduler release markers are aligned to v1.1.
 [Repository](https://github.com/rtwo2/FastNodes) · [Subscriptions](https://github.com/rtwo2/FastNodes/tree/outputs/sub) · [Collection Actions](https://github.com/rtwo2/FastNodes/actions/workflows/collect.yml)
 
 </div>
@@ -25,10 +24,10 @@ Collector source version: v6.24 · Cloudflare Worker source: v3.4
 | Project | FastNodes |
 | Repository | rtwo2/FastNodes |
 | Document | Software & Operations Manual |
-| Edition | 1.4 |
+| FastNodes release | v1.1 |
 | Published format | Markdown source |
-| Last reviewed against source | 15 December 2026 |
-| Main baseline | `d2b0caa13d8a64d82c395e5d9e78c08d49d73163` |
+| Last reviewed against source | 19 December 2026 |
+| Main baseline | `fdf1b80764a4ca17f843c7be0185526b1d0eed17` |
 | Runtime | .NET 10 |
 | Primary automation | GitHub Actions |
 | Generated-data branch | outputs |
@@ -1062,7 +1061,7 @@ Recommended repository settings are documented in [REPOSITORY-OPERATIONS.md](REP
 
 The Worker source in cloudflare/fastnodes-worker.js is versioned in this repository. The deployed Worker is an external Cloudflare resource and must be updated separately.
 
-Current checked-in source: v3.4.
+Current checked-in edge Worker source: v1.1.
 
 ## 16.1 Request contract
 
@@ -1429,8 +1428,8 @@ The values below reflect the baseline revision documented on the cover. They are
 
 | Setting | Value / behavior |
 |---|---|
-| Collector source version | v6.24 |
-| Worker source version | v3.4 |
+| FastNodes product release | v1.1 |
+| Edge Worker expected build | `fastnodes-worker-v1.1` |
 | Runtime target | .NET 10 |
 | Production runner | Ubuntu 24.04 |
 | Collection schedule | Hourly at minute 17 |
@@ -1569,7 +1568,7 @@ The exact state files present can vary with initialization and collection histor
 
 <div align="center">
 
-**FastNodes · Software & Operations Manual · Edition 1.3**
+**FastNodes · Software & Operations Manual · v1.1**
 
 *Collected globally. Verified honestly. Shared openly.*
 

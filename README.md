@@ -1,334 +1,160 @@
-<div align="center">
+<div align='center'>
 
 # ✦ FastNodes
 
-### A little less hunting. A lot more connecting. ♡
+### Public proxy discovery, collected methodically.
 
-**A global, automatically refreshed collection of public proxy configurations — carefully filtered, honestly tested, and neatly organized.**
+A global collector for public proxy configurations — parsed, safety-filtered, tested with explicit evidence, and published as ready-to-import feeds.
 
-[![CI](https://github.com/rtwo2/FastNodes/actions/workflows/ci.yml/badge.svg)](https://github.com/rtwo2/FastNodes/actions/workflows/ci.yml)
-[![Collection](https://img.shields.io/github/actions/workflow/status/rtwo2/FastNodes/collect.yml?label=collection&logo=githubactions)](https://github.com/rtwo2/FastNodes/actions/workflows/collect.yml)
-[![Stars](https://img.shields.io/github/stars/rtwo2/FastNodes?style=flat&logo=github)](https://github.com/rtwo2/FastNodes/stargazers)
-[![License](https://img.shields.io/badge/code-MIT-8b7cf6.svg)](LICENSE)
-[![Refresh](https://img.shields.io/badge/refresh-automatic-38a169.svg)](https://github.com/rtwo2/FastNodes/actions/workflows/collect.yml)
+**Release v1.1** · [Subscriptions](https://github.com/rtwo2/FastNodes/tree/outputs/sub) · [Actions](https://github.com/rtwo2/FastNodes/actions) · [Telegram operations](docs/TELEGRAM-PUBLISHING.md)
 
-<br>
-
-**Pick a feed&nbsp; → &nbsp;Copy its URL&nbsp; → &nbsp;Import&nbsp; → &nbsp;Enjoy**
-
-[Get started](#-get-started) · [Featured feeds](#-the-good-stuff) · [Verification](#-what-does-verified-mean) · [All subscriptions](#-the-full-collection) · [How it works](#-under-the-hood) · [Full software manual](https://github.com/rtwo2/FastNodes/blob/main/docs/FASTNODES-SOFTWARE-MANUAL.md) · [Telegram publishing setup](docs/TELEGRAM-PUBLISHING.md)
+*Find a feed. Import it. Know what its test labels actually mean.*
 
 </div>
 
 ---
 
-## ♡ Get started
+## Start here
 
-No account, token, or setup wizard needed.
+Copy a subscription URL into a compatible V2Ray/Xray client. No account or API token is required.
 
-1. Choose a subscription below. **Top ranked** is a good place to start.
-2. Copy the raw URL (or open the file and copy its address).
-3. In your client, select **Add subscription** / **Import from URL**, paste it, and update.
-
-Works with compatible V2Ray / Xray clients. Individual protocol support depends on your app.
-
-Generated subscriptions are published on the [`outputs` branch](https://github.com/rtwo2/FastNodes/tree/outputs); source code, tests and CI stay on `main`.
-
-## ✨ The good stuff
-
-A few useful feeds, without making you dig through the whole collection.
-
-| Feed | A good choice when you want… | Open |
-|:--|:--|:--:|
-| ⚡ **Top ranked** | Current-run full Xray round-trip passes, ranked with diversity-aware backfill | [top.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top.txt) |
-| 🛡️ **Xray verified** | The complete set of profiles that passed a current-run Xray proxy round-trip | [verified.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/verified.txt) |
-| 🔎 **Discovery** | A wider pool without a current-run full Xray pass | [top_discovery.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top_discovery.txt) |
-| 🌐 **Top IPv6** | Profiles that completed a current-run full Xray round-trip over an IPv6 address | [top_ipv6.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top_ipv6.txt) |
-| 🌐 **IPv6 discovery** | IPv6-capable candidates without an IPv6-specific Xray pass (some may have passed over IPv4) | [top_ipv6_discovery.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top_ipv6_discovery.txt) |
-| 📦 **Everything** | The broad collection after parsing and safety filters | [everything.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/everything.txt) |
+| Feed | What to expect | Open |
+|---|---|---|
+| ⚡ **Top** | Current-run full Xray passes, ranked with diversity controls | [top.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top.txt) |
+| 🛡️ **Verified** | Every current-run full Xray proxy round-trip pass | [verified.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/verified.txt) |
+| 🔎 **Discovery** | Broader candidates without a full-Xray success claim | [top_discovery.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top_discovery.txt) |
+| 🌐 **Top IPv6** | Full Xray passes through native IPv6 | [top_ipv6.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top_ipv6.txt) |
+| 🌐 **IPv6 discovery** | Wider IPv6-capable candidate pool | [top_ipv6_discovery.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top_ipv6_discovery.txt) |
+| 📚 **Everything** | Broad catalogue after parsing and safety filters | [everything.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/everything.txt) |
 
 <details>
-<summary><strong>♡ Show copy-and-paste subscription URLs</strong></summary>
+<summary><strong>Copyable URLs</strong></summary>
 
-**Top ranked**
+**Top**
 ```text
 https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top.txt
 ```
-
-**Xray verified**
+**Verified**
 ```text
 https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/verified.txt
 ```
-
 **Discovery**
 ```text
 https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top_discovery.txt
 ```
-
-**Top IPv6**
-```text
-https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top_ipv6.txt
-```
-
-**IPv6 discovery**
-```text
-https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top_ipv6_discovery.txt
-```
-
-**Everything**
-```text
-https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/everything.txt
-```
 </details>
 
-> **Tiny tip:** Start with Top ranked for current Xray evidence. Use Discovery for more candidates, or IPv6 discovery when you need IPv6 alternatives.
+## Read the evidence correctly
 
-## 🔎 What does “verified” mean?
+A TLS handshake is useful signal, but it does **not** prove that proxy traffic works.
 
-We keep different kinds of evidence separate. A TLS handshake is useful, but it is **not** the same as proving that proxy traffic works.
+| Output | Meaning |
+|---|---|
+| `verified.txt` | Current-run Xray proxy round-trip completed and returned expected HTTP 204 with normal certificate/hostname validation. |
+| `top.txt` | Diverse shortlist selected only from current-run full-Xray passes. |
+| `verified_tls.txt` | TLS handshake only; certificate identity is not validated at this stage. |
+| `top_discovery.txt` | Wider candidates without a current-run full-Xray pass. |
+| `top_ipv6.txt` | Current-run full Xray pass through a native IPv6 address. |
+| `top_ipv6_discovery.txt` | Wider IPv6-capable candidates without IPv6-specific Xray success. |
+| `verified_last_good.txt` | Sanitized historical fallback, never labelled as current-run verification. |
+| `stable.txt` | Presence across consecutive runs; not a reachability promise. |
+| `everything.txt` | Broad first-source-winner catalogue; many entries are not individually verified. |
 
-| Feed | What the label actually means |
-|:--|:--|
-| `verified.txt` | Xray completed a proxy round-trip over HTTPS with normal certificate/hostname validation and received the expected **HTTP 204** response during the current run. It may be empty when nothing passes. |
-| `verified_tls.txt` | A TLS handshake completed during the current run using the configured SNI. The probe intentionally does not validate certificate identity, so this is partial connectivity evidence, not proof of server identity or a working proxy. |
-| `top.txt` | Current-run full Xray round-trip passes only, ranked with IPv6 preference and diversity-aware backfill. |
-| `top_discovery.txt` | Wider candidate pool without a current-run full Xray round-trip pass. |
-| `top_ipv6.txt` | Current-run full Xray round-trip passes from the IPv6-capable pool. |
-| `top_ipv6_discovery.txt` | Wider IPv6-capable candidate pool without current Xray success. |
-| `stable.txt` | The selected endpoint-auth node identity has appeared in at least three consecutive collection runs. Any missing run resets its presence streak. Persistence is not a promise of reachability. |
-| `curated.txt` | Trusted-source candidates, or candidates that are both stable and TLS-verified. |
-| `everything.txt` | One first-source-priority representative per endpoint + secure-authentication node identity that survives parsing and safety filters. Transport, protocol spelling, SNI, paths, display metadata, and client-local settings do not create extra copies. Many entries are not individually verified. |
+**Top stays strict.** TLS-only, edge-only, historical, and untested candidates are never promoted into Top or Verified. Diversity limits can leave Top below its target rather than weakening its evidence threshold.
 
-### How the ranking stays balanced
+The dedicated IPv6 lane considers up to **1,000 additional unique IPv6-capable hosts** with a separate **six-minute ceiling**. Probes are pinned to native IPv6 addresses. DNS AAAA, TCP reachability, or TLS alone never counts as a full Xray pass.
 
-The selector uses evidence tiers when it is given a mixed candidate pool, but those tier targets are not a promise about the final feed percentages. **Top is deliberately stricter:** `top.txt` and `top_ipv6.txt` include only profiles that completed a full Xray proxy round-trip in the current run. Candidates with TLS-only, source, or stability evidence stay in the discovery feeds.
+Results describe a particular collection and network vantage. Nodes can disappear or behave differently from another ISP or country.
 
-The Xray verifier also reserves a separate, bounded IPv6-priority lane for up to 500 additional unique IPv6-capable hosts outside the general top-3,000 candidate pool. This improves family coverage without changing the pass criteria: `top_ipv6.txt` still requires the complete Xray proxy round-trip through a native IPv6 address. A direct runner IPv6-egress preflight is diagnostic only and never counts as proxy verification.
+## The two catalogue rules
 
-Diversity limits are applied to source, provider, hostname, transport, and protocol groups. For the source dimension, a node may be credited to one of the distinct repositories/providers that corroborated it when its first-winner source is already at quota. This changes only diversity accounting: the first source-list winner's link and provenance remain unchanged, and each node is still selected once. Other caps are not bypassed to pad a shortlist, so Top can contain fewer than 1,000 entries when the verified candidates cannot satisfy those limits. The run diagnostics report which limits constrained the selection.
+1. **Node identity:** normalized server/IP + remote port + secure authentication material.
+2. **Winner:** the first valid occurrence in configured source-list order wins across the repository.
 
-### Node identity and endpoint safety
+These rules apply to ingestion, catalogue, corroboration, history, verification attribution, category outputs, output validation, and Telegram semantic delivery. Later matching entries may add independent corroboration, but cannot replace the winning link or inherit its verification status.
 
-FastNodes keeps one published entry for each **node identity**: normalized server/IP + remote port + secure authentication material. It is not keyed by every connection variant or cosmetic share-link difference. The first valid occurrence in the configured Sources list wins; later equivalent copies add corroboration but never replace that winner.
+Protocol spelling, transport, SNI/TLS, path, flow, fingerprints, display remarks, URI ordering, and client-local preferences do not split a node. Different servers/IPs, ports, or secure authentication values remain distinct.
 
-Authentication material includes protocol user IDs/passwords, Shadowsocks cipher-plus-password, WireGuard private/public/preshared keys, VLESS server-auth material (including REALITY and VLESS Encryption keys), VMess nonzero alter-ID, and protocol-specific obfuscation passwords. Protocol spelling, transport, TLS/SNI, paths, flow, fingerprints, display labels, URI ordering, DNS/MTU options and other client-local settings are ignored by node identity. Different ports, servers, or secure authentication material remain separate. The same rule is used for history, source corroboration, the catalogue, fallback feeds, and output validation.
+For WireGuard, private/public/preshared keys are authentication material. Interface addresses, DNS, MTU, AllowedIPs, keepalive, reserved bytes, and other non-authentication settings do not split identity. The first winner's configuration is exported.
 
-Endpoint-level safety checks use the same normalized host/port destination. DNS and TCP refusal results apply to the shared network destination. Because source-order selection keeps one authentication-equivalent winner, a later transport/SNI variant does not replace it. TLS and Cloudflare edge handshake results are coalesced by endpoint plus effective SNI because SNI changes the handshake request.
+## How collection works
 
-The everything catalogue and its protocol, country, continent, transport, security, VLESS Encryption, and combined-profile categories are projections of the node catalogue. Transport/security folders describe the retained first-source representation; they do not preserve another configuration that has the same endpoint and authentication. This applies to all supported protocol families, not just VLESS.
-
-**Top-feed evidence is intentionally stricter than discovery.** top.txt and top_ipv6.txt contain only profiles with a full Xray proxy round-trip pass in the current run. The same source, provider, hostname, transport, and protocol diversity caps apply during selection and backfill. Source quota accounting can use a corroborating repository/provider group without changing the first-source winner; insufficient candidates that satisfy the remaining caps can still leave a feed below its target. top_discovery.txt and top_ipv6_discovery.txt hold candidates without current Xray success; TLS-only or source/stability evidence is never presented as a full round-trip pass.
-
-**A test result is a snapshot, not a promise.** Reachability can change after collection, and results depend on the runner network location. A node that fails from the runner may still work from your ISP or country.
-
-The Cloudflare edge check sends each target effective TLS SNI separately from its endpoint hostname. A custom-SNI result is credited only when the Worker applies and echoes the exact requested SNI. The edge Worker also requires certificate authorization, so its pass is stricter than the handshake-only verified_tls.txt check. See [the Worker contract](docs/EDGE-WORKER-CONTRACT.md) and [Worker tests](cloudflare/worker-core.test.mjs) before deploying an update.
-
-### Protocol note: Mieru
-
-FastNodes supports Mieru's human-readable `mierus://` simple-share format, including repeated port/protocol bindings expanded into separate TCP or UDP nodes. Supported sing-box and Clash Mieru definitions are also converted. Binary protobuf shares preserve MTU, multiplexing, handshake mode and traffic-pattern settings when converting to the official simple-share format. Profiles that require the optional proxy dialer are skipped rather than silently converted into direct connections.
-
-
-## 🗂️ The full collection
-
-WireGuard `.conf` and Clash/Mihomo YAML exports preserve source MTU and persistent-keepalive values when supplied. AmneziaWG `reserved` bytes are retained in the Clash YAML feed; the standard WireGuard `.conf` format has no equivalent directive.
-
-All generated subscriptions live in:
-
-```text
-https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/
+```mermaid
+flowchart TD
+    A[Priority-ordered public sources] --> B[Bounded parallel fetching]
+    B --> C[Ordered replay: source rank, then line order]
+    C --> D[Parse, normalize and validate]
+    D --> E[Node identity: host/IP + port + secure auth]
+    E --> F[Safety filters and network diagnostics]
+    F --> G[TLS / full Xray / native-IPv6 Xray evidence]
+    G --> H[Evidence-aware ranking and diversity]
+    H --> I[Validate and publish feeds]
+    H --> J[Immutable Telegram snapshot queue]
 ```
 
-### Quality & history
+Fetching is parallel for efficiency, but candidate replay follows configured source order. This keeps winner selection deterministic.
 
-| File | What's inside |
-|:--|:--|
-| `top.txt` | Globally ranked shortlist |
-| `top_ipv6.txt` | Ranked IPv6-capable shortlist |
-| `verified.txt` | Current-run full Xray round-trip results; may be empty |
-| `verified_last_good.txt` | Sanitized historical snapshot; not a current verification claim |
-| `verified_tls.txt` | TLS-handshake results |
-| `stable.txt` | Profiles present across consecutive runs |
-| `curated.txt` | Trusted-source or stable-plus-TLS candidates |
-| `everything.txt` | Broad collection; see the part-file note below |
-
-### IPv4 & IPv6
-
-| File | What's inside |
-|:--|:--|
-| [`ipv4_only.txt`](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/ipv4_only.txt) | Profiles with at least one resolved IPv4 address |
-| [`ipv6_only.txt`](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/ipv6_only.txt) | Profiles with at least one resolved IPv6 address; broader than the 1,000-entry Top IPv6 shortlist |
-
-Dual-stack hostnames can appear in both. These lists describe DNS address-family support, not guaranteed proxy connectivity over that family.
-
-### By protocol
-
-Browse the [protocol directory](https://github.com/rtwo2/FastNodes/tree/outputs/sub/protocols).
-
-**VLESS · VMess · Trojan · Shadowsocks · ShadowsocksR · HTTP · HTTPS · SOCKS4/4a/5 · Hysteria · Hysteria2 · TUIC · Naive · AnyTLS · Brook · Snell · Juicity · Mieru · WireGuard**
-
-Example:
-
-```text
-https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/protocols/vless.txt
+```mermaid
+flowchart LR
+    A[First valid entry] --> B[Winning link + provenance]
+    C[Later same-identity entry] --> D[Corroboration only]
+    D -. never replaces .-> B
 ```
 
-WireGuard also has two additional exports:
+Ordinary feeds and numbered parts preserve source-winner order. Top and verification feeds use their dedicated evidence/ranking order.
 
-- [Clash-compatible YAML](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/protocols/wireguard.txt)
-- [Individual WireGuard configuration files](https://github.com/rtwo2/FastNodes/tree/outputs/sub/wireguard), for compatible WireGuard clients
+## Browse the collection
 
-HTTP and HTTPS proxy outbounds are published separately as
-[`protocols/http.txt`](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/protocols/http.txt)
-and [`protocols/https.txt`](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/protocols/https.txt).
-HTTPS means an HTTP CONNECT proxy protected by TLS, not an ordinary website URL.
-[`protocols/socks.txt`](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/protocols/socks.txt)
-combines SOCKS4, SOCKS4a, SOCKS5 and unversioned SOCKS entries; version-specific
-feeds remain available when a source provides them. HTTP(S) and SOCKS5 can receive
-full Xray round-trip verification at the probe layer, but HTTP, HTTPS and every
-SOCKS version are intentionally kept out of the shared `top*`, `verified*` and
-`curated.txt` feeds. Use their protocol-specific feeds instead. This separation
-applies even when a node has test results or corroborating sources.
+Generated feeds are published on the separate [outputs branch](https://github.com/rtwo2/FastNodes/tree/outputs/sub); source code, tests, and workflows remain on `main`.
 
-### By country & continent
+**Protocols:** [VLESS](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/protocols/vless.txt) · [HTTP](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/protocols/http.txt) · [HTTPS](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/protocols/https.txt) · [SOCKS](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/protocols/socks.txt) · [WireGuard](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/protocols/wireguard.txt)
 
-- [Country feeds](https://github.com/rtwo2/FastNodes/tree/outputs/sub/countries) use two-letter country codes, such as `countries/DE.txt`.
-- [Continent feeds](https://github.com/rtwo2/FastNodes/tree/outputs/sub/continents) group candidates by GeoIP-estimated continent.
+Supported families include VLESS, VMess, Trojan, Shadowsocks, ShadowsocksR, HTTP(S), SOCKS4/4a/5, Hysteria, Hysteria2, TUIC, Naive, AnyTLS, Brook, Snell, Juicity, Mieru, and WireGuard. Browse the [protocol directory](https://github.com/rtwo2/FastNodes/tree/outputs/sub/protocols).
 
-GeoIP labels are best-effort estimates, not proof of a server's physical location.
+More dimensions: [transports](https://github.com/rtwo2/FastNodes/tree/outputs/sub/transports) · [security](https://github.com/rtwo2/FastNodes/tree/outputs/sub/security) · [VLESS Encryption](https://github.com/rtwo2/FastNodes/tree/outputs/sub/vless_encryption) · [profiles](https://github.com/rtwo2/FastNodes/tree/outputs/sub/profiles) · [countries](https://github.com/rtwo2/FastNodes/tree/outputs/sub/countries) · [continents](https://github.com/rtwo2/FastNodes/tree/outputs/sub/continents) · [IPv4](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/ipv4_only.txt) · [IPv6](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/ipv6_only.txt)
 
-### By transport, outer security & VLESS Encryption
+HTTP, HTTPS, and SOCKS have dedicated feeds and remain outside shared Top, Verified, and curated outputs. HTTPS is TLS-protected HTTP CONNECT, not an ordinary website URL. Large feeds may be split into numbered parts; import every matching part for the complete feed.
 
-These are separate dimensions, so you can compare connection styles without confusing a transport with an encryption layer:
+## Telegram and transparency
 
-| Directory | What it groups |
-|:--|:--|
-| [`transports/`](https://github.com/rtwo2/FastNodes/tree/outputs/sub/transports) | `tcp`, `ws`, `grpc`, `h2`, `httpupgrade`, `xhttp`, `quic`, `udp`, and other recognized transports |
-| [`security/`](https://github.com/rtwo2/FastNodes/tree/outputs/sub/security) | Outer security: `none`, `tls`, `reality`, protocol-native, or other |
-| [`vless_encryption/`](https://github.com/rtwo2/FastNodes/tree/outputs/sub/vless_encryption) | VLESS Encryption: `none`, `mlkem768x25519plus`, or other; includes authentication sub-feeds |
-| [`profiles/`](https://github.com/rtwo2/FastNodes/tree/outputs/sub/profiles) | Combined protocol + transport + outer-security + VLESS-Encryption profiles |
+Telegram consumes immutable snapshots from successful collection runs. A durable FIFO queue serializes publishing; a persistent ledger prevents reposting exact links or endpoint-auth-equivalent nodes. Each successful send is checkpointed so interrupted publication can resume.
 
-Examples:
+Follow [Collection Actions](https://github.com/rtwo2/FastNodes/actions) and browse [source-health diagnostics](https://github.com/rtwo2/FastNodes/tree/outputs/sub/diagnostics).
 
-- [WebSocket transport](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/transports/ws.txt)
-- [TCP transport](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/transports/tcp.txt)
-- [No outer TLS/REALITY](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/security/none.txt)
-- [Outer TLS](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/security/tls.txt)
-- [VLESS ML-KEM hybrid Encryption](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/vless_encryption/mlkem768x25519plus.txt)
-- [VLESS + WebSocket + no outer TLS + ML-KEM](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/profiles/vless-ws-none-mlkem768x25519plus.txt)
-- [ML-KEM handshake + X25519 authentication](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/vless_encryption/authentication/x25519.txt)
-- [ML-KEM handshake + ML-KEM-768 authentication](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/vless_encryption/authentication/mlkem768.txt)
+## Guides and project history
 
-**Important:** `ws` and `tcp` are transports, not encryption methods. `security/none` means no *outer* TLS/REALITY layer; a VLESS profile in that feed can still use the independent VLESS Encryption layer. The `mlkem768x25519plus` method is the hybrid ML-KEM-768 + X25519 VLESS Encryption handshake. Its final authentication token can use either X25519 (32 decoded bytes) or ML-KEM-768 (1,184 decoded bytes); both remain within the post-quantum handshake mode, but only the latter uses ML-KEM for the server-authentication key.
+- [Software & operations manual](docs/FASTNODES-SOFTWARE-MANUAL.md)
+- [Repository operations and release versioning](docs/REPOSITORY-OPERATIONS.md)
+- [Cloudflare edge Worker contract](docs/EDGE-WORKER-CONTRACT.md)
+- [Collection scheduler operations](docs/COLLECTION-SCHEDULER-OPERATIONS.md)
+- [Telegram publishing](docs/TELEGRAM-PUBLISHING.md)
+- [Changelog](CHANGELOG.md) · [Full project history](HISTORY.md)
 
-These feeds are projections of the selected node catalogue. Transport and security labels remain useful for browsing, but two entries with the same endpoint and secure authentication collapse to the first source-list winner even when their transport, outer security, SNI, or path differs. Different credentials or server-authentication keys remain separate across all supported protocol families.
+## Compatible clients
 
-### Source priority and part ordering
+Examples include NekoBox, v2rayNG, and Hiddify on Android; v2rayN and NekoRay on Windows; Streisand or Shadowrocket on iOS. Support varies by client, especially for less common protocols and mixed subscriptions.
 
-The master catalogue and ordinary category feeds retain configured source-list
-winner order. The first valid occurrence from the highest-priority source wins,
-and that order carries through protocol, country, continent, transport, security,
-VLESS-encryption, profile, address-family and WireGuard outputs. When an ordinary
-feed is split, its base `.txt` file contains the earliest source-priority entries;
-`_part2.txt` and later parts continue in that same order. Top and verification
-feeds retain their dedicated evidence/ranking order instead.
+## Important safety notes
 
-### Big feeds, little pieces
-
-GitHub has file-size limits, so large subscriptions are split automatically:
-
-- Global feeds use files such as `everything.txt`, `everything_part2.txt`, and `everything_part3.txt`. Each part is capped at **50 MiB**.
-- Large history feeds, such as `stable.txt`, may also have numbered parts.
-- Protocol, country, continent, transport, security, VLESS-encryption, and combined-profile feeds are split when they exceed **1,000 entries**.
-
-The base file contains only its first part. To import the **complete** feed, add every matching part separately in your client. The [subscription directory](https://github.com/rtwo2/FastNodes/tree/outputs/sub) shows which parts currently exist.
-
-## 📱 Compatible clients
-
-Some popular options:
-
-| Platform | Examples |
-|:--|:--|
-| Android | NekoBox, v2rayNG, Hiddify |
-| Windows | v2rayN, NekoRay, other compatible V2Ray/Xray clients |
-| iOS | Streisand, Shadowrocket, other compatible clients |
-
-Client support varies by app and version. A client may not understand every protocol in a mixed subscription.
-
-## ⚙️ Under the hood
-
-The collection workflow runs automatically on a schedule and can also be triggered by collector-code changes.
-
-```text
-Public sources
-     ↓
-Fetch & expand provider feeds
-     ↓
-Decode & parse supported formats
-     ↓
-Normalize, deduplicate & apply safety filters
-     ↓
-DNS / TCP / TLS / Xray / available edge checks
-     ↓
-Rank, diversify, validate & publish
-```
-
-In practice, the collector:
-
-1. **Collects** public subscriptions and nested proxy-provider feeds.
-2. **Decodes** supported share links, Base64 subscriptions, JSON, Clash YAML, sing-box formats, and WireGuard configurations.
-3. **Normalizes** service profiles and filters malformed, placeholder, private/reserved, blacklisted, and detected Cloudflare/WARP endpoints.
-4. **Verifies** DNS/TCP safety, TLS handshakes, Xray end-to-end behavior, and available second-vantage edge checks.
-5. **Ranks and publishes** categorized feeds with evidence-aware scoring and diversity controls.
-
-The pipeline uses bounded source fetching, vetted destination addresses, dual-stack connection handling, staged output generation, and validation before publication.
-
-## 📊 Transparency & diagnostics
-
-You can follow each collection in the [Actions workflow](https://github.com/rtwo2/FastNodes/actions/workflows/collect.yml). Machine-readable reports are published in [`sub/diagnostics/`](https://github.com/rtwo2/FastNodes/tree/outputs/sub/diagnostics).
-
-| Report | What it tells you |
-|:--|:--|
-| [`source-health.csv`](https://github.com/rtwo2/FastNodes/blob/outputs/sub/diagnostics/source-health.csv) | Fetching, parsing, first-winner contribution, distinct-source corroboration, and provider outcomes per source |
-| [`source-health-trends.csv`](https://github.com/rtwo2/FastNodes/blob/outputs/sub/diagnostics/source-health-trends.csv) | Source health across recent runs, including last-seen time and whether each feed is still in the current source list |
-| [`ranking-calibration-summary.csv`](https://github.com/rtwo2/FastNodes/blob/outputs/sub/diagnostics/ranking-calibration-summary.csv) | How previous score bands performed in later Xray checks |
-| [`verification-status.csv.gz`](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/diagnostics/verification-status.csv.gz) | Candidate-level evidence, test status, and ranking details |
-| [`verified-latency.csv`](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/diagnostics/verified-latency.csv) | Full Xray round-trip time for each current-run verified config, keyed by the SHA-256 of its exact share link |
-
-Diagnostics help with manual review. A flagged source is not automatically removed, and ranking weights are not automatically changed just because a report finds an anomaly.
-
-## ⚠️ A few important things
-
-- FastNodes aggregates public configurations. **It does not own, operate, or control the proxy servers.**
-- Public nodes are shared infrastructure. They may be slow, overloaded, modified, monitored by their operators, or taken offline at any time.
-- Avoid using unknown public nodes for sensitive accounts, private credentials, confidential activity, or traffic you would not trust to an independent operator.
-- A successful test only describes the tested endpoint at that time. It does not establish the operator's identity, privacy practices, or future behavior.
-- Detected Cloudflare/WARP endpoints are excluded from published outputs. DNS can change after collection, so no static audit can guarantee future endpoint behavior.
+- FastNodes aggregates public configurations; it does not own, operate, or control proxy servers.
+- Public nodes may be slow, overloaded, modified, monitored by their operators, or taken offline at any time.
+- Do not use unknown public nodes for sensitive accounts, private credentials, confidential activity, or traffic you would not trust to an independent operator.
+- A successful test does not establish the operator's identity, privacy practices, or future behavior.
+- DNS and safety filters reflect information available during collection; they cannot guarantee future endpoint behavior.
 - Use configurations and services in compliance with local laws and applicable rules.
 
-## 🧡 Contributing
+## Contributing and terms
 
-Good sources matter more than a huge source count. Want to suggest one? Open an [issue](https://github.com/rtwo2/FastNodes/issues) or pull request with:
+Good sources matter more than a large raw source count. Open an [issue](https://github.com/rtwo2/FastNodes/issues) or PR with the direct subscription URL, format/protocol, and evidence that it is maintained and contributes usable configurations. Never post private subscription URLs, credentials, or access tokens.
 
-- The direct subscription URL.
-- The format or protocol it provides.
-- Evidence that it is maintained and contributes usable configurations.
-
-Please don't post private subscription URLs, credentials, or personal access tokens.
-
-## 📄 License & data terms
-
-The original FastNodes source code and associated documentation are licensed under the [MIT License](LICENSE).
-
-Generated subscription lists and files under `sub/` are subject to [`DATA-TERMS.md`](DATA-TERMS.md), to the extent FastNodes has the rights or legal authority to impose those terms. Third-party content remains subject to its own applicable licenses and terms.
+Original FastNodes source code and documentation are licensed under the [MIT License](LICENSE). Generated subscriptions are also subject to [DATA-TERMS.md](DATA-TERMS.md), to the extent FastNodes has authority to impose those terms. Third-party content remains subject to its own terms.
 
 ---
 
-<div align="center">
+<div align='center'>
 
-### Thanks for stopping by ✦
+**FastNodes v1.1** · [Repository](https://github.com/rtwo2/FastNodes) · [Subscriptions](https://github.com/rtwo2/FastNodes/tree/outputs/sub) · [Latest collection](https://github.com/rtwo2/FastNodes/actions/workflows/collect.yml)
 
-**FastNodes** · [Repository](https://github.com/rtwo2/FastNodes) · [Subscriptions](https://github.com/rtwo2/FastNodes/tree/outputs/sub) · [Latest collection](https://github.com/rtwo2/FastNodes/actions/workflows/collect.yml)
-
-*Collected globally. Verified honestly. Shared openly.* ♡
+*Collected globally. Verified honestly. Shared openly.*
 
 </div>

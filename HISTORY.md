@@ -1,0 +1,115 @@
+# FastNodes — Project history
+
+This record consolidates the repository commit history available through 19 December 2026, merged PR summaries, production-run observations, and retained project notes. It describes the behavior ultimately adopted; superseded experiments are not presented as current rules.
+
+## Current project contract
+
+FastNodes collects public proxy configurations from prioritized sources, parses and validates them, applies endpoint-safety checks, gathers connectivity evidence, generates categorized subscriptions, validates the output tree, and publishes generated data separately from source code.
+
+Two rules govern duplicate selection throughout the repository:
+
+1. **Node identity:** normalized server/IP + remote port + secure authentication material.
+2. **Winner:** the first valid occurrence in configured source-list order wins.
+
+These rules must remain consistent across parsing, collector/catalogue deduplication, source attribution, history, verification, fallback feeds, category generation, Python output validation, WireGuard exports, and Telegram semantic delivery.
+
+Protocol spelling, transport, SNI/TLS, path, flow, fingerprint, display name, URI ordering, and non-authentication client preferences do not create another node. Different servers/IPs, ports, and secure authentication values remain distinct. WireGuard keys are authentication; interface addresses, DNS, MTU, AllowedIPs, keepalive, and reserved bytes are not.
+
+Fetching may be parallel, but replay follows configured source order and original line order. Later matching entries may add independent corroboration; they never replace the first link or inherit another candidate's verification evidence.
+
+## Timeline
+
+### 2026-12-19 — v1.1 foundation
+- PR #150 consolidated scheduling, IPv6 verification, immutable Telegram snapshots, durable semantic delivery, protocol validation, source-health diagnostics, and ranking calibration.
+- PR #151 aligned Telegram delivery identity with collector endpoint-auth identity, including WireGuard, while preserving exact historic-link migration compatibility.
+- Reviewed 14 source-health snapshots and removed 363 feeds only where there was historic advertised coverage but zero average first-winner contribution and zero independent corroboration. Retained 819 in original relative order.
+- Expanded the dedicated IPv6 Xray lane from 500 to 1,000 additional unique hosts with a separate six-minute budget; native IPv6 full-Xray pass remained mandatory.
+- Clarified that the first-source WireGuard configuration wins when non-authentication settings differ.
+- CI #754/#755 passed for PR #151. Production #1476 began on that merged foundation before this later documentation/version PR.
+
+### 2026-12-16 — Telegram delivery reliability
+- Improved copyable Telegram messages, per-configuration metadata, and Xray round-trip latency reporting.
+- Separated Telegram publication from collection with immutable snapshots and a durable FIFO queue on a separate state branch.
+- Added serialized draining, per-message checkpoints, persistent delivery ledger, semantic duplicate suppression, and interruption recovery.
+- Removed redundant recent-run history after the durable ledger became the source of truth.
+- Refreshed source-priority analysis from a 14-run history without changing deterministic source-order winners.
+
+### 2026-12-15 — IPv6 and publication
+- Added Cloudflare WARP-backed IPv6 egress for a dedicated native-IPv6 Xray lane.
+- Kept WARP registration/egress diagnostics separate from proxy verification; only full Xray round-trips through native IPv6 qualify.
+- Reserved probe capacity for IPv6 candidates.
+- Restored and guarded validated publication to the outputs branch.
+- Added individual Telegram posts for newly verified configurations and isolated the publisher workflow.
+- Reviewed intermittent/empty feeds using fetch, parse, first-winner, and corroboration history instead of treating a single failure as permanent.
+
+### 2026-12-09 to 2026-12-11 — Protocol feeds and scheduler
+- Expanded HTTP(S) and SOCKS source coverage and kept those protocols in dedicated feeds outside shared Top/verified outputs.
+- Enforced first-source priority in ordinary categories and split files.
+- Moved hourly production dispatch to a dedicated Cloudflare collection-scheduler Worker; it triggers GitHub Actions and does not collect proxies.
+- Kept the scheduler separate from the edge-verification Worker.
+- Added the required GitHub API User-Agent, corrected source-health/Cloudflare audit false positives, and updated Xray fingerprint compatibility.
+
+### 2026-12-04 — Deduplication and Top
+- Simplified duplicate handling toward normalized endpoint plus secure authentication.
+- Improved Top source-diversity attribution and IPv6 source accounting without weakening Xray evidence.
+- Used distinct corroborating source groups to inform shortlist diversity while preserving the true first-source winner.
+- Added regression coverage for source ordering and distinct endpoint/authentication combinations.
+
+### 2026-12-01 — Parser and source-health hardening
+- Made source trends identity-aware and improved visibility into Top diversity caps.
+- Aligned parser and output validation for VMess, Shadowsocks, opaque WebSocket Host values, malformed percent-encoded values, and URI normalization.
+- Tightened share-link validation and fixed false duplicate/missed-duplicate cases.
+- Added source alias guards and history-aware diagnostics.
+
+### 2026-11-29 to 2026-11-30 — Evidence and catalogue dimensions
+- Added source-health contribution/corroboration diagnostics and ranking-calibration analysis.
+- Prioritized sources using multi-run history.
+- Improved IPv6 preference in evidence-ordered Top backfill and lane diagnostics.
+- Established full-Xray-only Top feeds; TLS-only and partial outcomes remain separately labelled.
+- Added protocol, transport, outer-security, and VLESS Encryption feeds, including ML-KEM/X25519 paths.
+- Improved parser/output-validator agreement for Shadowsocks, VMess, IPv6, and endpoint handling.
+- Expanded the software and operations manual.
+
+### 2026-11-25 to 2026-11-28 — Collection foundations
+- Improved source fetching, parser validation, raw-line accounting, history handling, and diagnosis of persistently empty/unparseable feeds.
+- Separated endpoint TCP failures from TLS/custom-SNI outcomes in the edge Worker.
+- Required the edge Worker to connect to the endpoint host, apply and echo requested TLS SNI, and require authorized certificates for edge TLS success.
+- Preserved WireGuard metadata such as persistent keepalive and improved export consistency.
+- Iterated on URI normalization and deduplication. The adopted v1.1 rules above supersede intermediate identity experiments.
+- Began separating generated outputs from source code to protect last-valid published subscriptions from failed collections.
+
+## Production evidence captured before v1.1
+
+Production collections #1472–#1474 completed successfully. Reports showed approximately 184k master-catalogue nodes, around 1.35k current-run full-Xray round-trip passes, and Top feeds around 535–546 entries. Output-health checks reported no warnings or errors in those runs.
+
+Run #1473 completed Telegram publication with 26 new messages and skipped previously delivered nodes. Run #1474's Telegram publication also succeeded. These are dated observations, not guarantees of future availability.
+
+The 14-snapshot source review ending at #1474 distinguished latest-run classification from historical value. Sources with positive historic corroboration were retained even if their latest-run status was overlap-only. The 363-feed cleanup used full-history metrics, not latest-run labels.
+
+## Repository components
+
+| Component | Responsibility |
+|---|---|
+| `.github/workflows/collect.yml` | Fetch, parse, validate, probe, rank, publish feeds, enqueue Telegram snapshots |
+| `.github/workflows/ci.yml` | Regression tests, contract checks, build, integration validation |
+| `.github/workflows/telegram-publish.yml` | Serial Telegram queue draining and delivery-state persistence |
+| `ProxyCollector/` | .NET collection, parsing, network checks, Xray conversion, output generation |
+| `scripts/validate_outputs.py` | Independent subscription output validation |
+| `scripts/check_source_list.py` | History-backed source-list removal guard |
+| `scripts/telegram_publish.py` and `telegram_queue.py` | Telegram selection, semantic deduplication, queue, ledger |
+| `cloudflare/collection-scheduler.mjs` | Hourly GitHub Actions dispatch and missed-run recovery |
+| `cloudflare/worker-core.mjs` | Testable edge TCP/TLS probe logic |
+| `outputs` branch | Generated feeds, diagnostics, rolling collection state |
+| `telegram-state` branch | Pending Telegram snapshots and delivery ledger |
+
+## Versioning and historical records
+
+The root VERSION file is the product release source. .NET assembly metadata comes from Directory.Build.props; collector display/User-Agent, edge Worker build label, scheduler User-Agent, tests, README, and current operations docs are checked together in CI.
+
+NuGet packages, pinned Xray-core, Cloudflare compatibility dates, GitHub API version dates, and persistent queue/ledger schema identifiers are separate compatibility contracts. They are not FastNodes product releases and must not be changed to v1.1.
+
+The Cloudflare edge-verification Worker and collection scheduler are deployed separately from GitHub source. Updating repository files does not deploy the live Cloudflare services; corresponding dashboard deployments remain separate operational steps.
+
+---
+
+**Current release:** FastNodes v1.1 · **Baseline:** fdf1b80764a4ca17f843c7be0185526b1d0eed17

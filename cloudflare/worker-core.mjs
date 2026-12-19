@@ -2,7 +2,7 @@
 // Inject the Cloudflare/Node connection primitives so the exact handler and probe
 // logic can be exercised in Node.js CI without importing Cloudflare-only modules.
 
-export const WORKER_VERSION = "3.5.0";
+export const WORKER_VERSION = "1.1";
 
 const MAX_TARGETS = 25;
 const MAX_CONCURRENT_PROBES = 4;

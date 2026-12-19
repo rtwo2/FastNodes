@@ -13,6 +13,7 @@ const OWNER = "rtwo2";
 const REPOSITORY = "FastNodes";
 const WORKFLOW_FILE = "collect.yml";
 const API_BASE = "https://api.github.com";
+const FASTNODES_VERSION = "v1.1";
 const API_VERSION = "2026-03-10";
 const MAX_PRODUCTION_ATTEMPTS_PER_UTC_HOUR = 3; // Initial run plus at most two retries.
 const PRODUCTION_RUN_TITLE = "PRODUCTION COLLECTION";
@@ -53,7 +54,7 @@ async function githubRequest(fetchImpl, path, token, options = {}) {
     headers: {
       Accept: "application/vnd.github+json",
       Authorization: "Bearer " + token,
-      "User-Agent": "FastNodes-Collection-Scheduler/1.0 (+https://github.com/rtwo2/FastNodes)",
+      "User-Agent": `FastNodes-Collection-Scheduler/${FASTNODES_VERSION} (+https://github.com/rtwo2/FastNodes)`,
       "X-GitHub-Api-Version": API_VERSION,
       ...(options.headers || {})
     }

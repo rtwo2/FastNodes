@@ -1381,6 +1381,10 @@ jobs:
             --input sub/diagnostics/ranking-calibration-summary.csv \
             --output sub/diagnostics/ranking-calibration-notes.md \
             --min-sample 50
+          python3 scripts/summarize_protocol_calibration.py \
+            --input sub/diagnostics/ranking-protocol-calibration-summary.csv \
+            --output sub/diagnostics/ranking-protocol-calibration-notes.md \
+            --min-sample 50
 
       - name: Check collection regression and output-size ceilings
         if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}
@@ -1472,7 +1476,13 @@ jobs:
         run: |
           set -euo pipefail
           cp sub/diagnostics/source-health.csv /tmp/fastnodes-source-health.csv
-          python3 scripts/summarize_source_health.py --input /tmp/fastnodes-source-health.csv --output /tmp/fastnodes-source-health-summary.md
+          if [[ -s sub/diagnostics/source-health-trends.csv ]]; then
+            cp sub/diagnostics/source-health-trends.csv /tmp/fastnodes-source-health-trends.csv
+            python3 scripts/summarize_source_health.py --input /tmp/fastnodes-source-health.csv --trends /tmp/fastnodes-source-health-trends.csv --output /tmp/fastnodes-source-health-summary.md
+          else
+            python3 scripts/summarize_source_health.py --input /tmp/fastnodes-source-health.csv --output /tmp/fastnodes-source-health-summary.md
+          fi
+          cp sub/diagnostics/ranking-protocol-calibration-notes.md /tmp/fastnodes-ranking-protocol-calibration-notes.md
 
       - name: Upload build and collector logs
         if: always()
@@ -1485,6 +1495,8 @@ jobs:
             /tmp/fastnodes-output-health.json
             /tmp/fastnodes-source-health-summary.md
             /tmp/fastnodes-source-health.csv
+            /tmp/fastnodes-source-health-trends.csv
+            /tmp/fastnodes-ranking-protocol-calibration-notes.md
           if-no-files-found: warn
           retention-days: 7
 

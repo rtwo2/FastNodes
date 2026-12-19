@@ -221,14 +221,14 @@ def evaluate(root: pathlib.Path, baseline: dict | None = None,
         pathlib.PurePosixPath(path).name
         for path in set(files) | set(previous)
         if path.startswith("protocols/") and
-        re.fullmatch(r"[a-z0-9_-]+(?:_part[0-9]+)?\\.txt", pathlib.PurePosixPath(path).name)
+        re.fullmatch(r"[a-z0-9_-]+(?:_part[0-9]+)?\.txt", pathlib.PurePosixPath(path).name)
     })
     protocol_contraction = {}
     for filename in protocol_names:
         stem = pathlib.PurePosixPath(filename).stem
         base = re.sub(r"_part[0-9]+$", "", stem)
         canonical = f"protocols/{base}.txt"
-        pattern = re.compile(rf"protocols/{re.escape(base)}_part[0-9]+\\.txt")
+        pattern = re.compile(rf"protocols/{re.escape(base)}_part[0-9]+\.txt")
         current_count = sum(
             int(row.get("lines", 0) or 0) for path, row in files.items()
             if path == canonical or pattern.fullmatch(path)

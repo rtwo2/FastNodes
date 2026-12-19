@@ -30,7 +30,7 @@ def group_source(url: str) -> str:
 def cell(value: str) -> str:
     return str(value).replace("|", r"\|").replace("\n", " ").replace("\r", " ").replace(chr(96), "'")
 
-def render(csv_path: pathlib.Path) -> str:
+def render(csv_path: pathlib.Path, trends_path: pathlib.Path | None = None) -> str:
     if not csv_path.is_file():
         return ("# Source health summary\n\nSource-health CSV was not produced: "
                 f"{csv_path}. Check the collector step and log artifact.\n")
@@ -41,6 +41,18 @@ def render(csv_path: pathlib.Path) -> str:
             return ("# Source health summary\n\nIncomplete CSV schema; missing columns: "
                     + ", ".join(sorted(REQUIRED - fields)) + ".\n")
         rows = list(reader)
+    trends = []
+    if trends_path is not None and trends_path.is_file():
+        with trends_path.open("r", encoding="utf-8-sig", newline="") as stream:
+            trend_reader = csv.DictReader(stream)
+            trend_fields = set(trend_reader.fieldnames or [])
+            required_trend_fields = {"url", "snapshots_seen", "fetch_failed_runs", "unparsed_runs",
+                                     "provider_failure_runs", "classification", "latest_parsed",
+                                     "latest_unique", "latest_corroborated"}
+            if required_trend_fields.issubset(trend_fields):
+                trends = list(trend_reader)
+            else:
+                print("WARNING: source-health trend CSV has an incomplete schema.", file=sys.stderr)
     statuses = Counter((r.get("status") or "unknown").strip() or "unknown" for r in rows)
     total_bytes = sum(number(r, "raw_bytes") for r in rows)
     extracted = sum(number(r, "extracted_lines") for r in rows)
@@ -79,6 +91,28 @@ def render(csv_path: pathlib.Path) -> str:
     ]
     for name, count in sorted(statuses.items(), key=lambda x: (-x[1], x[0])):
         lines.append(f"| {cell(name)} | {count:,} |")
+    if trends:
+        trend_rank = sorted(trends, key=lambda r: (
+            -number(r, "fetch_failed_runs"), -number(r, "unparsed_runs"),
+            -number(r, "provider_failure_runs"), r.get("url", "")
+        ))
+        relevant = [r for r in trend_rank if (r.get("classification") or "") in {
+            "recurring-fetch-failure", "recurring-unparsed-feed", "recurring-rejected-content",
+            "recurring-provider-failure", "repeated-zero-unique", "intermittent-no-unique"
+        }]
+        lines += ["", "## Cross-run source-health trends",
+                  "", "These classifications use the bounded successful-collection history. They are review signals only; they do not automatically remove or reorder sources.",
+                  "", "| Classification | Fetch failures | Runs seen | Latest parsed | Latest unique | Latest corroborated | Source |",
+                  "|---|---:|---:|---:|---:|---:|---|"]
+        for row in relevant[:40]:
+            lines.append(
+                f"| {cell(row.get('classification', 'monitor'))} | {number(row, 'fetch_failed_runs'):,} | "
+                f"{number(row, 'snapshots_seen'):,} | {number(row, 'latest_parsed'):,} | "
+                f"{number(row, 'latest_unique'):,} | {number(row, 'latest_corroborated'):,} | "
+                f"{cell(row.get('url', ''))} |"
+            )
+        if not relevant:
+            lines.append("| — | — | — | — | — | — | No recurring trend requires review |")
     coverage_rank = sorted(rows, key=lambda r: (-number(r, "advertised_unique"), -number(r, "corroborated"), -number(r, "parsed"), r.get("url", "")))
     lines += ["", "## Highest order-independent per-feed connection-profile coverage", "", "| Advertised unique profiles | First-winner | Corroborated | Parsed | Status | Source |", "|---:|---:|---:|---:|---|---|"]
     coverage_positive = [r for r in coverage_rank if number(r, "advertised_unique") > 0][:15]
@@ -177,13 +211,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", default="sub/diagnostics/source-health.csv")
     parser.add_argument("--output")
+    parser.add_argument("--trends", help="optional cross-run source-health trends CSV")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
         self_test()
         return 0
     try:
-        report = render(pathlib.Path(args.input))
+        report = render(pathlib.Path(args.input), pathlib.Path(args.trends) if args.trends else None)
         if args.output:
             out = pathlib.Path(args.output)
             out.parent.mkdir(parents=True, exist_ok=True)

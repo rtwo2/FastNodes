@@ -214,6 +214,40 @@ def evaluate(root: pathlib.Path, baseline: dict | None = None,
                     "compare history/streak migration and eligibility counts before changing selection policy"
                 )
 
+    # Protocol-family feeds live under protocols/ and may be split into
+    # numbered chunks. Track their aggregate counts independently so a healthy
+    # master catalogue cannot hide a disappearing protocol family.
+    protocol_names = sorted({
+        pathlib.PurePosixPath(path).name
+        for path in set(files) | set(previous)
+        if path.startswith("protocols/") and
+        re.fullmatch(r"[a-z0-9_-]+(?:_part[0-9]+)?\\.txt", pathlib.PurePosixPath(path).name)
+    })
+    protocol_contraction = {}
+    for filename in protocol_names:
+        stem = pathlib.PurePosixPath(filename).stem
+        base = re.sub(r"_part[0-9]+$", "", stem)
+        canonical = f"protocols/{base}.txt"
+        pattern = re.compile(rf"protocols/{re.escape(base)}_part[0-9]+\\.txt")
+        current_count = sum(
+            int(row.get("lines", 0) or 0) for path, row in files.items()
+            if path == canonical or pattern.fullmatch(path)
+        )
+        previous_count = sum(
+            int(row.get("lines", 0) or 0) for path, row in previous.items()
+            if path == canonical or pattern.fullmatch(path)
+        )
+        protocol_contraction[base] = {
+            "previous_lines": previous_count or None,
+            "current_lines": current_count,
+            "retention_fraction": round(current_count / previous_count, 4) if previous_count else None,
+        }
+        if previous_count >= 100 and current_count < math.ceil(previous_count * CATEGORY_WARNING_RETAINED):
+            warnings.append(
+                f"protocol family {base} dropped sharply: {previous_count:,} -> {current_count:,} lines "
+                f"({current_count / previous_count:.1%} retained; inspect source coverage and protocol eligibility)"
+            )
+
     tracked_feeds = ("everything.txt", "stable.txt", "curated.txt", "verified.txt",
                      "verified_tls.txt", "top.txt", "top_discovery.txt",
                      "top_ipv6.txt", "top_ipv6_discovery.txt", "ipv4_only.txt", "ipv6_only.txt")
@@ -247,6 +281,7 @@ def evaluate(root: pathlib.Path, baseline: dict | None = None,
         "current": {"total_files": current["total_files"], "total_bytes": current["total_bytes"],
                     "total_mib": round(current["total_bytes"] / MIB, 2), "largest_files": largest},
         "outputs": keys, "feed_contraction": feed_contraction,
+        "protocol_family_contraction": protocol_contraction,
         "largest_growth_by_bytes": growth, "largest_shrink_by_bytes": shrink,
         "warnings": warnings, "errors": errors
     }

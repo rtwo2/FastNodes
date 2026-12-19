@@ -183,8 +183,10 @@ The correction separates responsibilities:
   identities and the endpoint-auth-v1 policy, and never treats missing data as
   zero.
 - The trend tracker now rejects malformed/missing numeric source-health values
-  rather than silently substituting zero. GitHub run-attempt IDs make snapshot
-  recording idempotent for a rerun of the same attempt.
+  rather than silently substituting zero. Tracker and audit failures are warning-only
+  for production publication, and invalid/unrecorded metrics do not inform maintenance
+  decisions. Stable GitHub workflow-run IDs make snapshot recording idempotent across
+  reruns, replacing the earlier attempt's observation rather than counting it again.
 
 No source was removed and no source was reordered as part of this correction.
 The 817 configured URLs, endpoint-auth identity, first-source-wins behavior,

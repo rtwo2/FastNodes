@@ -180,9 +180,11 @@ jobs:
               # Maintenance-managed source priority; retained URLs keep their previous relative order.
               # The initial #1474 audit retired 363 of 1,182 feeds after a complete 14-snapshot review.
               # The refreshed histories after #1476 and #1479 identified two more; the post-#1485 14-snapshot review identified six more.
-              # Full-history zero-value retirements: 371 from the original 1,182 feeds.
-              # One additional path with 14/14 extracted-but-rejected snapshots was retired on 2026-12-22.
-              # Current inventory: 810 active; every retained URL keeps its previous relative order.
+              # Full-history zero-value retirements: 395 from the original 1,182 feeds.
+              # A further 24 paths were removed after the complete #1540 14-snapshot review.
+              # One separate path with 14/14 extracted-but-rejected snapshots was also removed on 2026-12-22.
+              # All 13 affected GitHub upstream repositories retain at least one sibling source path.
+              # Current inventory: 786 active; every retained URL keeps its previous relative order.
               # Retire only feeds with at least 14 snapshots, at least one observed advertised profile,
               # and exactly zero average first-winner contributions AND zero independent
               # cross-source-group corroborations across the full history window.
@@ -199,7 +201,7 @@ jobs:
               # That review is advisory and never blocks collection or auto-removes/reorders
               # a source; scripts/check_source_list.py still blocks duplicate raw-file aliases.
               # Normalized endpoint-auth deduplication and WireGuard behavior are unchanged.
-              # Active inventory: 810 URLs.
+              # Active inventory: 786 URLs.
               https://raw.githubusercontent.com/sevcator/5ubscrpt10n/main/protocols/vl.txt
               https://github.com/nikita29a/FreeProxyList/raw/refs/heads/main/mirror/20.txt
               https://raw.githubusercontent.com/pie-with-jam/5ubscrpt10n-Reborn/main/protocols/tr.txt
@@ -423,7 +425,6 @@ jobs:
               https://raw.githubusercontent.com/mohamadfg-dev/telegram-v2ray-configs-collector/main/category/tcp.txt
               https://t.me/s/DeamNet_proxy
               https://raw.githubusercontent.com/whoahaow/rjsxrd/main/githubmirror/bypass/bypass-5.txt
-              https://raw.githubusercontent.com/Freedom-Guard-Builder/Freedom-Finder/main/out/channels/v2rayAggregator.txt
               https://raw.githubusercontent.com/igareck/vpn-configs-for-russia/refs/heads/main/BLACK_SS%2BAll_RUS.txt
               https://raw.githubusercontent.com/Idolvpn/Automate-V2ray-Config-Collector/main/configs/mix_sub.txt
               https://raw.githubusercontent.com/freefq/free/master/v2
@@ -448,7 +449,6 @@ jobs:
               https://raw.githubusercontent.com/liketolivefree/kobabi/main/sub_all.txt
               https://raw.githubusercontent.com/R3ZARAHIMI/tg-v2ray-configs-every2h/main/Config_no_cf.txt
               https://raw.githubusercontent.com/HosseinKoofi/GO_V2rayCollector/main/ss_iran.txt
-              https://raw.githubusercontent.com/MohammadBahemmat/V2ray-Collector/main/servers/ss_servers.txt
               https://t.me/s/v2rayconfigiran
               https://raw.githubusercontent.com/mahdibland/ShadowsocksAggregator/master/sub/splitted/trojan.txt
               https://raw.githubusercontent.com/frank-vpl/servers/refs/heads/main/irbox
@@ -476,19 +476,15 @@ jobs:
               https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub1.txt
               https://raw.githubusercontent.com/hello-world-1989/cn-news/main/end-gfw-together
               https://raw.githubusercontent.com/Rayan-Config/C-Sub/refs/heads/main/configs/proxy.txt
-              https://raw.githubusercontent.com/rekt0ro/ProxyRift/main/subscriptions/all-base64.txt
               https://raw.githubusercontent.com/Leon406/SubCrawler/main/sub/share/ss
               https://raw.githubusercontent.com/Argh73/V2Ray-Vault/refs/heads/main/data/sub/protocols/tuic.txt
               https://raw.githubusercontent.com/ndsphonemy/proxy-sub/refs/heads/main/hys-tuic.txt
               https://raw.githubusercontent.com/Pawdroid/Free-servers/refs/heads/main/sub
               https://t.me/s/V2_link
-              https://raw.githubusercontent.com/svinakraft-maker/FlareFeed/main/public/Top500.txt
               https://raw.githubusercontent.com/whoahaow/rjsxrd/main/githubmirror/bypass/bypass-1.txt
               https://raw.githubusercontent.com/V2RayRoot/V2RayConfig/refs/heads/main/Config/vmess.txt
               https://raw.githubusercontent.com/asgharkapk/Sub-Config-Extractor/refs/heads/main/output_configs/clash/Surfboardv2ray/TGParse/mixed.yaml
-              https://raw.githubusercontent.com/Freedom-Guard-Builder/Freedom-Finder/main/out/channels/PSG.txt
               https://raw.githubusercontent.com/Kolandone/v2raycollector/refs/heads/main/ss.txt
-              https://raw.githubusercontent.com/lanzm/MetaFetch/master/list.txt
               https://raw.githubusercontent.com/hamedcode/port-based-v2ray-configs/main/sub/ss.txt
               https://raw.githubusercontent.com/10ium/free-config/refs/heads/main/free-mihomo-sub/roosterkid.yaml
               https://raw.githubusercontent.com/Mosifree/-FREE2CONFIG/refs/heads/main/Clash_T%2CH
@@ -514,7 +510,6 @@ jobs:
               https://raw.githubusercontent.com/barry-far/V2ray-Config/main/Base64/Sub25_base64.txt
               https://raw.githubusercontent.com/ShatakVPN/ConfigForge-V2Ray/main/configs/cn/all.txt
               https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub29.txt
-              https://raw.githubusercontent.com/rekt0ro/ProxyRift/main/subscriptions/all-singbox.json
               https://raw.githubusercontent.com/pie-with-jam/PulseProxy/main/githubmirror/29.txt
               https://raw.githubusercontent.com/Leon406/SubCrawler/main/sub/share/v2
               https://raw.githubusercontent.com/NiREvil/vless/refs/heads/main/sub/v2rayng-wg.txt
@@ -526,7 +521,6 @@ jobs:
               https://raw.githubusercontent.com/pie-with-jam/5ubscrpt10n-Reborn/main/mini/m1n1-5ub-23.txt
               https://raw.githubusercontent.com/TelegaVPN/free-vpn-keys/main/sub/base64/all.txt
               https://raw.githubusercontent.com/mahdibland/ShadowsocksAggregator/master/EternityAir
-              https://raw.githubusercontent.com/cbusifabcap/daily_free_vpn/main/sub/URI.yml
               https://raw.githubusercontent.com/10Dream/sub-mod/main/sub/base64/robin.nscl.ir.txt
               https://raw.githubusercontent.com/10ium/MihomoSaz/main/Sublist/Surfboardv2ray/US.yaml
               https://d.zrfme.com/vless-base64
@@ -544,7 +538,6 @@ jobs:
               https://raw.githubusercontent.com/ShatakVPN/ConfigForge-V2Ray/main/configs/ir/all.txt
               https://raw.githubusercontent.com/hamedcode/port-based-v2ray-configs/main/sub/trojan.txt
               https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/filtered/subs/trojan.txt
-              https://raw.githubusercontent.com/mohamadfg-dev/telegram-v2ray-configs-collector/main/category/United%20States.txt
               https://raw.githubusercontent.com/NiREvil/vless/main/edge/waste/All%20Guest%20SINGBOX
               https://github.com/nikita29a/FreeProxyList/raw/refs/heads/main/mirror/23.txt
               https://raw.githubusercontent.com/rekt0ro/ProxyRift/main/subscriptions/light.txt
@@ -582,7 +575,6 @@ jobs:
               https://raw.githubusercontent.com/SoliSpirit/SolVPN/main/Subscribes/sub13.txt
               https://raw.githubusercontent.com/AmirrezaFarnamTaheri/HUNTX/main/outputs_dev/proxies_chunk_0010.txt
               https://raw.githubusercontent.com/ninjastrikers/v2ray-configs/main/Sub18.txt
-              https://raw.githubusercontent.com/svinakraft-maker/FlareFeed/main/public/fastest.txt
               https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub10.txt
               https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/subs/sub32.txt
               https://raw.githubusercontent.com/ShatakVPN/ConfigForge-V2Ray/main/configs/at/all.txt
@@ -598,7 +590,6 @@ jobs:
               https://raw.githubusercontent.com/816130/v2-configs/main/Sub7.txt
               https://raw.githubusercontent.com/ippscan/v2rayNEW-configs/main/Sub24.txt
               https://raw.githubusercontent.com/SoliSpirit/SolVPN/main/Subscribes/sub7.txt
-              https://raw.githubusercontent.com/rekt0ro/ProxyRift/main/subscriptions/light-singbox.json
               https://raw.githubusercontent.com/AmirrezaFarnamTaheri/HUNTX/main/outputs_dev/proxies_chunk_0005.txt
               https://raw.githubusercontent.com/ninjastrikers/v2ray-configs/main/Sub28.txt
               https://raw.githubusercontent.com/Au1rxx/free-vpn-subscriptions/main/output/stable/v2ray-base64-0005.txt
@@ -622,7 +613,6 @@ jobs:
               https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub18.txt
               https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/subs/sub23.txt
               https://raw.githubusercontent.com/ShatakVPN/ConfigForge-V2Ray/main/configs/pl/all.txt
-              https://raw.githubusercontent.com/svinakraft-maker/FlareFeed/main/public/trojan.txt
               https://raw.githubusercontent.com/pie-with-jam/PulseProxy/main/githubmirror/24.txt
               https://raw.githubusercontent.com/pie-with-jam/5ubscrpt10n-Reborn/main/mini/m1n1-5ub-25.txt
               https://raw.githubusercontent.com/816130/v2-configs/main/Sub13.txt
@@ -659,7 +649,6 @@ jobs:
               https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub23.txt
               https://raw.githubusercontent.com/pie-with-jam/PulseProxy/main/githubmirror/12.txt
               https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/subs/sub16.txt
-              https://raw.githubusercontent.com/ShatakVPN/ConfigForge-V2Ray/main/configs/hu/all.txt
               https://raw.githubusercontent.com/pie-with-jam/5ubscrpt10n-Reborn/main/mini/m1n1-5ub-21.txt
               https://raw.githubusercontent.com/816130/v2-configs/main/Sub4.txt
               https://raw.githubusercontent.com/ippscan/v2rayNEW-configs/main/Sub25.txt
@@ -680,7 +669,6 @@ jobs:
               https://raw.githubusercontent.com/SoliSpirit/SolVPN/main/Subscribes/sub2.txt
               https://raw.githubusercontent.com/ninjastrikers/v2ray-configs/main/Sub20.txt
               https://raw.githubusercontent.com/10ium/MihomoSaz/main/Sublist/ermaozi.yaml
-              https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/verified/configs_base64.txt
               https://raw.githubusercontent.com/asgharkapk/Sub-Config-Extractor/refs/heads/main/output_configs/clash/vpnclashfa-backup/MirrorMan/v2nodes.b64.yaml
               https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub7.txt
               https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/subs/sub17.txt
@@ -709,7 +697,6 @@ jobs:
               https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/subs/sub15.txt
               https://raw.githubusercontent.com/asgharkapk/Sub-Config-Extractor/refs/heads/main/output_configs/clash/AzadNetCH/Clash/AzadNet.txt.yaml
               https://raw.githubusercontent.com/ShatakVPN/ConfigForge-V2Ray/main/configs/nl/all.txt
-              https://raw.githubusercontent.com/pie-with-jam/PulseProxy/main/githubmirror/18.txt
               https://raw.githubusercontent.com/10Dream/sub-mod/main/sub/clash/sub.whitedns.yaml
               https://raw.githubusercontent.com/igareck/vpn-configs-for-russia/refs/heads/main/WHITE-CIDR-RU-all.txt
               https://github.com/nikita29a/FreeProxyList/raw/refs/heads/main/mirror/9.txt
@@ -721,7 +708,6 @@ jobs:
               https://raw.githubusercontent.com/10ium/MihomoSaz/main/Sublist/10ium/hin-vpn-mix.yaml
               https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub54.txt
               https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/subs/sub13.txt
-              https://raw.githubusercontent.com/ShatakVPN/ConfigForge-V2Ray/main/configs/id/all.txt
               https://raw.githubusercontent.com/pie-with-jam/PulseProxy/main/githubmirror/25.txt
               https://raw.githubusercontent.com/asgharkapk/Sub-Config-Extractor/refs/heads/main/output_configs/clash/MatinGhanbari/v2ray-configs/subscriptions/filtered/subs/ss.txt.yaml
               https://raw.githubusercontent.com/10Dream/sub-mod/main/sub/clash/10ium-V2Hub3-reality.yaml
@@ -755,11 +741,9 @@ jobs:
               https://raw.githubusercontent.com/10ium/MihomoSaz/main/Sublist/peasoft_list_raw.yaml
               https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/subs/sub30.txt
               https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub5.txt
-              https://raw.githubusercontent.com/ShatakVPN/ConfigForge-V2Ray/main/configs/rs/all.txt
               https://raw.githubusercontent.com/pie-with-jam/PulseProxy/main/githubmirror/17.txt
               https://raw.githubusercontent.com/ninjastrikers/v2ray-configs/main/Sub25.txt
               https://raw.githubusercontent.com/SoliSpirit/SolVPN/main/Countrys/Canada.txt
-              https://raw.githubusercontent.com/10Dream/sub-mod/main/sub/base64/10ium-HiN-VPN-mix
               https://raw.githubusercontent.com/asgharkapk/Sub-Config-Extractor/refs/heads/main/output_configs/clash/10ium/base64-encoder/ResistalProxy_server.yaml
               https://github.com/nikita29a/FreeProxyList/raw/refs/heads/main/mirror/6.txt
               https://raw.githubusercontent.com/pie-with-jam/5ubscrpt10n-Reborn/main/mini/m1n1-5ub-29.txt
@@ -779,7 +763,6 @@ jobs:
               https://raw.githubusercontent.com/10ium/MihomoSaz/main/Sublist/10ium/multi-proxy-config-fetcher.yaml
               https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub11.txt
               https://raw.githubusercontent.com/816130/v2-configs/main/Sub1.txt
-              https://raw.githubusercontent.com/ShatakVPN/ConfigForge-V2Ray/main/configs/ru/all.txt
               https://raw.githubusercontent.com/pie-with-jam/PulseProxy/main/githubmirror/4.txt
               https://raw.githubusercontent.com/asgharkapk/Sub-Config-Extractor/refs/heads/main/output_configs/clash/10ium/base64-encoder/Surfboardv2ray/_IR.yaml
               https://github.com/nikita29a/FreeProxyList/raw/refs/heads/main/mirror/13.txt
@@ -788,7 +771,6 @@ jobs:
               https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/subs/sub9.txt
               https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub20.txt
               https://raw.githubusercontent.com/10ium/MihomoSaz/main/Sublist/Surfboardv2ray/IR.yaml
-              https://raw.githubusercontent.com/ShatakVPN/ConfigForge-V2Ray/main/configs/gb/all.txt
               https://raw.githubusercontent.com/816130/v2-configs/main/Sub23.txt
               https://raw.githubusercontent.com/pie-with-jam/PulseProxy/main/githubmirror/22.txt
               https://raw.githubusercontent.com/ninjastrikers/v2ray-configs/main/Sub9.txt
@@ -803,7 +785,6 @@ jobs:
               https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/subs/sub28.txt
               https://raw.githubusercontent.com/10ium/MihomoSaz/main/Sublist/liketolivefree_sub.yaml
               https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub9.txt
-              https://raw.githubusercontent.com/ShatakVPN/ConfigForge-V2Ray/main/configs/in/all.txt
               https://raw.githubusercontent.com/ippscan/v2rayNEW-configs/main/Sub44.txt
               https://raw.githubusercontent.com/barry-far/V2ray-Config/main/Base64/Sub21_base64.txt
               https://raw.githubusercontent.com/pie-with-jam/PulseProxy/main/githubmirror/28.txt
@@ -850,7 +831,6 @@ jobs:
               https://raw.githubusercontent.com/10ium/MihomoSaz/main/Sublist/proxypool.link.yaml
               https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/subs/sub33.txt
               https://raw.githubusercontent.com/pie-with-jam/5ubscrpt10n-Reborn/main/mini/m1n1-5ub-12.txt
-              https://raw.githubusercontent.com/ShatakVPN/ConfigForge-V2Ray/main/configs/ca/all.txt
               https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub8.txt
               https://raw.githubusercontent.com/10ium/MihomoSaz/main/Sublist/roosterkid.yaml
               https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/subs/sub27.txt
@@ -870,7 +850,6 @@ jobs:
               https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub31.txt
               https://raw.githubusercontent.com/ShatakVPN/ConfigForge-V2Ray/main/configs/cy/all.txt
               https://raw.githubusercontent.com/10ium/MihomoSaz/main/Sublist/Ashkan-m.yaml
-              https://raw.githubusercontent.com/pie-with-jam/5ubscrpt10n-Reborn/main/mini/m1n1-5ub-3.txt
               https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/subs/sub39.txt
               https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub138.txt
               https://raw.githubusercontent.com/ShatakVPN/ConfigForge-V2Ray/main/configs/fi/all.txt
@@ -906,7 +885,6 @@ jobs:
               https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub92.txt
               https://raw.githubusercontent.com/10ium/MihomoSaz/main/Sublist/darkvpn/xray_final.yaml
               https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub43.txt
-              https://raw.githubusercontent.com/10ium/MihomoSaz/main/Sublist/Telegram_Eag1e_YT.yaml
               https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub145.txt
               https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub44.txt
               https://raw.githubusercontent.com/10ium/MihomoSaz/main/Sublist/Leon406-hysteria2.yaml

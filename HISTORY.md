@@ -1,6 +1,6 @@
 # FastNodes — Project history
 
-This record consolidates the repository commit history available through 20 December 2026, merged PR summaries, production-run observations, and retained project notes. It describes the behavior ultimately adopted; superseded experiments are not presented as current rules.
+This record consolidates the repository commit history available through 22 December 2026, merged PR summaries, production-run observations, and retained project notes. It describes the behavior ultimately adopted; superseded experiments are not presented as current rules.
 
 ## Current project contract
 
@@ -26,6 +26,12 @@ Fetching may be parallel, but replay follows configured source order and origina
 - Expanded the dedicated IPv6 Xray lane from 500 to 1,000 additional unique hosts with a separate six-minute budget; native IPv6 full-Xray pass remained mandatory.
 - Clarified that the first-source WireGuard configuration wins when non-authentication settings differ.
 - CI #754/#755 passed for PR #151. Production #1476 began on that merged foundation before this later documentation/version PR.
+
+### 2026-12-22 — full-history source cleanup
+- Production collection #1540 completed successfully and refreshed a complete 14-snapshot source-health window for all 811 configured URLs.
+- Twenty-four additional paths met the established full-history retirement rule: every path fetched and parsed in 14/14 snapshots, advertised profiles, and had exactly zero first-winner contribution and zero independent cross-source-group corroboration. They span 13 GitHub repositories; each affected repository retains at least one sibling source path with measured value.
+- One separate `10ium/MihomoSaz/Sublist/%40redfree8.yaml` path fetched in 14/14 snapshots but was rejected during parsing in all 14, with zero parsed profiles, zero advertised endpoint-auth identities, and zero corroboration. Other productive MihomoSaz paths remain.
+- Removed these 25 exact paths without replacement or reordering. The current inventory is 786 URLs: 395 cumulative full-history zero-value retirements from the original 1,182 feeds, plus one separate recurring-rejected-content removal. Endpoint/auth identity, WireGuard behavior, first-source-winner selection, and Top/Verified evidence requirements remain unchanged.
 
 ### 2026-12-20 — source-history recovery and final redundancy cleanup
 - PR #156 made historical source maintenance advisory, hardened source-health metric validation, and made run snapshots idempotent across GitHub Actions reruns.

@@ -1,6 +1,6 @@
 # Source-list maintenance
 
-_Last reviewed: 20 December 2026_
+_Last reviewed: 22 December 2026_
 
 ## Scope and method
 
@@ -782,3 +782,63 @@ The five ShatakVPN exports had nearly identical parsed and advertised counts, bu
 The six URLs were removed without replacement. The active inventory is now **811 source URLs**, with **371 cumulative full-history zero-value retirements** from the 1,182-source starting inventory. Every surviving URL retains its exact previous relative position. Endpoint/auth identity, WireGuard handling, source-order winner selection, and Top/Verified evidence requirements are unchanged.
 
 Intermittent TelegaVPN feeds and other overlap-labelled sources with positive historical corroboration remain configured. No source was removed solely for having zero first-winner contribution.
+
+
+## 22 December 2026 — recurring rejected-content cleanup
+
+The latest completed production collection, [#1540](https://github.com/rtwo2/FastNodes/actions/runs/50959116725), refreshed the source-health history through **2026-12-22 03:30 UTC**. The compatible rolling window contained 14 snapshots for all 811 configured URLs.
+
+One feed was classified as `recurring-rejected-content`:
+
+`https://raw.githubusercontent.com/10ium/MihomoSaz/main/Sublist/%40redfree8.yaml`
+
+Its evidence was consistent across the full window:
+
+| Measure | Result |
+|---|---:|
+| Snapshots present | 14/14 |
+| Successful fetches | 14/14 |
+| Unparsed/rejected runs | 14/14 |
+| Parsed profiles in latest run | 0 |
+| Advertised endpoint-auth identities in latest run | 0 |
+| Average advertised unique identities | 0 |
+| Independent corroboration across the window | 0 |
+| Current extracted lines rejected by parsing | 1,048 |
+
+This is a persistent parser/content failure, not a transient fetch outage or a single-run overlap label. The URL was removed without replacement. Other `10ium/MihomoSaz` paths remain: the trend report shows productive siblings such as `V2RayAggregator-Eternity.yml`, `hin-vpn-mix.yaml`, `trojan_iran.yaml`, and `Farid-Karimi/Config_Collector.yaml` continue to provide independent corroboration. The separate full-history cleanup below also removes one redundant MihomoSaz path while preserving these productive siblings.
+
+
+## 22 December 2026 — 24 additional full-history zero-value paths
+
+The same #1540 14-snapshot history identified 24 more paths that met the exact evidence rule used in the previous 371 full-history retirements. Each source appeared in all 14 compatible snapshots, fetched and parsed successfully in 14/14, advertised endpoint-auth profiles, and had **zero first-winner contributions and zero independent cross-source-group corroborations across the full window**.
+
+| Source path | Average parsed profiles | Average advertised unique profiles | Winner total | Corroboration total |
+|---|---:|---:|---:|---:|
+| `Freedom-Guard-Builder/Freedom-Finder/out/channels/v2rayAggregator.txt` | 200.00 | 198.00 | 0 | 0 |
+| `MohammadBahemmat/V2ray-Collector/servers/ss_servers.txt` | 225.14 | 207.07 | 0 | 0 |
+| `rekt0ro/ProxyRift/subscriptions/all-base64.txt` | 1,997.29 | 1,945.64 | 0 | 0 |
+| `svinakraft-maker/FlareFeed/public/Top500.txt` | 500.00 | 374.00 | 0 | 0 |
+| `Freedom-Guard-Builder/Freedom-Finder/out/channels/PSG.txt` | 146.00 | 137.00 | 0 | 0 |
+| `lanzm/MetaFetch/list.txt` | 770.14 | 639.79 | 0 | 0 |
+| `rekt0ro/ProxyRift/subscriptions/all-singbox.json` | 1,868.50 | 1,817.50 | 0 | 0 |
+| `cbusifabcap/daily_free_vpn/sub/URI.yml` | 2,760.57 | 2,037.14 | 0 | 0 |
+| `mohamadfg-dev/telegram-v2ray-configs-collector/category/United States.txt` | 65.00 | 54.57 | 0 | 0 |
+| `svinakraft-maker/FlareFeed/public/fastest.txt` | 100.00 | 75.79 | 0 | 0 |
+| `rekt0ro/ProxyRift/subscriptions/light-singbox.json` | 136.07 | 132.50 | 0 | 0 |
+| `svinakraft-maker/FlareFeed/public/trojan.txt` | 42.71 | 40.00 | 0 | 0 |
+| `ShatakVPN/ConfigForge-V2Ray/configs/hu/all.txt` | 1,097.71 | 825.14 | 0 | 0 |
+| `0xRadikal/Free-v2ray-Configs/verified/configs_base64.txt` | 3,089.07 | 2,327.00 | 0 | 0 |
+| `pie-with-jam/PulseProxy/githubmirror/18.txt` | 4.00 | 4.00 | 0 | 0 |
+| `ShatakVPN/ConfigForge-V2Ray/configs/id/all.txt` | 1,097.71 | 825.43 | 0 | 0 |
+| `ShatakVPN/ConfigForge-V2Ray/configs/rs/all.txt` | 1,097.71 | 824.43 | 0 | 0 |
+| `10Dream/sub-mod/sub/base64/10ium-HiN-VPN-mix` | 597.43 | 356.86 | 0 | 0 |
+| `ShatakVPN/ConfigForge-V2Ray/configs/ru/all.txt` | 1,097.71 | 824.43 | 0 | 0 |
+| `ShatakVPN/ConfigForge-V2Ray/configs/gb/all.txt` | 1,097.71 | 825.29 | 0 | 0 |
+| `ShatakVPN/ConfigForge-V2Ray/configs/in/all.txt` | 1,097.71 | 825.43 | 0 | 0 |
+| `ShatakVPN/ConfigForge-V2Ray/configs/ca/all.txt` | 1,097.71 | 824.43 | 0 | 0 |
+| `pie-with-jam/5ubscrpt10n-Reborn/mini/m1n1-5ub-3.txt` | 5,912.07 | 3,774.00 | 0 | 0 |
+| `10ium/MihomoSaz/Sublist/Telegram_Eag1e_YT.yaml` | 37.00 | 29.00 | 0 | 0 |
+
+All 24 URLs were confirmed present in the 811-source inventory. They span 13 GitHub repositories; after removal, **every one of those 13 repositories still has at least one configured sibling path**. The source-list diff deletes only these exact paths. No parent repository was removed wholesale, no replacement was added, and all other source URLs preserve their exact previous relative order.
+
+This adds 24 to the full-history zero-value retirement count (**395 total from the original 1,182**) and reduces the inventory from 811 to 787. The separate recurring-rejected-content path documented above reduces the final active inventory to **786 URLs**. The endpoint-auth identity, first-source-winner rule, WireGuard handling, and full-Xray Top/Verified contracts are unchanged.

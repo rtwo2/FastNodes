@@ -2,6 +2,13 @@
 
 Notable FastNodes changes are recorded here. Unified product versioning starts at **v1.1**. For design decisions and the fuller timeline, see [HISTORY.md](HISTORY.md).
 
+## Post-release maintenance — 2026-12-22
+
+### Source quality
+- Removed 24 additional source paths after the complete 14-snapshot history showed that each advertised profiles but contributed zero first-winner identities and zero independent cross-source-group corroborations. All 13 affected GitHub upstream repositories retain at least one sibling source path.
+- Separately removed the `10ium/MihomoSaz` `@redfree8.yaml` feed after 14/14 successful fetches but 14/14 rejected-content outcomes, with zero parsed profiles, advertised endpoint-auth identities, or corroboration. Other productive MihomoSaz paths remain.
+- The active inventory is now 786 URLs: 395 full-history zero-value retirements from the original 1,182-source inventory, plus one separate recurring-rejected-content removal. No replacement sources were added and all retained URLs preserve their relative order.
+
 ## [v1.1] — 2026-12-19
 
 ### Release consistency

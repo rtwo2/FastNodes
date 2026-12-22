@@ -180,7 +180,9 @@ jobs:
               # Maintenance-managed source priority; retained URLs keep their previous relative order.
               # The initial #1474 audit retired 363 of 1,182 feeds after a complete 14-snapshot review.
               # The refreshed histories after #1476 and #1479 identified two more; the post-#1485 14-snapshot review identified six more.
-              # Final inventory: 371 retired, 811 active; all 811 retained URLs keep their exact previous relative order.
+              # Full-history zero-value retirements: 371 from the original 1,182 feeds.
+              # One additional path with 14/14 extracted-but-rejected snapshots was retired on 2026-12-22.
+              # Current inventory: 810 active; every retained URL keeps its previous relative order.
               # Retire only feeds with at least 14 snapshots, at least one observed advertised profile,
               # and exactly zero average first-winner contributions AND zero independent
               # cross-source-group corroborations across the full history window.
@@ -197,7 +199,7 @@ jobs:
               # That review is advisory and never blocks collection or auto-removes/reorders
               # a source; scripts/check_source_list.py still blocks duplicate raw-file aliases.
               # Normalized endpoint-auth deduplication and WireGuard behavior are unchanged.
-              # Active inventory: 811 URLs.
+              # Active inventory: 810 URLs.
               https://raw.githubusercontent.com/sevcator/5ubscrpt10n/main/protocols/vl.txt
               https://github.com/nikita29a/FreeProxyList/raw/refs/heads/main/mirror/20.txt
               https://raw.githubusercontent.com/pie-with-jam/5ubscrpt10n-Reborn/main/protocols/tr.txt
@@ -271,8 +273,7 @@ jobs:
               https://raw.githubusercontent.com/Mahdi0024/ProxyCollector/refs/heads/master/sub/proxies.txt
               https://raw.githubusercontent.com/Au1rxx/free-vpn-subscriptions/main/output/all-verified/singbox-0002.json
               https://raw.githubusercontent.com/4n0nymou3/multi-proxy-config-fetcher/refs/heads/main/configs/proxy_configs.txt
-              https://raw.githubusercontent.com/10ium/MihomoSaz/main/Sublist/%40redfree8.yaml
-              https://raw.githubusercontent.com/Danialsamadi/v2go/refs/heads/main/AllConfigsSub.txt
+                            https://raw.githubusercontent.com/Danialsamadi/v2go/refs/heads/main/AllConfigsSub.txt
               https://raw.githubusercontent.com/moneyfly1/collectSub/refs/heads/main/config_all_merged_nodes.txt
               https://raw.githubusercontent.com/mehdi-hexing/HTTP-PROXY/main/proxies/subscriptions/exclave_socks5.txt
               https://raw.githubusercontent.com/ovmvo/FreeSub/main/sub/raw/01.yaml

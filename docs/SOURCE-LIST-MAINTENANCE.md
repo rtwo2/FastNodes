@@ -803,7 +803,7 @@ Its evidence was consistent across the full window:
 | Advertised endpoint-auth identities in latest run | 0 |
 | Average advertised unique identities | 0 |
 | Independent corroboration across the window | 0 |
-| Current extracted lines rejected by parsing | 101 |
+| Current extracted lines rejected by parsing | 1,048 |
 
 This is a persistent parser/content failure, not a transient fetch outage or a single-run overlap label. The URL was removed without replacement. Other `10ium/MihomoSaz` paths remain: the trend report shows productive siblings such as `V2RayAggregator-Eternity.yml`, `hin-vpn-mix.yaml`, `trojan_iran.yaml`, and `Farid-Karimi/Config_Collector.yaml` continue to provide independent corroboration.
 

@@ -1,6 +1,6 @@
 # Source-list maintenance
 
-_Last reviewed: 20 December 2026_
+_Last reviewed: 22 December 2026_
 
 ## Scope and method
 
@@ -782,3 +782,29 @@ The five ShatakVPN exports had nearly identical parsed and advertised counts, bu
 The six URLs were removed without replacement. The active inventory is now **811 source URLs**, with **371 cumulative full-history zero-value retirements** from the 1,182-source starting inventory. Every surviving URL retains its exact previous relative position. Endpoint/auth identity, WireGuard handling, source-order winner selection, and Top/Verified evidence requirements are unchanged.
 
 Intermittent TelegaVPN feeds and other overlap-labelled sources with positive historical corroboration remain configured. No source was removed solely for having zero first-winner contribution.
+
+
+## 22 December 2026 — recurring rejected-content cleanup
+
+The latest completed production collection, [#1540](https://github.com/rtwo2/FastNodes/actions/runs/50959116725), refreshed the source-health history through **2026-12-22 03:30 UTC**. The compatible rolling window contained 14 snapshots for all 811 configured URLs.
+
+One feed was classified as `recurring-rejected-content`:
+
+`https://raw.githubusercontent.com/10ium/MihomoSaz/main/Sublist/%40redfree8.yaml`
+
+Its evidence was consistent across the full window:
+
+| Measure | Result |
+|---|---:|
+| Snapshots present | 14/14 |
+| Successful fetches | 14/14 |
+| Unparsed/rejected runs | 14/14 |
+| Parsed profiles in latest run | 0 |
+| Advertised endpoint-auth identities in latest run | 0 |
+| Average advertised unique identities | 0 |
+| Independent corroboration across the window | 0 |
+| Current extracted lines rejected by parsing | 101 |
+
+This is a persistent parser/content failure, not a transient fetch outage or a single-run overlap label. The URL was removed without replacement. Other `10ium/MihomoSaz` paths remain: the trend report shows productive siblings such as `V2RayAggregator-Eternity.yml`, `hin-vpn-mix.yaml`, `trojan_iran.yaml`, and `Farid-Karimi/Config_Collector.yaml` continue to provide independent corroboration.
+
+The active inventory is now **810 source URLs**. The **371** full-history zero-first-winner/zero-corroboration retirements remain separately counted; this is one additional recurring-rejected-content removal. Every retained URL keeps its exact previous relative position. Endpoint/auth identity, WireGuard handling, deterministic first-source-winner behavior, and Top/Verified evidence requirements are unchanged.

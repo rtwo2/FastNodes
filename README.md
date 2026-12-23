@@ -1,331 +1,220 @@
 <div align="center">
 
-# ✦ FastNodes
+# FastNodes · Telegram State
 
-### A little less hunting. A lot more connecting. ♡
+### Durable queue, delivery history, and recovery records
 
-**A global, automatically refreshed collection of public proxy configurations — carefully filtered, honestly tested, and neatly organized.**
+**This branch is the persistence store for Telegram publishing. It is not the development branch, production workflow branch, or public subscription branch.**
 
-[![CI](https://github.com/rtwo2/FastNodes/actions/workflows/ci.yml/badge.svg)](https://github.com/rtwo2/FastNodes/actions/workflows/ci.yml)
-[![Collection](https://img.shields.io/github/actions/workflow/status/rtwo2/FastNodes/collect.yml?label=collection&logo=githubactions)](https://github.com/rtwo2/FastNodes/actions/workflows/collect.yml)
-[![Stars](https://img.shields.io/github/stars/rtwo2/FastNodes?style=flat&logo=github)](https://github.com/rtwo2/FastNodes/stargazers)
-[![License](https://img.shields.io/badge/code-MIT-8b7cf6.svg)](LICENSE)
-[![Refresh](https://img.shields.io/badge/refresh-automatic-38a169.svg)](https://github.com/rtwo2/FastNodes/actions/workflows/collect.yml)
-
-<br>
-
-**Pick a feed&nbsp; → &nbsp;Copy its URL&nbsp; → &nbsp;Import&nbsp; → &nbsp;Enjoy**
-
-[Get started](#-get-started) · [Featured feeds](#-the-good-stuff) · [Verification](#-what-does-verified-mean) · [All subscriptions](#-the-full-collection) · [How it works](#-under-the-hood) · [Full software manual](https://github.com/rtwo2/FastNodes/blob/main/docs/FASTNODES-SOFTWARE-MANUAL.md) · [Telegram publishing setup](docs/TELEGRAM-PUBLISHING.md)
+FastNodes release **v1.1** · [Main repository](https://github.com/rtwo2/FastNodes) · [Telegram channel](https://t.me/fastnodes)
 
 </div>
 
 ---
 
-## ♡ Get started
+## Read this before using the branch
 
-No account, token, or setup wizard needed.
+| Branch | Responsibility |
+|---|---|
+| [main](https://github.com/rtwo2/FastNodes/tree/main) | Current source code, tests, production workflows, and authoritative documentation |
+| [outputs](https://github.com/rtwo2/FastNodes/tree/outputs) | Generated subscriptions, diagnostics, and published collection data |
+| **telegram-state** | Durable Telegram queue, sent-message fingerprints, and recovery audit markers |
 
-1. Choose a subscription below. **Top ranked** is a good place to start.
-2. Copy the raw URL (or open the file and copy its address).
-3. In your client, select **Add subscription** / **Import from URL**, paste it, and update.
+**Do not use telegram-state as a code or workflow ref. Do not merge it into main, rebase it onto main, reset it, or force-push it.**
 
-Works with compatible V2Ray / Xray clients. Individual protocol support depends on your app.
+This branch retains an older repository snapshot from when the state branch was created. That snapshot includes older copies of collector code, workflows, scripts, and documentation. They are not the current implementation. In particular, the old collect workflow and Telegram publisher on this branch predate the independent Telegram queue/publisher architecture.
 
-Generated subscriptions are published on the [`outputs` branch](https://github.com/rtwo2/FastNodes/tree/outputs); source code, tests and CI stay on `main`.
+Current production workflows explicitly check out and execute code from **main**. They use this branch only as a durable store for the files under state/. Treat main as the only source of truth for code and operational instructions.
 
-## ✨ The good stuff
+---
 
-A few useful feeds, without making you dig through the whole collection.
+## How the state is used
 
-| Feed | A good choice when you want… | Open |
-|:--|:--|:--:|
-| ⚡ **Top ranked** | Current-run full Xray round-trip passes, ranked with diversity-aware backfill | [top.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top.txt) |
-| 🛡️ **Xray verified** | The complete set of profiles that passed a current-run Xray proxy round-trip | [verified.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/verified.txt) |
-| 🔎 **Discovery** | A wider pool without a current-run full Xray pass | [top_discovery.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top_discovery.txt) |
-| 🌐 **Top IPv6** | Current-run Xray-passed profiles with IPv6-capable advertised hosts | [top_ipv6.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top_ipv6.txt) |
-| 🌐 **IPv6 discovery** | Wider IPv6-capable candidates without current Xray success | [top_ipv6_discovery.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top_ipv6_discovery.txt) |
-| 📦 **Everything** | The broad collection after parsing and safety filters | [everything.txt](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/everything.txt) |
+~~~mermaid
+flowchart TD
+    A["main · Collect Proxies"] --> B["Validate and publish output snapshot"]
+    B --> C["Create immutable Telegram artifact"]
+    C --> D["Append run reference to telegram-state queue"]
+    D --> E["main · Publish Telegram configs"]
+    E --> F["Validate run, attempt, output SHA, and artifact checksums"]
+    F --> G["Send one eligible config per message"]
+    G --> H["Checkpoint delivery fingerprints"]
+    H --> I["Remove completed queue entries"]
+    J["Manual recovery workflow on main"] --> K["Validate confirmed delivery count"]
+    K --> L["Reconcile ledger without sending messages"]
+~~~
 
-<details>
-<summary><strong>♡ Show copy-and-paste subscription URLs</strong></summary>
+The normal sequence is:
 
-**Top ranked**
-```text
-https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top.txt
-```
+1. A successful **full production collection** publishes its generated output snapshot.
+2. The collection workflow stores an immutable Telegram artifact for that exact run and adds a reference to the durable FIFO queue.
+3. The independent publisher downloads the artifact for the queued run and attempt, validates its manifest and file checksums, and reads only that snapshot's verified.txt.
+4. Each eligible configuration is sent as its own copyable Telegram message. No subscription file, CSV, album, or multi-configuration batch is posted.
+5. The publisher records fingerprints after each confirmed message. A collection snapshot is removed from the queue only after that snapshot finishes successfully.
 
-**Xray verified**
-```text
-https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/verified.txt
-```
+Smoke tests do not publish to Telegram. A successful no-op snapshot with no newly eligible configurations can still be acknowledged and removed from the queue.
 
-**Discovery**
-```text
-https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top_discovery.txt
-```
+---
 
-**Top IPv6**
-```text
-https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top_ipv6.txt
-```
+## The three state files
 
-**IPv6 discovery**
-```text
-https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/top_ipv6_discovery.txt
-```
+Only these files are actively maintained by the current Telegram workflows.
 
-**Everything**
-```text
-https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/everything.txt
-```
-</details>
+| File | Purpose | Handling |
+|---|---|---|
+| **state/telegram-pending-collections-v1.txt** | FIFO references to immutable collection snapshots awaiting publication | Append by the collection dispatch job; remove only after a snapshot is fully processed |
+| **state/telegram-posted-config-messages-v2.sha256** | Persistent delivery fingerprints used to prevent repeat posts | Preserve all rows; the publisher checkpoints after each confirmed message |
+| **state/telegram-reconciled-deliveries-v1.txt** | Audit trail for manual reconciliation of already-confirmed Telegram posts | Append-only recovery records |
 
-> **Tiny tip:** Start with Top ranked for current Xray evidence. Use Discovery for more candidates, or IPv6 discovery when you need IPv6 alternatives.
+### 1. Pending collection queue
 
-## 🔎 What does “verified” mean?
+Each non-empty line uses this format:
 
-We keep different kinds of evidence separate. A TLS handshake is useful, but it is **not** the same as proving that proxy traffic works.
+~~~text
+RUN_ID:ATTEMPT:OUTPUTS_SHA
+~~~
 
-| Feed | What the label actually means |
-|:--|:--|
-| `verified.txt` | Xray completed a proxy round-trip over HTTPS with normal certificate/hostname validation and received the expected **HTTP 204** response during the current run. It may be empty when nothing passes. |
-| `verified_tls.txt` | A TLS handshake completed during the current run using the configured SNI. The probe intentionally does not validate certificate identity, so this is partial connectivity evidence, not proof of server identity or a working proxy. |
-| `top.txt` | Current-run full Xray round-trip passes only, ranked with IPv6 preference and diversity-aware backfill. |
-| `top_discovery.txt` | Wider candidate pool without a current-run full Xray round-trip pass. |
-| `top_ipv6.txt` | Current-run full Xray round-trip passes from the IPv6-capable pool. |
-| `top_ipv6_discovery.txt` | Wider IPv6-capable candidate pool without current Xray success. |
-| `stable.txt` | The selected endpoint-auth node identity has appeared in at least three consecutive collection runs. Any missing run resets its presence streak. Persistence is not a promise of reachability. |
-| `curated.txt` | Trusted-source candidates, or candidates that are both stable and TLS-verified. |
-| `everything.txt` | One first-source-priority representative per endpoint + secure-authentication node identity that survives parsing and safety filters. Transport, protocol spelling, SNI, paths, display metadata, and client-local settings do not create extra copies. Many entries are not individually verified. |
+- RUN_ID is a positive GitHub Actions collection run ID.
+- ATTEMPT is the positive run-attempt number.
+- OUTPUTS_SHA is the 40-character lowercase Git commit SHA published to outputs.
 
-### How the ranking stays balanced
+The queue preserves FIFO order. An identical duplicate entry is harmless; a conflicting output SHA for the same run and attempt is rejected.
 
-The selector uses evidence tiers when it is given a mixed candidate pool, but those tier targets are not a promise about the final feed percentages. **Top is deliberately stricter:** `top.txt` and `top_ipv6.txt` include only profiles that completed a full Xray proxy round-trip in the current run. Candidates with TLS-only, source, or stability evidence stay in the discovery feeds.
+A queue row is a pointer, not the configuration data itself. The publisher downloads the immutable artifact from the exact collection run and attempt. The manifest must match the queued run ID, attempt, and outputs commit. The SHA-256 checksums of verified.txt and diagnostics/verified-latency.csv must also match the manifest.
 
-Diversity limits are applied to source, provider, hostname, transport, and protocol groups. For the source dimension, a node may be credited to one of the distinct repositories/providers that corroborated it when its first-winner source is already at quota. This changes only diversity accounting: the first source-list winner's link and provenance remain unchanged, and each node is still selected once. Other caps are not bypassed to pad a shortlist, so Top can contain fewer than 1,000 entries when the verified candidates cannot satisfy those limits. The run diagnostics report which limits constrained the selection.
+### 2. Posted-message ledger
 
-### Node identity and endpoint safety
+The file telegram-posted-config-messages-v2.sha256 contains one lowercase 64-character SHA-256 fingerprint per line.
 
-FastNodes keeps one published entry for each **node identity**: normalized server/IP + remote port + secure authentication material. It is not keyed by every connection variant or cosmetic share-link difference. The first valid occurrence in the configured Sources list wins; later equivalent copies add corroboration but never replace that winner.
+New successful deliveries record both:
 
-Authentication material includes protocol user IDs/passwords, Shadowsocks cipher-plus-password, WireGuard private/public/preshared keys, VLESS server-auth material (including REALITY and VLESS Encryption keys), VMess nonzero alter-ID, and protocol-specific obfuscation passwords. Protocol spelling, transport, TLS/SNI, paths, flow, fingerprints, display labels, URI ordering, DNS/MTU options and other client-local settings are ignored by node identity. Different ports, servers, or secure authentication material remain separate. The same rule is used for history, source corroboration, the catalogue, fallback feeds, and output validation.
+- The SHA-256 digest of the exact configuration line.
+- A semantic fingerprint of the normalized node identity.
 
-Endpoint-level safety checks use the same normalized host/port destination. DNS and TCP refusal results apply to the shared network destination. Because source-order selection keeps one authentication-equivalent winner, a later transport/SNI variant does not replace it. TLS and Cloudflare edge handshake results are coalesced by endpoint plus effective SNI because SNI changes the handshake request.
+The semantic identity is the same endpoint/authentication rule used by the collector:
 
-The everything catalogue and its protocol, country, continent, transport, security, VLESS Encryption, and combined-profile categories are projections of the node catalogue. Transport/security folders describe the retained first-source representation; they do not preserve another configuration that has the same endpoint and authentication. This applies to all supported protocol families, not just VLESS.
+**Normalized server/IP + remote port + secure authentication material.**
 
-**Top-feed evidence is intentionally stricter than discovery.** top.txt and top_ipv6.txt contain only profiles with a full Xray proxy round-trip pass in the current run. The same source, provider, hostname, transport, and protocol diversity caps apply during selection and backfill. Source quota accounting can use a corroborating repository/provider group without changing the first-source winner; insufficient candidates that satisfy the remaining caps can still leave a feed below its target. top_discovery.txt and top_ipv6_discovery.txt hold candidates without current Xray success; TLS-only or source/stability evidence is never presented as a full round-trip pass.
+Protocol spelling, transport, TLS/SNI, path, display remarks, and non-authentication client settings do not create a second Telegram identity. This prevents formatting or connection-variant changes from reposting a node that was already delivered.
 
-**A test result is a snapshot, not a promise.** Reachability can change after collection, and results depend on the runner network location. A node that fails from the runner may still work from your ISP or country.
+Older exact-link rows are retained for backward compatibility. The publisher also recognizes the former WireGuard fingerprint for exact historical links while migrating to canonical endpoint/auth fingerprints.
 
-The Cloudflare edge check sends each target effective TLS SNI separately from its endpoint hostname. A custom-SNI result is credited only when the Worker applies and echoes the exact requested SNI. The edge Worker also requires certificate authorization, so its pass is stricter than the handshake-only verified_tls.txt check. See [the Worker contract](docs/EDGE-WORKER-CONTRACT.md) and [Worker tests](cloudflare/worker-core.test.mjs) before deploying an update.
+The ledger is sorted for stable storage; it is not a chronological event log. Its schema suffix (v2) identifies the ledger format, not the FastNodes product release.
 
-### Protocol note: Mieru
+### 3. Reconciliation audit
 
-FastNodes supports Mieru's human-readable `mierus://` simple-share format, including repeated port/protocol bindings expanded into separate TCP or UDP nodes. Supported sing-box and Clash Mieru definitions are also converted. Binary protobuf shares preserve MTU, multiplexing, handshake mode and traffic-pattern settings when converting to the official simple-share format. Profiles that require the optional proxy dialer are skipped rather than silently converted into direct connections.
+Each line in telegram-reconciled-deliveries-v1.txt records:
 
+~~~text
+RUN_ID:ATTEMPT:OUTPUTS_SHA:EXPECTED_MESSAGE_COUNT
+~~~
 
-## 🗂️ The full collection
+A record is written only by the manual recovery workflow after it validates the immutable snapshot and confirms that the number of unrecorded identities is either exactly the operator-supplied expected count or zero (the idempotent already-reconciled case).
 
-WireGuard `.conf` and Clash/Mihomo YAML exports preserve source MTU and persistent-keepalive values when supplied. AmneziaWG `reserved` bytes are retained in the Clash YAML feed; the standard WireGuard `.conf` format has no equivalent directive.
+This file is an audit trail. Do not delete, edit, or reuse its entries.
 
-All generated subscriptions live in:
+---
 
-```text
-https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/
-```
+## Delivery identity is separate from collector identity
 
-### Quality & history
+The Telegram ledger prevents repeat messages. It does **not** participate in source selection or change the collector's catalogue.
 
-| File | What's inside |
-|:--|:--|
-| `top.txt` | Globally ranked shortlist |
-| `top_ipv6.txt` | Ranked IPv6-capable shortlist |
-| `verified.txt` | Current-run full Xray round-trip results; may be empty |
-| `verified_last_good.txt` | Sanitized historical snapshot; not a current verification claim |
-| `verified_tls.txt` | TLS-handshake results |
-| `stable.txt` | Profiles present across consecutive runs |
-| `curated.txt` | Trusted-source or stable-plus-TLS candidates |
-| `everything.txt` | Broad collection; see the part-file note below |
+FastNodes keeps the first valid source-list occurrence for each normalized server/IP + remote port + secure authentication identity. Later equivalent source entries may provide corroboration, but they do not replace the first winner or inherit its verification result.
 
-### IPv4 & IPv6
+Telegram uses that same node identity to avoid reposting equivalent configurations. Telegram delivery history is downstream bookkeeping; it cannot change the collector's identity, source priority, ranking, or verification evidence.
 
-| File | What's inside |
-|:--|:--|
-| [`ipv4_only.txt`](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/ipv4_only.txt) | Profiles with at least one resolved IPv4 address |
-| [`ipv6_only.txt`](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/ipv6_only.txt) | Profiles with at least one resolved IPv6 address; broader than the 1,000-entry Top IPv6 shortlist |
+---
 
-Dual-stack hostnames can appear in both. These lists describe DNS address-family support, not guaranteed proxy connectivity over that family.
+## Which workflows may write this branch?
 
-### By protocol
+All current automation is defined on **main**.
 
-Browse the [protocol directory](https://github.com/rtwo2/FastNodes/tree/outputs/sub/protocols).
+| Workflow on main | Role |
+|---|---|
+| [Collect Proxies](https://github.com/rtwo2/FastNodes/blob/main/.github/workflows/collect.yml) | After successful production collection and output publication, appends the immutable snapshot reference to the queue and dispatches the publisher |
+| [Publish Telegram configs](https://github.com/rtwo2/FastNodes/blob/main/.github/workflows/telegram-publish.yml) | Serially drains the queue, validates artifacts, sends eligible messages, checkpoints the ledger, and removes completed queue entries |
+| [Reconcile confirmed Telegram delivery](https://github.com/rtwo2/FastNodes/blob/main/.github/workflows/reconcile-telegram-delivery.yml) | Manual, non-sending recovery for a delivery already confirmed by Telegram but not fully persisted |
 
-**VLESS · VMess · Trojan · Shadowsocks · ShadowsocksR · HTTP · HTTPS · SOCKS4/4a/5 · Hysteria · Hysteria2 · TUIC · Naive · AnyTLS · Brook · Snell · Juicity · Mieru · WireGuard**
+The publisher uses a single concurrency group. Multiple collection runs can enqueue while it is active; a subsequent drainer processes the remaining queue in FIFO order. State writes use fast-forward-only Git updates with retries so concurrent queue changes are not silently discarded.
 
-Example:
+### Credentials and protection
 
-```text
-https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/protocols/vless.txt
-```
+The branch does not contain Telegram bot tokens. Credentials belong in GitHub **Settings → Secrets and variables → Actions**:
 
-WireGuard also has two additional exports:
+- TELEGRAM_BOT_TOKEN — Telegram Bot API credential.
+- TELEGRAM_CHANNEL_ID — destination channel identifier.
+- TELEGRAM_STATE_TOKEN — repository-scoped token used by the current workflows for the protected state-branch update and workflow dispatch.
 
-- [Clash-compatible YAML](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/protocols/wireguard.txt)
-- [Individual WireGuard configuration files](https://github.com/rtwo2/FastNodes/tree/outputs/sub/wireguard), for compatible WireGuard clients
+Never commit credential values or paste them into issues, logs, or documentation.
 
-HTTP and HTTPS proxy outbounds are published separately as
-[`protocols/http.txt`](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/protocols/http.txt)
-and [`protocols/https.txt`](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/protocols/https.txt).
-HTTPS means an HTTP CONNECT proxy protected by TLS, not an ordinary website URL.
-[`protocols/socks.txt`](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/protocols/socks.txt)
-combines SOCKS4, SOCKS4a, SOCKS5 and unversioned SOCKS entries; version-specific
-feeds remain available when a source provides them. HTTP(S) and SOCKS5 can receive
-full Xray round-trip verification at the probe layer, but HTTP, HTTPS and every
-SOCKS version are intentionally kept out of the shared `top*`, `verified*` and
-`curated.txt` feeds. Use their protocol-specific feeds instead. This separation
-applies even when a node has test results or corroborating sources.
+The active [telegram-state ruleset](https://github.com/rtwo2/FastNodes/rules/30348389) restricts branch updates to the owner bypass, prevents branch deletion and non-fast-forward changes, and requires linear history. The automation is designed to append state through ordinary fast-forward commits.
 
-### By country & continent
+---
 
-- [Country feeds](https://github.com/rtwo2/FastNodes/tree/outputs/sub/countries) use two-letter country codes, such as `countries/DE.txt`.
-- [Continent feeds](https://github.com/rtwo2/FastNodes/tree/outputs/sub/continents) group candidates by GeoIP-estimated continent.
+## Safe operating procedures
 
-GeoIP labels are best-effort estimates, not proof of a server's physical location.
+### Normal publishing
 
-### By transport, outer security & VLESS Encryption
+No manual state-file operation is needed. A successful full production collection enqueues its immutable snapshot and starts the publisher automatically.
 
-These are separate dimensions, so you can compare connection styles without confusing a transport with an encryption layer:
+To drain a queue manually, use **Publish Telegram configs** from the main ref:
 
-| Directory | What it groups |
-|:--|:--|
-| [`transports/`](https://github.com/rtwo2/FastNodes/tree/outputs/sub/transports) | `tcp`, `ws`, `grpc`, `h2`, `httpupgrade`, `xhttp`, `quic`, `udp`, and other recognized transports |
-| [`security/`](https://github.com/rtwo2/FastNodes/tree/outputs/sub/security) | Outer security: `none`, `tls`, `reality`, protocol-native, or other |
-| [`vless_encryption/`](https://github.com/rtwo2/FastNodes/tree/outputs/sub/vless_encryption) | VLESS Encryption: `none`, `mlkem768x25519plus`, or other; includes authentication sub-feeds |
-| [`profiles/`](https://github.com/rtwo2/FastNodes/tree/outputs/sub/profiles) | Combined protocol + transport + outer-security + VLESS-Encryption profiles |
+[Open the publisher workflow](https://github.com/rtwo2/FastNodes/actions/workflows/telegram-publish.yml)
 
-Examples:
+The publisher checks the queue and ledger itself. Do not copy queue entries into another branch or manually edit the ledger.
 
-- [WebSocket transport](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/transports/ws.txt)
-- [TCP transport](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/transports/tcp.txt)
-- [No outer TLS/REALITY](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/security/none.txt)
-- [Outer TLS](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/security/tls.txt)
-- [VLESS ML-KEM hybrid Encryption](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/vless_encryption/mlkem768x25519plus.txt)
-- [VLESS + WebSocket + no outer TLS + ML-KEM](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/profiles/vless-ws-none-mlkem768x25519plus.txt)
-- [ML-KEM handshake + X25519 authentication](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/vless_encryption/authentication/x25519.txt)
-- [ML-KEM handshake + ML-KEM-768 authentication](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/vless_encryption/authentication/mlkem768.txt)
+### When a publisher run fails
 
-**Important:** `ws` and `tcp` are transports, not encryption methods. `security/none` means no *outer* TLS/REALITY layer; a VLESS profile in that feed can still use the independent VLESS Encryption layer. The `mlkem768x25519plus` method is the hybrid ML-KEM-768 + X25519 VLESS Encryption handshake. Its final authentication token can use either X25519 (32 decoded bytes) or ML-KEM-768 (1,184 decoded bytes); both remain within the post-quantum handshake mode, but only the latter uses ML-KEM for the server-authentication key.
+1. Open the failed [publisher run history](https://github.com/rtwo2/FastNodes/actions/workflows/telegram-publish.yml).
+2. Inspect the logs to determine whether Telegram confirmed any messages and whether state persistence completed.
+3. For an ordinary retry, run **Publish Telegram configs** on main. Confirmed messages are skipped using the saved ledger; unprocessed queue entries remain available.
+4. Do not delete the queue entry merely to make the workflow appear clean.
 
-These feeds are projections of the selected node catalogue. Transport and security labels remain useful for browsing, but two entries with the same endpoint and secure authentication collapse to the first source-list winner even when their transport, outer security, SNI, or path differs. Different credentials or server-authentication keys remain separate across all supported protocol families.
+An ambiguous Telegram network failure needs special care: Telegram may have accepted a message even when the runner did not receive a successful response. Inspect the log evidence before taking recovery action.
 
-### Source priority and part ordering
+### When to use reconciliation
 
-The master catalogue and ordinary category feeds retain configured source-list
-winner order. The first valid occurrence from the highest-priority source wins,
-and that order carries through protocol, country, continent, transport, security,
-VLESS-encryption, profile, address-family and WireGuard outputs. When an ordinary
-feed is split, its base `.txt` file contains the earliest source-priority entries;
-`_part2.txt` and later parts continue in that same order. Top and verification
-feeds retain their dedicated evidence/ranking order instead.
+Use [Reconcile confirmed Telegram delivery](https://github.com/rtwo2/FastNodes/actions/workflows/reconcile-telegram-delivery.yml) only when the logs prove that Telegram confirmed a known number of messages but the corresponding ledger/queue state was not fully persisted.
 
-### Big feeds, little pieces
+The workflow requires the exact collection run ID and expected number of newly confirmed messages. It validates the immutable artifact, reconciles only the expected identities, writes an audit marker, and removes only that queue entry.
 
-GitHub has file-size limits, so large subscriptions are split automatically:
+**The recovery workflow never calls Telegram and never sends messages.** It is not a normal retry mechanism. Never guess the expected count.
 
-- Global feeds use files such as `everything.txt`, `everything_part2.txt`, and `everything_part3.txt`. Each part is capped at **50 MiB**.
-- Large history feeds, such as `stable.txt`, may also have numbered parts.
-- Protocol, country, continent, transport, security, VLESS-encryption, and combined-profile feeds are split when they exceed **1,000 entries**.
+---
 
-The base file contains only its first part. To import the **complete** feed, add every matching part separately in your client. The [subscription directory](https://github.com/rtwo2/FastNodes/tree/outputs/sub) shows which parts currently exist.
+## Do not do these things
 
-## 📱 Compatible clients
+- Do not delete, truncate, regenerate, or manually edit the delivery ledger.
+- Do not manually clear the pending queue or remove an entry before confirming it was processed.
+- Do not rewrite or remove reconciliation markers.
+- Do not force-push, reset, rebase, or delete this branch.
+- Do not run the old workflow or publisher copies stored in this branch.
+- Do not merge telegram-state into main or use it as the base for development work.
+- Do not change node identity or source-priority behavior as part of Telegram delivery maintenance.
 
-Some popular options:
+A missing, empty, unreadable, or malformed ledger is a fail-closed condition. Do not replace it with an empty file; investigate the state history and restore the correct branch data first.
 
-| Platform | Examples |
-|:--|:--|
-| Android | NekoBox, v2rayNG, Hiddify |
-| Windows | v2rayN, NekoRay, other compatible V2Ray/Xray clients |
-| iOS | Streisand, Shadowrocket, other compatible clients |
+---
 
-Client support varies by app and version. A client may not understand every protocol in a mixed subscription.
+## Current documentation and source of truth
 
-## ⚙️ Under the hood
+For all current behavior, use the matching files on main:
 
-The collection workflow runs automatically on a schedule and can also be triggered by collector-code changes.
+- [Project README](https://github.com/rtwo2/FastNodes/blob/main/README.md)
+- [Telegram publishing operations guide](https://github.com/rtwo2/FastNodes/blob/main/docs/TELEGRAM-PUBLISHING.md)
+- [Queue and immutable-manifest validator](https://github.com/rtwo2/FastNodes/blob/main/scripts/telegram_queue.py)
+- [Telegram publisher and semantic deduplication](https://github.com/rtwo2/FastNodes/blob/main/scripts/telegram_publish.py)
+- [Non-sending recovery utility](https://github.com/rtwo2/FastNodes/blob/main/scripts/reconcile_telegram_delivery.py)
+- [Collection Actions](https://github.com/rtwo2/FastNodes/actions)
 
-```text
-Public sources
-     ↓
-Fetch & expand provider feeds
-     ↓
-Decode & parse supported formats
-     ↓
-Normalize, deduplicate & apply safety filters
-     ↓
-DNS / TCP / TLS / Xray / available edge checks
-     ↓
-Rank, diversify, validate & publish
-```
-
-In practice, the collector:
-
-1. **Collects** public subscriptions and nested proxy-provider feeds.
-2. **Decodes** supported share links, Base64 subscriptions, JSON, Clash YAML, sing-box formats, and WireGuard configurations.
-3. **Normalizes** service profiles and filters malformed, placeholder, private/reserved, blacklisted, and detected Cloudflare/WARP endpoints.
-4. **Verifies** DNS/TCP safety, TLS handshakes, Xray end-to-end behavior, and available second-vantage edge checks.
-5. **Ranks and publishes** categorized feeds with evidence-aware scoring and diversity controls.
-
-The pipeline uses bounded source fetching, vetted destination addresses, dual-stack connection handling, staged output generation, and validation before publication.
-
-## 📊 Transparency & diagnostics
-
-You can follow each collection in the [Actions workflow](https://github.com/rtwo2/FastNodes/actions/workflows/collect.yml). Machine-readable reports are published in [`sub/diagnostics/`](https://github.com/rtwo2/FastNodes/tree/outputs/sub/diagnostics).
-
-| Report | What it tells you |
-|:--|:--|
-| [`source-health.csv`](https://github.com/rtwo2/FastNodes/blob/outputs/sub/diagnostics/source-health.csv) | Fetching, parsing, first-winner contribution, distinct-source corroboration, and provider outcomes per source |
-| [`source-health-trends.csv`](https://github.com/rtwo2/FastNodes/blob/outputs/sub/diagnostics/source-health-trends.csv) | Source health across recent runs, including last-seen time and whether each feed is still in the current source list |
-| [`ranking-calibration-summary.csv`](https://github.com/rtwo2/FastNodes/blob/outputs/sub/diagnostics/ranking-calibration-summary.csv) | How previous score bands performed in later Xray checks |
-| [`verification-status.csv.gz`](https://raw.githubusercontent.com/rtwo2/FastNodes/outputs/sub/diagnostics/verification-status.csv.gz) | Candidate-level evidence, test status, and ranking details |
-
-Diagnostics help with manual review. A flagged source is not automatically removed, and ranking weights are not automatically changed just because a report finds an anomaly.
-
-## ⚠️ A few important things
-
-- FastNodes aggregates public configurations. **It does not own, operate, or control the proxy servers.**
-- Public nodes are shared infrastructure. They may be slow, overloaded, modified, monitored by their operators, or taken offline at any time.
-- Avoid using unknown public nodes for sensitive accounts, private credentials, confidential activity, or traffic you would not trust to an independent operator.
-- A successful test only describes the tested endpoint at that time. It does not establish the operator's identity, privacy practices, or future behavior.
-- Detected Cloudflare/WARP endpoints are excluded from published outputs. DNS can change after collection, so no static audit can guarantee future endpoint behavior.
-- Use configurations and services in compliance with local laws and applicable rules.
-
-## 🧡 Contributing
-
-Good sources matter more than a huge source count. Want to suggest one? Open an [issue](https://github.com/rtwo2/FastNodes/issues) or pull request with:
-
-- The direct subscription URL.
-- The format or protocol it provides.
-- Evidence that it is maintained and contributes usable configurations.
-
-Please don't post private subscription URLs, credentials, or personal access tokens.
-
-## 📄 License & data terms
-
-The original FastNodes source code and associated documentation are licensed under the [MIT License](LICENSE).
-
-Generated subscription lists and files under `sub/` are subject to [`DATA-TERMS.md`](DATA-TERMS.md), to the extent FastNodes has the rights or legal authority to impose those terms. Third-party content remains subject to its own applicable licenses and terms.
+Public subscription feeds are on the separate [outputs branch](https://github.com/rtwo2/FastNodes/tree/outputs/sub). They do not belong in this branch.
 
 ---
 
 <div align="center">
 
-### Thanks for stopping by ✦
+**FastNodes v1.1 · Telegram state branch**
 
-**FastNodes** · [Repository](https://github.com/rtwo2/FastNodes) · [Subscriptions](https://github.com/rtwo2/FastNodes/tree/outputs/sub) · [Latest collection](https://github.com/rtwo2/FastNodes/actions/workflows/collect.yml)
-
-*Collected globally. Verified honestly. Shared openly.* ♡
+<sub>Durable delivery history. Immutable queue. No duplicate sends.</sub>
 
 </div>

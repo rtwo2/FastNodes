@@ -42,6 +42,8 @@ The Worker does not need a custom domain, DNS record, route, or second
 Cloudflare account. Its public GET endpoint is only a health check; it does
 not trigger a collection.
 
+**Production review, 23 December 2026:** the scheduler deployment workflow completed successfully and the latest full production collection completed with successful outputs and Telegram publication. No scheduler redeployment or dashboard change is required as part of this review.
+
 ## Cron Trigger
 
 The Cron Trigger is declared in `cloudflare/scheduler-wrangler.toml`:

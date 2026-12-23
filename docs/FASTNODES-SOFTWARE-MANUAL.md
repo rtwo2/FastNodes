@@ -1004,7 +1004,7 @@ File: .github/workflows/collect.yml
 | Setting | Current configuration |
 |---|---|
 | Runner | ubuntu-24.04 |
-| Job timeout | 50 minutes |
+| Job timeout | 60 minutes |
 | .NET runtime | 10.x |
 | Xray version | 26.3.27, archive SHA-256 pinned |
 | Scheduled run | Cloudflare scheduler: five-minute checks, hourly production target |
@@ -1441,8 +1441,8 @@ The values below reflect the baseline revision documented on the cover. They are
 | Edge Worker expected build | `fastnodes-worker-v1.1` |
 | Runtime target | .NET 10 |
 | Production runner | Ubuntu 24.04 |
-| Collection schedule | Hourly at minute 17 |
-| Collection job timeout | 50 minutes |
+| Collection schedule | Cloudflare scheduler: five-minute checks, hourly target |
+| Collection job timeout | 60 minutes |
 | Source concurrency | Up to 30 |
 | Source attempts | Up to 3 |
 | Source response limit | 64 MiB ordinarily |

@@ -1,4 +1,4 @@
-name: Apply state branch protections
+name: Apply generated branch rulesets
 
 on:
   workflow_dispatch:
@@ -18,7 +18,7 @@ jobs:
           set -euo pipefail
           test -n "$GH_TOKEN" || { echo "::error::Add REPOSITORY_ADMIN_TOKEN with Administration: write permission for this repository."; exit 1; }
 
-      - name: Protect outputs and telegram-state
+      - name: Apply generated branch rulesets
         env:
           GH_TOKEN: ${{ secrets.REPOSITORY_ADMIN_TOKEN }}
           REPOSITORY: ${{ github.repository }}
@@ -26,38 +26,72 @@ jobs:
         run: |
           set -euo pipefail
 
-          cat > /tmp/outputs-protection.json <<'JSON'
+          # GitHub Actions' built-in token is issued by the GitHub Actions
+          # integration (app ID 15368). It is the only bypass actor so the
+          # collector/publisher workflows can update these generated branches.
+          # All human users and other integrations are denied direct updates.
+          cat > /tmp/outputs-ruleset.json <<'JSON'
           {
-            "required_status_checks": null,
-            "enforce_admins": true,
-            "required_pull_request_reviews": null,
-            "restrictions": {
-              "users": [],
-              "teams": [],
-              "apps": ["github-actions"]
+            "name": "FastNodes outputs branch — Actions publisher only",
+            "target": "branch",
+            "enforcement": "active",
+            "bypass_actors": [
+              { "actor_id": 15368, "actor_type": "Integration", "bypass_mode": "always" }
+            ],
+            "conditions": {
+              "ref_name": {
+                "include": ["refs/heads/outputs"],
+                "exclude": []
+              }
             },
-            "allow_force_pushes": { "enabled": true },
-            "allow_deletions": { "enabled": false },
-            "required_linear_history": { "enabled": true }
+            "rules": [
+              { "type": "update", "parameters": { "update_allows_fetch_and_merge": false } },
+              { "type": "deletion" },
+              { "type": "non_fast_forward" },
+              { "type": "required_linear_history" }
+            ]
           }
           JSON
 
-          cat > /tmp/telegram-state-protection.json <<'JSON'
+          cat > /tmp/telegram-state-ruleset.json <<'JSON'
           {
-            "required_status_checks": null,
-            "enforce_admins": true,
-            "required_pull_request_reviews": null,
-            "restrictions": {
-              "users": [],
-              "teams": [],
-              "apps": ["github-actions"]
+            "name": "FastNodes telegram-state branch — Actions publisher only",
+            "target": "branch",
+            "enforcement": "active",
+            "bypass_actors": [
+              { "actor_id": 15368, "actor_type": "Integration", "bypass_mode": "always" }
+            ],
+            "conditions": {
+              "ref_name": {
+                "include": ["refs/heads/telegram-state"],
+                "exclude": []
+              }
             },
-            "allow_force_pushes": { "enabled": false },
-            "allow_deletions": { "enabled": false },
-            "required_linear_history": { "enabled": true }
+            "rules": [
+              { "type": "update", "parameters": { "update_allows_fetch_and_merge": false } },
+              { "type": "deletion" },
+              { "type": "non_fast_forward" },
+              { "type": "required_linear_history" }
+            ]
           }
           JSON
 
-          gh api --method PUT "repos/$REPOSITORY/branches/outputs/protection" --input /tmp/outputs-protection.json
-          gh api --method PUT "repos/$REPOSITORY/branches/telegram-state/protection" --input /tmp/telegram-state-protection.json
-          echo "Applied GitHub Actions-only push restrictions. outputs permits the existing lease-guarded force-with-lease publisher; telegram-state remains fast-forward-only."
+          upsert_ruleset() {
+            local name="$1"
+            local payload="$2"
+            local existing_id
+            existing_id=$(gh api --paginate "repos/$REPOSITORY/rulesets?per_page=100" \
+              --jq ".[] | select(.name == \"$name\") | .id" | head -n 1)
+
+            if [[ -n "$existing_id" ]]; then
+              echo "Updating ruleset '$name' (ID $existing_id)."
+              gh api --method PUT "repos/$REPOSITORY/rulesets/$existing_id" --input "$payload"
+            else
+              echo "Creating ruleset '$name'."
+              gh api --method POST "repos/$REPOSITORY/rulesets" --input "$payload"
+            fi
+          }
+
+          upsert_ruleset "FastNodes outputs branch — Actions publisher only" /tmp/outputs-ruleset.json
+          upsert_ruleset "FastNodes telegram-state branch — Actions publisher only" /tmp/telegram-state-ruleset.json
+          echo "Applied repository rulesets. Only the GitHub Actions integration can update these generated branches; outputs publication remains lease-guarded and telegram-state remains fast-forward-only in its publisher workflow."

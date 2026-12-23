@@ -2,6 +2,17 @@
 
 Notable FastNodes changes are recorded here. Unified product versioning starts at **v1.1**. For design decisions and the fuller timeline, see [HISTORY.md](HISTORY.md).
 
+## Source inventory refresh — 2026-12-24
+
+- Removed `sevcator/5ubscrpt10n/main/protocols/vl.txt`. The requested VMess, Trojan, and Shadowsocks siblings were already absent from the active source block; the separate `mini/m1n1-5ub-69.txt` feed was left untouched.
+- Added six live, recently updated, parser-compatible sources at the end of the inventory: four protocol-specific feeds from `MhdiTaheri/V2rayCollector`, the mixed feed from `mosapase/v2ray-sub`, and the daily VMess feed from `ts-sf/fly`.
+- Preflight content contained 464 VLESS, 212 VMess, 29 Trojan, and 979 Shadowsocks entries from the four MhdiTaheri feeds; 150 mixed entries from mosapase; and 201 VMess links from ts-sf after base64 decoding. The upstream files were updated on 23 December 2026.
+- Existing source order is preserved. These additions are appended, so existing first-source winner attribution cannot be displaced. Their actual first-winner contribution and Xray pass rates will be measured in subsequent production source-health reports.
+- The supplied ALIILAPRO, Pawdroid, SoliSpirit, Shabane/Kamaji, Barabama, Mheidari, Mahdibl, and other established feeds were already represented in the active inventory; alternate copies were not added.
+- Excluded candidates that were unavailable at the supplied paths (including the tested Soroushmirzaei protocol paths, V2RAYCONFIGSPOOL, and yebekhe Telegram collector paths), stale snapshots, invalid placeholder URLs containing `...`, or redundant/oversized alternate copies. No source was removed based on one transient fetch failure.
+
+Node identity, first-source winner semantics, protocol parsing, full-Xray verification thresholds, IPv6 evidence requirements, and Telegram delivery identity are unchanged.
+
 ## Post-release maintenance — 2026-12-24
 
 ### Worker consistency and source diagnostics

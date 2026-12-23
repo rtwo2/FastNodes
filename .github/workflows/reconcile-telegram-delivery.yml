@@ -1,0 +1,162 @@
+name: Reconcile confirmed Telegram delivery
+
+on:
+  workflow_dispatch:
+    inputs:
+      collection_run_id:
+        description: "Collection run whose Telegram messages were confirmed but state persistence failed"
+        type: string
+        required: true
+      expected_new_messages:
+        description: "Exact count of newly confirmed Telegram messages from that run"
+        type: number
+        required: true
+        default: 6
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  reconcile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout recovery tools with Telegram state owner token
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          # The owner-issued PAT is required to update the owner-protected telegram-state branch.
+          token: ${{ secrets.TELEGRAM_STATE_TOKEN }}
+
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.x"
+
+      - name: Identify the exact queued immutable snapshot
+        id: snapshot
+        env:
+          COLLECTION_RUN_ID: ${{ inputs.collection_run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$COLLECTION_RUN_ID" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::collection_run_id must be a positive numeric GitHub Actions run ID."
+            exit 1
+          fi
+
+          git fetch --no-tags origin refs/heads/telegram-state:refs/remotes/origin/telegram-state
+          QUEUE_FILE="state/telegram-pending-collections-v1.txt"
+          STATE_FILE="state/telegram-posted-config-messages-v2.sha256"
+          mkdir -p state
+          git checkout refs/remotes/origin/telegram-state -- "$QUEUE_FILE" "$STATE_FILE"
+
+          mapfile -t MATCHES < <(awk -F: -v run="$COLLECTION_RUN_ID" '$1 == run { print }' "$QUEUE_FILE")
+          if [[ "${#MATCHES[@]}" -ne 1 ]]; then
+            echo "::error::Expected exactly one queued snapshot for run $COLLECTION_RUN_ID; found ${#MATCHES[@]}."
+            exit 1
+          fi
+
+          QUEUE_ENTRY="${MATCHES[0]}"
+          if [[ ! "$QUEUE_ENTRY" =~ ^[1-9][0-9]*:[1-9][0-9]*:[0-9a-f]{40}$ ]]; then
+            echo "::error::Queued snapshot entry is malformed."
+            exit 1
+          fi
+          IFS=: read -r _ RUN_ATTEMPT _ <<< "$QUEUE_ENTRY"
+          echo "queue_entry=$QUEUE_ENTRY" >> "$GITHUB_OUTPUT"
+          echo "run_attempt=$RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
+      - name: Download the immutable Telegram artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          COLLECTION_RUN_ID: ${{ inputs.collection_run_id }}
+          RUN_ATTEMPT: ${{ steps.snapshot.outputs.run_attempt }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          SNAPSHOT_DIR="$RUNNER_TEMP/telegram-recovery-snapshot"
+          mkdir -p "$SNAPSHOT_DIR"
+          gh run download "$COLLECTION_RUN_ID" --repo "$REPOSITORY" \
+            --name "fastnodes-telegram-snapshot-$RUN_ATTEMPT" \
+            --dir "$SNAPSHOT_DIR"
+          echo "SNAPSHOT_DIR=$SNAPSHOT_DIR" >> "$GITHUB_ENV"
+
+      - name: Validate the immutable snapshot against its queued manifest
+        env:
+          QUEUE_ENTRY: ${{ steps.snapshot.outputs.queue_entry }}
+        run: |
+          set -euo pipefail
+          python3 scripts/telegram_queue.py validate-manifest \
+            --manifest "$SNAPSHOT_DIR/manifest.json" \
+            --snapshot-root "$SNAPSHOT_DIR" \
+            --entry "$QUEUE_ENTRY"
+
+      - name: Reconcile confirmed deliveries and remove only this queue entry
+        env:
+          QUEUE_ENTRY: ${{ steps.snapshot.outputs.queue_entry }}
+          EXPECTED_NEW_MESSAGES: ${{ inputs.expected_new_messages }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          STATE_BRANCH="telegram-state"
+          STATE_FILE="state/telegram-posted-config-messages-v2.sha256"
+          QUEUE_FILE="state/telegram-pending-collections-v1.txt"
+          PROCESSED_FILE="$RUNNER_TEMP/telegram-reconciled-entry.txt"
+          WORKTREE="$RUNNER_TEMP/fastnodes-telegram-recovery-worktree"
+          MARKER_FILE="state/telegram-reconciled-deliveries-v1.txt"
+
+          if [[ ! "$EXPECTED_NEW_MESSAGES" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::expected_new_messages must be a positive integer."
+            exit 1
+          fi
+          printf '%s\n' "$QUEUE_ENTRY" > "$PROCESSED_FILE"
+
+          git fetch --no-tags origin "refs/heads/$STATE_BRANCH:refs/remotes/origin/$STATE_BRANCH"
+          git worktree add --detach "$WORKTREE" "refs/remotes/origin/$STATE_BRANCH"
+          trap 'git worktree remove --force "$WORKTREE" >/dev/null 2>&1 || true' EXIT
+
+          for attempt in 1 2 3 4 5; do
+            if [[ "$attempt" -gt 1 ]]; then
+              git -C "$WORKTREE" fetch --no-tags origin "refs/heads/$STATE_BRANCH:refs/remotes/origin/$STATE_BRANCH"
+              git -C "$WORKTREE" reset --hard "refs/remotes/origin/$STATE_BRANCH"
+            fi
+
+            mkdir -p "$WORKTREE/state"
+            MARKER="${QUEUE_ENTRY}:${EXPECTED_NEW_MESSAGES}"
+            if ! grep -Fxq "$MARKER" "$WORKTREE/$MARKER_FILE" 2>/dev/null; then
+              python3 scripts/reconcile_telegram_delivery.py \
+                --verified "$SNAPSHOT_DIR/verified.txt" \
+                --state "$WORKTREE/$STATE_FILE" \
+                --expected-new-count "$EXPECTED_NEW_MESSAGES"
+              printf '%s\n' "$MARKER" >> "$WORKTREE/$MARKER_FILE"
+            else
+              echo "This exact snapshot reconciliation is already recorded; no messages will be sent."
+            fi
+
+            QUEUE_TMP="$WORKTREE/$QUEUE_FILE.remaining"
+            python3 scripts/telegram_queue.py remove-processed \
+              --queue "$WORKTREE/$QUEUE_FILE" \
+              --processed "$PROCESSED_FILE" \
+              --output "$QUEUE_TMP"
+            mv "$QUEUE_TMP" "$WORKTREE/$QUEUE_FILE"
+
+            git -C "$WORKTREE" add -f "$STATE_FILE" "$QUEUE_FILE" "$MARKER_FILE"
+            if git -C "$WORKTREE" diff --cached --quiet; then
+              echo "Telegram recovery state is already current."
+              exit 0
+            fi
+
+            git -C "$WORKTREE" config user.name "GitHub Actions"
+            git -C "$WORKTREE" config user.email "actions@github.com"
+            git -C "$WORKTREE" commit -m "Reconcile confirmed Telegram delivery state for run ${{ inputs.collection_run_id }}"
+            if git -C "$WORKTREE" push origin "HEAD:refs/heads/$STATE_BRANCH"; then
+              echo "Confirmed Telegram delivery ledger reconciled and queue entry removed."
+              exit 0
+            fi
+            echo "Telegram state changed concurrently; refreshing and reapplying ($attempt/5)."
+          done
+
+          echo "::error::Could not reconcile Telegram state after five fast-forward-only retries."
+          exit 1

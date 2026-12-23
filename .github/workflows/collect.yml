@@ -201,9 +201,8 @@ jobs:
               # Source order is not re-ranked here. The first configured source remains winner.
               # scripts/check_source_list.py still blocks duplicate raw-file aliases.
               # Normalized endpoint-auth deduplication and WireGuard behavior are unchanged.
-              # Active inventory after this reviewed cleanup: 778 URLs.
-              https://raw.githubusercontent.com/sevcator/5ubscrpt10n/main/protocols/vl.txt
-              https://github.com/nikita29a/FreeProxyList/raw/refs/heads/main/mirror/20.txt
+              # Active inventory after this source review: 776 URLs.
+                            https://github.com/nikita29a/FreeProxyList/raw/refs/heads/main/mirror/20.txt
               https://raw.githubusercontent.com/pie-with-jam/5ubscrpt10n-Reborn/main/protocols/tr.txt
               https://raw.githubusercontent.com/Leon406/SubCrawler/master/sub/share/vless
               https://raw.githubusercontent.com/happ-tmn/happ-tmn-subscriptions/main/sub/all.txt
@@ -975,6 +974,11 @@ jobs:
               https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub100.txt
               https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub74.txt
               https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub153.txt
+              # 2026-12-24 reviewed additions; appended to preserve all existing source winners.
+              https://raw.githubusercontent.com/Surfboardv2ray/Proxy-sorter/main/submerge/converted.txt
+              https://raw.githubusercontent.com/10ium/VpnClashFaCollector/main/sub/all/mixed.txt
+              https://raw.githubusercontent.com/amirkma/proxykma/main/mix.txt
+              https://raw.githubusercontent.com/ts-sf/fly/main/v2
       - name: Record current endpoint-auth node identity policy
         if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}
         shell: bash

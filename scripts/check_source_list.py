@@ -88,6 +88,21 @@ def find_alias_duplicates(urls: list[str]) -> dict[str, list[str]]:
     return {key: values for key, values in by_identity.items() if len(values) > 1}
 
 
+def validate_source_contract(urls: list[str], minimum_count: int = 0, required_in_order: list[str] | None = None) -> None:
+    if minimum_count < 0:
+        raise SourceListError("minimum source count cannot be negative")
+    if len(urls) < minimum_count:
+        raise SourceListError(f"source inventory is below the reviewed safety floor: {len(urls)} < {minimum_count}")
+    positions = []
+    for anchor in required_in_order or []:
+        try:
+            positions.append(urls.index(anchor))
+        except ValueError as exc:
+            raise SourceListError("required source anchor is missing: " + anchor) from exc
+    if positions != sorted(positions) or len(positions) != len(set(positions)):
+        raise SourceListError("required source anchors are no longer in the reviewed priority order")
+
+
 def self_test() -> None:
     cases = [
         (
@@ -141,12 +156,30 @@ def self_test() -> None:
     duplicates = find_alias_duplicates(fixture)
     if len(duplicates) != 1 or len(next(iter(duplicates.values()))) != 2:
         raise SourceListError("duplicate-detection regression")
-    print("Source-list URL canonicalization and alias self-tests passed.")
+    validate_source_contract(["first", "second", "third"], 3, ["first", "third"])
+    for anchors in (["third", "first"], ["first", "missing"]):
+        try:
+            validate_source_contract(["first", "second", "third"], 2, anchors)
+        except SourceListError:
+            pass
+        else:
+            raise SourceListError("ordered source-anchor regression")
+    try:
+        validate_source_contract(["first"], 2, [])
+    except SourceListError:
+        pass
+    else:
+        raise SourceListError("minimum source inventory floor regression")
+    print("Source-list URL canonicalization, inventory-floor and priority-anchor self-tests passed.")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workflow", type=pathlib.Path, default=pathlib.Path(".github/workflows/collect.yml"))
+    parser.add_argument("--minimum-count", type=int, default=0,
+                        help="fail if fewer than this many prioritized source URLs are configured")
+    parser.add_argument("--require-in-order", nargs="*", default=[],
+                        help="exact source URLs that must remain present in this relative priority order")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
 
@@ -156,6 +189,7 @@ def main() -> int:
         if not args.workflow.is_file():
             raise SourceListError(f"workflow file does not exist: {args.workflow}")
         urls = extract_source_urls(args.workflow.read_text(encoding="utf-8"))
+        validate_source_contract(urls, args.minimum_count, args.require_in_order)
         duplicates = find_alias_duplicates(urls)
         if duplicates:
             details = []

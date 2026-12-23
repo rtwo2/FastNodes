@@ -49,7 +49,19 @@ The publisher checkpoints both fingerprints after **each successful Telegram mes
 
 Posts are paced conservatively. Progress is written to the Actions log every 25 confirmed messages.
 
-The delivery ledger and pending queue are stored on the dedicated `telegram-state` branch. The ledger path is `state/telegram-posted-config-messages-v2.sha256`; the FIFO queue path is `state/telegram-pending-collections-v1.txt`. They are intentionally separate from the `outputs` branch: collection output publication and Telegram state updates therefore do not overwrite each other's changes. The all-time ledger has no application-level rolling entry limit; hashes from the old TXT/CSV document publishing are not used as message-delivery evidence. It fails closed when an existing ledger is empty, contains a malformed hash, or cannot be decoded as UTF-8, rather than silently forgetting an entry and risking a repeat post.
+The delivery ledger, pending queue, and reconciliation audit are stored on the dedicated
+`telegram-state` branch. The ledger path is
+`state/telegram-posted-config-messages-v2.sha256`; the FIFO queue path is
+`state/telegram-pending-collections-v1.txt`; the audit path is
+`state/telegram-reconciled-deliveries-v1.txt`. They are intentionally separate from the
+`outputs` branch: collection output publication and Telegram state updates therefore do
+not overwrite each other's changes.
+
+The branch retains an older full-repository snapshot for historical reasons. Current
+publishing code and workflows must always come from `main`; never run workflows from
+`telegram-state` or merge that branch into `main`. A future state-only cleanup must
+archive the existing branch first and preserve the three files and their commit history.
+ The all-time ledger has no application-level rolling entry limit; hashes from the old TXT/CSV document publishing are not used as message-delivery evidence. It fails closed when an existing ledger is empty, contains a malformed hash, or cannot be decoded as UTF-8, rather than silently forgetting an entry and risking a repeat post.
 
 GitHub Actions permits only one running and one pending run in a concurrency group, so multiple dispatch events are not themselves a reliable queue. The durable branch queue is the source of truth: each production collection appends its own immutable snapshot reference, the single drainer processes all entries visible when it starts, and any unprocessed entry stays queued. A new dispatch can be coalesced without losing snapshots because a later drainer reads the complete queue. Successfully completed entries are removed from the latest branch state with a retry that preserves collection entries enqueued concurrently. A failed or interrupted item remains queued; confirmed messages remain protected by the ledger when the item is retried.
 

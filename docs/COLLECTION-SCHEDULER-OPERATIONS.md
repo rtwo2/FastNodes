@@ -15,6 +15,14 @@ operating the collection scheduler.
 
 The scheduler identifies itself as `FastNodes-Collection-Scheduler/v1.1`, aligned with the FastNodes product release. The GitHub API compatibility date is a separate upstream API version.
 
+The canonical readable Worker source is
+[`cloudflare/collection-scheduler.mjs`](../cloudflare/collection-scheduler.mjs).
+A compiled/minified dashboard export should be treated as a deployment artifact, not
+as a second source of truth. The user-provided scheduler export was compared with this
+source and the scheduler tests; its lease, production-run inspection, retry budget and
+ambiguous-dispatch cooldown match the maintained implementation. No scheduler source
+change or redeployment is required by the 24 December review.
+
 The scheduler does not collect proxies itself. GitHub Actions continues to
 build, test, collect, validate, and publish the feeds.
 

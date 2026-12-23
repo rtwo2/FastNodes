@@ -3857,6 +3857,8 @@ internal static class Program
                 "HTTP 429 is retried after the server-provided Retry-After interval");
             Checks.That(result.Spool.ReadSourceLines(0).SequenceEqual(new[] { "recovered-node" }),
                 "a source that recovers after HTTP 429 contributes its extracted data");
+            Checks.Equal((int)HttpStatusCode.OK, result.Statistics[retryUrl].LastHttpStatusCode,
+                "source diagnostics preserve the final successful HTTP status after a retry");
         }
 
         const string missingUrl = "https://missing.example.net/nodes.txt";
@@ -3880,6 +3882,8 @@ internal static class Program
                 _ => 0,
                 permanentErrors.Add,
                 _ => { }).GetAwaiter().GetResult();
+            Checks.Equal((int)HttpStatusCode.NotFound, result.Statistics[missingUrl].LastHttpStatusCode,
+                "permanent source-fetch diagnostics preserve HTTP 404 for cross-run maintenance");
         }
 
         Checks.Equal(1, missingCalls,

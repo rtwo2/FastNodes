@@ -30,6 +30,41 @@ jobs:
           python-version: "3.x"
       - name: Verify unified FastNodes release version
         run: python3 scripts/check_release_version.py
+      - name: Verify production workflow maintenance contract
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          workflow = Path(".github/workflows/collect.yml").read_text(encoding="utf-8")
+          expected_download = "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2 (Node.js 24)"
+          if workflow.count(expected_download) != 1:
+              raise SystemExit("Production publisher must use the pinned download-artifact v8.0.2 Node.js 24 action")
+          if "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093" in workflow:
+              raise SystemExit("Deprecated download-artifact v4 pin remains")
+
+          urls = [line.strip() for line in workflow.splitlines() if line.strip().startswith(("https://", "http://"))]
+          if len(urls) != 773:
+              raise SystemExit(f"Expected 773 prioritized source URLs after the 23 December review, found {len(urls)}")
+          forbidden = (
+              "YawStar/Proxy-Hunter/main/configs/proxy_configs_tested.txt",
+              "F0rc3Run/F0rc3Run/refs/heads/main/Best-Results/proxies.txt",
+              "ShatakVPN/ConfigForge-V2Ray/main/configs/md/all.txt",
+              "ShatakVPN/ConfigForge-V2Ray/main/configs/tr/all.txt",
+              "asgharkapk/Sub-Config-Extractor/refs/heads/main/output_configs/clash/MatinGhanbari/v2ray-configs/subscriptions/filtered/subs/ss.txt.yaml",
+          )
+          for item in forbidden:
+              if item in workflow:
+                  raise SystemExit("Retired source path returned: " + item)
+          retained = (
+              "moneyfly1/collectSub/refs/heads/main/config_all_merged_nodes.txt",
+              "Kolandone/v2raycollector/refs/heads/main/ss.txt",
+              "Kolandone/v2raycollector/refs/heads/main/vless.txt",
+          )
+          for item in retained:
+              if item not in workflow:
+                  raise SystemExit("Historically productive intermittent source was removed: " + item)
+          print("Production workflow maintenance contract passed.")
+          PY
       - name: Test Telegram publisher and durable queue
         run: |
           python3 scripts/telegram_publish.py --self-test

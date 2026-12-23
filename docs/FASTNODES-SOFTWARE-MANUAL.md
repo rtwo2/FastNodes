@@ -5,7 +5,7 @@
 
 **A complete guide to the collector, verification pipeline, subscriptions, ranking, and maintenance**
 
-FastNodes release: **v1.1** · Reviewed 19 December 2026
+FastNodes release: **v1.1** · Reviewed 23 December 2026
 Main baseline: `fdf1b80764a4ca17f843c7be0185526b1d0eed17`
 Collector, edge Worker, and collection scheduler release markers are aligned to v1.1.
 [Repository](https://github.com/rtwo2/FastNodes) · [Subscriptions](https://github.com/rtwo2/FastNodes/tree/outputs/sub) · [Collection Actions](https://github.com/rtwo2/FastNodes/actions/workflows/collect.yml)
@@ -26,7 +26,7 @@ Collector, edge Worker, and collection scheduler release markers are aligned to 
 | Document | Software & Operations Manual |
 | FastNodes release | v1.1 |
 | Published format | Markdown source |
-| Last reviewed against source | 19 December 2026 |
+| Last reviewed against source | 23 December 2026 |
 | Main baseline | `fdf1b80764a4ca17f843c7be0185526b1d0eed17` |
 | Runtime | .NET 10 |
 | Primary automation | GitHub Actions |
@@ -367,9 +367,9 @@ The production workflow is named **Collect Proxies** and is defined in .github/w
 
 The workflow runs:
 
-- On a schedule at minute 17 of every hour.
-- On pushes to main that change files under ProxyCollector/.
 - On manual workflow dispatch.
+- On pushes to main that change files under ProxyCollector/.
+- Hourly production dispatch is performed by the separate Cloudflare scheduler, which checks every five minutes and uses a Durable Object lease plus GitHub run inspection. The five-minute Cron is a retry/check cadence, not a five-minute collection schedule.
 
 A change only to README.md, docs, scripts, or collect.yml does not match the collector's code-push path filter. Such a change is checked by the pull-request CI workflow; the next scheduled collection or a manual full run refreshes output data.
 
@@ -1007,16 +1007,16 @@ File: .github/workflows/collect.yml
 | Job timeout | 50 minutes |
 | .NET runtime | 10.x |
 | Xray version | 26.3.27, archive SHA-256 pinned |
-| Scheduled run | Minute 17 of every hour |
+| Scheduled run | Cloudflare scheduler: five-minute checks, hourly production target |
 | Source limit default | 0 (full production collection) |
 | Manual smoke-test choices | 5 or 10 sources |
-| Required permissions | contents: write for outputs publication |
+| Collection token permissions | contents: read; isolated publishers use dedicated FastNodes-scoped PATs |
 
 The Collect job has a 60-minute timeout. Its fetch and spool stages enforce aggregate
 limits as well as per-response limits; exceeding a hard source-spool ceiling fails the
 collection rather than allowing a partial source list to alter source-order winners.
 
-The collection workflow uses a concurrency group named collect. A new source-code push can cancel obsolete collection work. Scheduled and manual runs do not cancel an active collection run.
+The production workflow uses the collect concurrency group. A new collector-code push can cancel obsolete work; manual production runs do not cancel an active production run. Bounded smoke tests use isolated per-run groups.
 
 ## 15.2 Manual smoke tests versus production runs
 
@@ -1053,7 +1053,7 @@ Never commit the token, place it in a public Worker source file, or put it in a 
 
 ## 15.5 Publication permissions
 
-The collection workflow needs contents: write to publish the generated snapshot to outputs. The CI workflow for pull requests uses contents: read.
+The collection workflow's Collect job is read-only. PublishOutputs uses OUTPUTS_PUBLISH_TOKEN for the protected outputs branch, and DispatchTelegram uses TELEGRAM_STATE_TOKEN for the protected telegram-state branch and workflow dispatch. Their default GITHUB_TOKEN permissions remain read-only.
 
 Recommended repository settings are documented in [REPOSITORY-OPERATIONS.md](REPOSITORY-OPERATIONS.md). In particular:
 
@@ -1068,7 +1068,7 @@ Recommended repository settings are documented in [REPOSITORY-OPERATIONS.md](REP
 
 The Worker source in cloudflare/fastnodes-worker.js is versioned in this repository. The deployed Worker is an external Cloudflare resource and must be updated separately.
 
-Current checked-in edge Worker source: v1.1.
+Current checked-in edge Worker source: v1.1. During the 23 December production review the live service reported fastnodes-worker-v3.5.0; its positive TLS samples were deliberately not credited because the label does not match the repository-supported build. Do not change the expected label or replace the live Worker without a separate controlled deployment and SNI validation.
 
 ## 16.1 Request contract
 
@@ -1291,6 +1291,8 @@ This can be expected. TLS proves only that a TLS handshake completed. Xray also 
 Do not promote TLS-only success into verified.txt.
 
 ## 18.8 Edge verification is skipped
+
+A mismatched Worker build label is also an intentional no-credit condition, not a reason to weaken validation. On 23 December 2026 the deployed service reported fastnodes-worker-v3.5.0 while this repository expected fastnodes-worker-v1.1; positive TLS observations were retained as diagnostics but excluded from ranking.
 
 Check:
 

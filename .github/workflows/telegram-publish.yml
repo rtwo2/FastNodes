@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
   actions: read
 
 # Only one drainer publishes messages at a time. GitHub may coalesce pending
@@ -24,6 +24,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main
+          # The owner-issued PAT is required to bypass the owner-only telegram-state ruleset.
+          token: ${{ secrets.TELEGRAM_STATE_TOKEN }}
 
       - name: Setup Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7

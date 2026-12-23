@@ -31,7 +31,7 @@ jobs:
           # only in the two publishing jobs. GITHUB_TOKEN remains read-only.
           cat > /tmp/outputs-ruleset.json <<'JSON'
           {
-            "name": "FastNodes outputs branch — Actions publisher only",
+            "name": "FastNodes outputs branch — owner-only bypass",
             "target": "branch",
             "enforcement": "active",
             "bypass_actors": [
@@ -54,7 +54,7 @@ jobs:
 
           cat > /tmp/telegram-state-ruleset.json <<'JSON'
           {
-            "name": "FastNodes telegram-state branch — Actions publisher only",
+            "name": "FastNodes telegram-state branch — owner-only bypass",
             "target": "branch",
             "enforcement": "active",
             "bypass_actors": [
@@ -91,6 +91,6 @@ jobs:
             fi
           }
 
-          upsert_ruleset "FastNodes outputs branch — Actions publisher only" /tmp/outputs-ruleset.json
-          upsert_ruleset "FastNodes telegram-state branch — Actions publisher only" /tmp/telegram-state-ruleset.json
+          upsert_ruleset "FastNodes outputs branch — owner-only bypass" /tmp/outputs-ruleset.json
+          upsert_ruleset "FastNodes telegram-state branch — owner-only bypass" /tmp/telegram-state-ruleset.json
           echo "Applied owner-bypass rulesets. Only owner-authorized credentials can update generated branches; outputs publication remains lease-guarded and telegram-state uses fast-forward-only pushes."

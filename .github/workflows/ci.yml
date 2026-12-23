@@ -107,8 +107,8 @@ jobs:
               raise SystemExit("Personal-account rulesets must use the repository owner User bypass actor")
           if "actor_type\": \"Integration" in ruleset_workflow or "15368" in ruleset_workflow:
               raise SystemExit("Do not rely on the GitHub Actions Integration as a personal-repository ruleset bypass actor")
-          if "OUTPUTS_PUBLISH_TOKEN" not in ruleset_workflow and "TELEGRAM_STATE_TOKEN" not in ruleset_workflow:
-              raise SystemExit("Branch protection workflow must document the dedicated publishing credentials")
+          if "OUTPUTS_PUBLISH_TOKEN" not in workflow or "TELEGRAM_STATE_TOKEN" not in workflow:
+              raise SystemExit("Collection and publishing must use the dedicated outputs and Telegram PATs")
           if "continue-on-error: true" in dispatch_section:
               raise SystemExit("Telegram dispatch failures must remain visible in the collection workflow")
           if "gh workflow run telegram-publish.yml" not in dispatch_section:

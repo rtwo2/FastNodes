@@ -1,0 +1,63 @@
+name: Apply state branch protections
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  protect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require repository administration token
+        env:
+          GH_TOKEN: ${{ secrets.REPOSITORY_ADMIN_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN" || { echo "::error::Add REPOSITORY_ADMIN_TOKEN with Administration: write permission for this repository."; exit 1; }
+
+      - name: Protect outputs and telegram-state
+        env:
+          GH_TOKEN: ${{ secrets.REPOSITORY_ADMIN_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          cat > /tmp/outputs-protection.json <<'JSON'
+          {
+            "required_status_checks": null,
+            "enforce_admins": true,
+            "required_pull_request_reviews": null,
+            "restrictions": {
+              "users": [],
+              "teams": [],
+              "apps": ["github-actions"]
+            },
+            "allow_force_pushes": { "enabled": true },
+            "allow_deletions": { "enabled": false },
+            "required_linear_history": { "enabled": true }
+          }
+          JSON
+
+          cat > /tmp/telegram-state-protection.json <<'JSON'
+          {
+            "required_status_checks": null,
+            "enforce_admins": true,
+            "required_pull_request_reviews": null,
+            "restrictions": {
+              "users": [],
+              "teams": [],
+              "apps": ["github-actions"]
+            },
+            "allow_force_pushes": { "enabled": false },
+            "allow_deletions": { "enabled": false },
+            "required_linear_history": { "enabled": true }
+          }
+          JSON
+
+          gh api --method PUT "repos/$REPOSITORY/branches/outputs/protection" --input /tmp/outputs-protection.json
+          gh api --method PUT "repos/$REPOSITORY/branches/telegram-state/protection" --input /tmp/telegram-state-protection.json
+          echo "Applied GitHub Actions-only push restrictions. outputs permits the existing lease-guarded force-with-lease publisher; telegram-state remains fast-forward-only."

@@ -1,0 +1,21 @@
+# Deploy the existing dedicated scheduler Worker:
+# npx wrangler@4.176.2 deploy --config cloudflare/scheduler-wrangler.toml
+#
+# The existing GITHUB_TOKEN Worker secret is retained by deployments; never place
+# that token in this file. The Cron Trigger is managed as code in this config.
+
+name = "fastnodes-collection-scheduler"
+main = "collection-scheduler.mjs"
+compatibility_date = "2026-08-04"
+workers_dev = true
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+[[durable_objects.bindings]]
+name = "SCHEDULER_LEASE"
+class_name = "SchedulerLeaseDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SchedulerLeaseDO"]

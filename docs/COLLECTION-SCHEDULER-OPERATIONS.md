@@ -21,7 +21,11 @@ build, test, collect, validate, and publish the feeds.
 ## Cloudflare setup
 
 Create or use the dedicated Worker named **fastnodes-collection-scheduler**.
-Deploy the source from cloudflare/collection-scheduler.mjs.
+Deploy from the repository-managed configuration
+`cloudflare/scheduler-wrangler.toml`, which declares the Cron Trigger and the
+SQLite-backed `SchedulerLeaseDO` migration. Do not copy only the JavaScript
+file into the dashboard editor after this migration: the Durable Object
+binding and migration must be deployed with the Worker configuration.
 
 Add one Worker secret:
 
@@ -40,22 +44,33 @@ not trigger a collection.
 
 ## Cron Trigger
 
-After the GitHub schedule has been removed from collect.yml, configure this
-Cron Trigger on the collection scheduler Worker in the Cloudflare dashboard:
+The Cron Trigger is declared in `cloudflare/scheduler-wrangler.toml`:
 
     */5 * * * *
 
-Cloudflare Cron uses UTC. This runs a scheduler check every five minutes;
+Deploying the configuration applies the trigger. Cloudflare Cron uses UTC. This
+runs a scheduler check every five minutes;
 it does NOT run the proxy collection every five minutes. The worker distinguishes
 production and smoke-test workflow runs using their explicit GitHub run names.
 Smoke tests are never included in the production cadence/retry calculation.
 
-Do not add this Cron Trigger to the existing edge-verification Worker.
-Manage this dashboard-created trigger in the dashboard unless the deployment
-method is deliberately migrated to Wrangler. Do not add it to the edge
-Worker's cloudflare/wrangler.toml.
+Do not add this Cron Trigger to the existing edge-verification Worker. The
+scheduler configuration is separate from the edge Worker's
+`cloudflare/wrangler.toml`.
 
 ## Dispatch and duplicate protection
+
+Every scheduled invocation first claims a lease from the singleton
+`SchedulerLeaseDO`. The Durable Object serializes overlapping Cron invocations
+across Worker isolates. A claim expires after four minutes if the invocation
+crashes; ordinary skip/error paths release it immediately. After a successful
+GitHub dispatch, the Durable Object holds a four-minute cooldown to cover
+GitHub's workflow-run listing propagation window. The five-minute Cron
+cadence then gives the next check a fresh opportunity to observe the new run.
+
+The lease is a concurrency guard, not a replacement for the existing GitHub
+run inspection. GitHub run status, current-hour success checks and the three
+attempt budget remain authoritative.
 
 At each invocation the Worker:
 
@@ -125,3 +140,34 @@ the old schedule first.
 - If a collection is needed immediately, use GitHub Actions and manually
   dispatch Collect Proxies with source_limit 0. The scheduler will recognize
   that run and avoid dispatching another one in the same UTC hour.
+
+
+## Repository-managed deployment and permissions
+
+The GitHub workflow `.github/workflows/deploy-cloudflare-workers.yml` deploys
+the scheduler using pinned Wrangler 4.176.2. Configure:
+
+- Repository secret `CLOUDFLARE_API_TOKEN`: a Cloudflare Workers Editor token
+  scoped to the existing scheduler Worker (and the edge Worker only when that
+  optional deployment is selected).
+- Repository variable `CLOUDFLARE_ACCOUNT_ID`: the Cloudflare account ID.
+- Repository variable `CLOUDFLARE_EDGE_WORKER_NAME`: the exact existing
+  edge-Worker service name, only for an explicitly confirmed edge replacement.
+
+The existing Cloudflare `GITHUB_TOKEN` scheduler secret and edge Worker
+`AUTH` secret are not rewritten by the deployment workflow. The edge Worker
+deployment is disabled by default because recent collection logs reported a
+deployed `v3.5.0` label while the checked-in source expects `v1.1`; compare
+the live script before explicitly confirming replacement.
+
+The collection workflow now uses three permission scopes: read-only
+`Collect`, `contents: write` `PublishOutputs`, and the separately scoped
+`actions: write` + `contents: write` Telegram queue dispatcher. The generated
+snapshot is passed between jobs as a short-lived artifact; publication still
+uses the captured outputs-branch SHA and refuses to overwrite a newer output.
+
+The workflow `.github/workflows/apply-state-branch-protections.yml` applies
+GitHub Actions-only push restrictions to `outputs` and `telegram-state`.
+Run it after adding repository secret `REPOSITORY_ADMIN_TOKEN` with
+`Administration: write` on this repository. It keeps force-with-lease updates
+enabled only for `outputs`; `telegram-state` remains fast-forward-only.

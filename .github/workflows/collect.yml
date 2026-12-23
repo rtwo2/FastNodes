@@ -1205,6 +1205,13 @@ jobs:
           cp -a "${SNAPSHOT_DIR}/sub" "${GITHUB_WORKSPACE}/sub"
           cp -a "${SNAPSHOT_DIR}/state" "${GITHUB_WORKSPACE}/state"
           cp "${SNAPSHOT_DIR}/.fastnodes-output-base-sha" /tmp/fastnodes-output-base-sha
+          OUTPUT_BASE_SHA=$(cat /tmp/fastnodes-output-base-sha)
+          git fetch --no-tags origin refs/heads/outputs:refs/remotes/origin/outputs
+          CURRENT_OUTPUTS_SHA=$(git rev-parse refs/remotes/origin/outputs)
+          if [[ "$CURRENT_OUTPUTS_SHA" != "$OUTPUT_BASE_SHA" ]]; then
+            echo "::error::outputs changed while this collection was running; refusing to publish a stale snapshot. Rerun the collection."
+            exit 1
+          fi
 
       - name: Publish generated data to outputs branch
         id: publish_outputs

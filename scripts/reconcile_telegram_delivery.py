@@ -57,7 +57,6 @@ def reconcile_delivered_snapshot(
 
 def self_test() -> None:
     import csv
-    import hashlib
     import tempfile
 
     from telegram_publish import parse_config

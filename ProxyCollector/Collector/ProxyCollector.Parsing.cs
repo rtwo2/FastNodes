@@ -894,7 +894,7 @@ namespace ProxyCollector.Collector
         // Handles both real-world ss:// forms:
         //   SIP002 mixed:  ss://BASE64(method:password)@host:port?params#remark
         //   Legacy:        ss://BASE64(method:password@host:port)#remark
-        // v6.11 fixes: URL-safe base64 tolerated in the userinfo (was: any base64
+        // Parser compatibility: URL-safe base64 is tolerated in the userinfo (was: any base64
         // containing + or / from a URL-safe source failed to decode and the node was
         // silently dropped); IPv6 bracket literals stripped from Host so those nodes
         // get GeoIP lookups and land in ipv6_only.txt (was: bracketed host matched

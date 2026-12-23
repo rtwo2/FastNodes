@@ -10,7 +10,7 @@ namespace ProxyCollector.Configuration
     /// headers/comments, not URLs — inside the workflow's block scalar they're part of
     /// the string, so filtering happens here rather than in the YAML.
     ///
-    /// v6.11 additions:
+    /// Additional collector configuration options:
     ///  - github.com/{user}/{repo}/raw/{branch}/{path} URLs are normalized to their
     ///    canonical raw.githubusercontent.com form. Both forms serve the identical file,
     ///    so when a source list contains both spellings they were being fetched twice —

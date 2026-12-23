@@ -13,7 +13,7 @@ namespace ProxyCollector.Services;
 
 /// <summary>
 /// DNS outcome, separating AFFIRMATIVE death from inconclusive failure.
-/// The first v6.11 run tripped the circuit breaker at 47% "failures" because
+/// An earlier run tripped the circuit breaker at 47% "failures" because
 /// timeouts (likely resolver throttling under 100-way parallel load) were being
 /// counted as death alongside NXDOMAIN. Only NxDomain is affirmative.
 /// </summary>

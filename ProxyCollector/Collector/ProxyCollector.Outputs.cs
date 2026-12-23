@@ -84,7 +84,7 @@ namespace ProxyCollector.Collector
 
             Directory.CreateDirectory(stagingSub);
             var sub = stagingSub;
-            // v6.13.1: re-create the category dirs — the wipe patch above deleted the
+            // Re-create the category directories — the wipe patch above deleted the
             // old creation loop, and File.WriteAllLinesAsync never creates intermediate
             // directories, so the first protocols/vless.txt write crashed the run.
             foreach (var d in new[]

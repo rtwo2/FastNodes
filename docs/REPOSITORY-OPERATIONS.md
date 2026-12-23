@@ -205,3 +205,27 @@ The collection workflow installs and registers WARP on the ephemeral GitHub-host
 After that preflight, the normal Xray SOCKS-to-HTTPS `generate_204` test runs against proxy endpoints pinned to resolved IPv6 literals. Only a complete successful Xray round-trip can set `XrayVerifiedIpv6` and qualify a profile for `top_ipv6.txt`. WARP preflight success alone is never node evidence.
 
 The collector disconnects WARP in a `finally` block; the workflow also performs best-effort cleanup after the collector exits. Setup or connectivity failure is fail-soft: the IPv6 lane is skipped, the collection continues, and candidates remain in IPv6 discovery feeds. See [IPV6-VERIFICATION-WARP.md](IPV6-VERIFICATION-WARP.md) for the full design and troubleshooting notes.
+
+
+## Generated branch protections and workflow permissions
+
+- `Collect` has only `contents: read`. It uploads a short-lived generated
+  snapshot artifact and cannot push to either state branch.
+- `PublishOutputs` has `contents: write` and is the only job that may update
+  `outputs`. It compares against the exact captured outputs SHA and uses
+  `--force-with-lease`.
+- `DispatchTelegram` has `actions: write` to dispatch the publisher and
+  `contents: write` for the Telegram queue branch.
+- After setting `REPOSITORY_ADMIN_TOKEN` with repository Administration: write,
+  run `.github/workflows/apply-state-branch-protections.yml`. It creates
+  personal-repository-compatible rulesets that restrict direct updates to the
+  GitHub Actions integration. The `outputs` publisher needs force-with-lease;
+  the Telegram queue writer uses fast-forward-only pushes. The shared Actions
+  integration is the bypass actor for both, so a separate custom GitHub App
+  would be needed to make the non-force rule technically enforceable against
+  the Telegram publishing identity itself.
+- Deploy the collection scheduler with
+  `cloudflare/scheduler-wrangler.toml` so its Cron Trigger and SQLite-backed
+  Durable Object lease stay version-controlled. Use
+  `.github/workflows/deploy-cloudflare-workers.yml` after adding the
+  Cloudflare API token and account-ID variable.

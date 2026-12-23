@@ -6,7 +6,7 @@
 
 **This branch is the persistence store for Telegram publishing. It is not the development branch, production workflow branch, or public subscription branch.**
 
-FastNodes release **v1.1** · [Main repository](https://github.com/rtwo2/FastNodes) · [Telegram channel](https://t.me/fastnodes)
+**Release v1.1** · [Main repository](https://github.com/rtwo2/FastNodes) · [Telegram channel](https://t.me/fastnodes)
 
 </div>
 

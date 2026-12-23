@@ -26,17 +26,16 @@ jobs:
         run: |
           set -euo pipefail
 
-          # GitHub Actions' built-in token is issued by the GitHub Actions
-          # integration (app ID 15368). It is the only bypass actor so the
-          # collector/publisher workflows can update these generated branches.
-          # All human users and other integrations are denied direct updates.
+          # This is a personal-account repository. Use its owner as the sole
+          # ruleset bypass actor; fine-grained PATs issued by that owner are used
+          # only in the two publishing jobs. GITHUB_TOKEN remains read-only.
           cat > /tmp/outputs-ruleset.json <<'JSON'
           {
             "name": "FastNodes outputs branch — Actions publisher only",
             "target": "branch",
             "enforcement": "active",
             "bypass_actors": [
-              { "actor_id": 15368, "actor_type": "Integration", "bypass_mode": "always" }
+              { "actor_id": 86329230, "actor_type": "User", "bypass_mode": "always" }
             ],
             "conditions": {
               "ref_name": {
@@ -59,7 +58,7 @@ jobs:
             "target": "branch",
             "enforcement": "active",
             "bypass_actors": [
-              { "actor_id": 15368, "actor_type": "Integration", "bypass_mode": "always" }
+              { "actor_id": 86329230, "actor_type": "User", "bypass_mode": "always" }
             ],
             "conditions": {
               "ref_name": {
@@ -94,4 +93,4 @@ jobs:
 
           upsert_ruleset "FastNodes outputs branch — Actions publisher only" /tmp/outputs-ruleset.json
           upsert_ruleset "FastNodes telegram-state branch — Actions publisher only" /tmp/telegram-state-ruleset.json
-          echo "Applied repository rulesets. Only the GitHub Actions integration can update these generated branches; outputs publication remains lease-guarded and telegram-state remains fast-forward-only in its publisher workflow."
+          echo "Applied owner-bypass rulesets. Only owner-authorized credentials can update generated branches; outputs publication remains lease-guarded and telegram-state uses fast-forward-only pushes."

@@ -211,19 +211,23 @@ The collector disconnects WARP in a `finally` block; the workflow also performs 
 
 - `Collect` has only `contents: read`. It uploads a short-lived generated
   snapshot artifact and cannot push to either state branch.
-- `PublishOutputs` has `contents: write` and is the only job that may update
-  `outputs`. It compares against the exact captured outputs SHA and uses
-  `--force-with-lease`.
-- `DispatchTelegram` has `actions: write` to dispatch the publisher and
-  `contents: write` for the Telegram queue branch.
-- After setting `REPOSITORY_ADMIN_TOKEN` with repository Administration: write,
-  run `.github/workflows/apply-state-branch-protections.yml`. It creates
-  personal-repository-compatible rulesets that restrict direct updates to the
-  GitHub Actions integration. The `outputs` publisher needs force-with-lease;
-  the Telegram queue writer uses fast-forward-only pushes. The shared Actions
-  integration is the bypass actor for both, so a separate custom GitHub App
-  would be needed to make the non-force rule technically enforceable against
-  the Telegram publishing identity itself.
+- `PublishOutputs` keeps its `GITHUB_TOKEN` at `contents: read` and uses
+  the owner-issued `OUTPUTS_PUBLISH_TOKEN` (Contents: read/write, FastNodes
+  only) for the lease-guarded `outputs` push.
+- `DispatchTelegram` keeps its `GITHUB_TOKEN` at Actions/Contents: read and
+  uses the owner-issued `TELEGRAM_STATE_TOKEN` (Contents and Actions:
+  read/write, FastNodes only) for the fast-forward `telegram-state` push and
+  workflow dispatch.
+- Add repository secret `REPOSITORY_ADMIN_TOKEN` (Administration: write,
+  FastNodes only), then run
+  `.github/workflows/apply-state-branch-protections.yml`. Its rulesets use the
+  repository owner User as the only bypass actor, compatible with this
+  personal-account repository. These credentials must be created by the owner
+  in GitHub Settings and must never be pasted into chat.
+- The owner identity can technically bypass both rulesets. The automated queue
+  publisher itself issues only fast-forward pushes; a separate custom GitHub
+  App identity would be needed to make that restriction cryptographically
+  distinct from the outputs publisher identity.
 - Deploy the collection scheduler with
   `cloudflare/scheduler-wrangler.toml` so its Cron Trigger and SQLite-backed
   Durable Object lease stay version-controlled. Use

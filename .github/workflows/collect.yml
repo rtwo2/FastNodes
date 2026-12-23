@@ -1179,7 +1179,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
-      contents: write
+      actions: read
+      contents: read
     outputs:
       outputs_sha: ${{ steps.publish_outputs.outputs.outputs_sha }}
     steps:
@@ -1187,6 +1188,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main
+          token: ${{ secrets.OUTPUTS_PUBLISH_TOKEN }}
 
       - name: Download generated snapshot
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -1304,13 +1306,14 @@ jobs:
     if: ${{ needs.Collect.result == 'success' && needs.PublishOutputs.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.source_limit == '0') }}
     runs-on: ubuntu-24.04
     permissions:
-      actions: write
-      contents: write
+      actions: read
+      contents: read
     steps:
       - name: Checkout publisher workflow revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main
+          token: ${{ secrets.TELEGRAM_STATE_TOKEN }}
 
       - name: Enqueue immutable collection snapshot
         env:
@@ -1362,7 +1365,7 @@ jobs:
 
       - name: Start the independent Telegram queue drainer
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.TELEGRAM_STATE_TOKEN }}
           REPOSITORY: ${{ github.repository }}
         shell: bash
         run: |

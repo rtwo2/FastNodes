@@ -166,19 +166,19 @@ deployment is disabled by default because recent collection logs reported a
 deployed `v3.5.0` label while the checked-in source expects `v1.1`; compare
 the live script before explicitly confirming replacement.
 
-The collection workflow now uses three permission scopes: read-only
-`Collect`, `contents: write` `PublishOutputs`, and the separately scoped
-`actions: write` + `contents: write` Telegram queue dispatcher. The generated
-snapshot is passed between jobs as a short-lived artifact; publication still
-uses the captured outputs-branch SHA and refuses to overwrite a newer output.
+The collection workflow uses least-privilege job permissions. `Collect`
+has read-only `contents`; `PublishOutputs` and `DispatchTelegram` retain
+read-only GITHUB_TOKEN permissions and use distinct fine-grained owner PATs for
+their branch writes.
 
-The workflow `.github/workflows/apply-state-branch-protections.yml` applies
-repository rulesets (rather than classic branch-protection restrictions, which
-do not support app/user/team push allowlists on personal-account repositories).
-Run it after adding repository secret `REPOSITORY_ADMIN_TOKEN` with
-`Administration: write` on this repository. The rulesets permit updates only
-from the GitHub Actions integration. The output publisher uses the existing
-captured-SHA `--force-with-lease` check. The Telegram queue writer uses a normal
-fast-forward push and never requests a force update. Because both workflows use
-the same GitHub Actions integration, that integration is a ruleset bypass actor;
-the ruleset cannot distinguish the two individual workflows' force-push rights.
+Add these repository secrets (resource access limited to FastNodes):
+- `OUTPUTS_PUBLISH_TOKEN`: Contents read/write only.
+- `TELEGRAM_STATE_TOKEN`: Contents read/write and Actions read/write.
+- `REPOSITORY_ADMIN_TOKEN`: Administration read/write, used only by the
+  ruleset setup workflow.
+
+The ruleset workflow uses the repository owner's User identity as the only
+bypass actor, which is supported on personal-account repositories. The
+outputs publisher's PAT uses force-with-lease and the Telegram queue PAT uses
+fast-forward-only pushes. The owner can still bypass both rulesets; the code
+path for Telegram itself does not request force updates.

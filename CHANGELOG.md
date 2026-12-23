@@ -89,3 +89,9 @@ Notable FastNodes changes are recorded here. Unified product versioning starts a
 - Split read-only collection from the write-enabled outputs publisher; pass the validated snapshot through a short-lived artifact and recheck the captured outputs SHA before publication.
 - Add a repository-managed Cloudflare scheduler deployment configuration and manual Worker deployment workflow.
 - Add idempotent personal-repository ruleset automation for the generated `outputs` and `telegram-state` branches.
+
+
+### Fine-grained publishing credentials — 23 December 2026
+- Keep the collector, outputs publisher, and Telegram queue dispatcher's GITHUB_TOKEN permissions read-only.
+- Use separate FastNodes-only owner PATs for outputs publishing and Telegram queue/Actions dispatch.
+- Use the repository owner's User identity as the sole bypass actor in personal-account branch rulesets; document the limits of shared owner bypass.

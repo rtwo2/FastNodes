@@ -184,7 +184,7 @@ jobs:
               # A further 24 paths were removed after the complete #1540 14-snapshot review.
               # One separate path with 14/14 extracted-but-rejected snapshots was also removed on 2026-12-22.
               # All 13 affected GitHub upstream repositories retain at least one sibling source path.
-              # Current inventory: 786 active; every retained URL keeps its previous relative order.
+              # Inventory before this refresh: 773 active URLs; existing source order is preserved.
               # Retire only feeds with at least 14 snapshots, at least one observed advertised profile,
               # and exactly zero average first-winner contributions AND zero independent
               # cross-source-group corroborations across the full history window.
@@ -201,8 +201,7 @@ jobs:
               # Source order is not re-ranked here. The first configured source remains winner.
               # scripts/check_source_list.py still blocks duplicate raw-file aliases.
               # Normalized endpoint-auth deduplication and WireGuard behavior are unchanged.
-              # Active inventory after this reviewed cleanup: 778 URLs.
-              https://raw.githubusercontent.com/sevcator/5ubscrpt10n/main/protocols/vl.txt
+              # Updated inventory after this refresh: 778 URLs (one removed, six appended).
               https://github.com/nikita29a/FreeProxyList/raw/refs/heads/main/mirror/20.txt
               https://raw.githubusercontent.com/pie-with-jam/5ubscrpt10n-Reborn/main/protocols/tr.txt
               https://raw.githubusercontent.com/Leon406/SubCrawler/master/sub/share/vless
@@ -975,6 +974,13 @@ jobs:
               https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub100.txt
               https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub74.txt
               https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub153.txt
+              # Reviewed 2026-12-24: append fresh, parser-compatible feeds after all existing priorities.
+              https://raw.githubusercontent.com/MhdiTaheri/V2rayCollector/main/sub/vless
+              https://raw.githubusercontent.com/MhdiTaheri/V2rayCollector/main/sub/vmess
+              https://raw.githubusercontent.com/MhdiTaheri/V2rayCollector/main/sub/trojan
+              https://raw.githubusercontent.com/MhdiTaheri/V2rayCollector/main/sub/ss
+              https://raw.githubusercontent.com/mosapase/v2ray-sub/refs/heads/main/sub.txt
+              https://raw.githubusercontent.com/ts-sf/fly/main/v2
       - name: Record current endpoint-auth node identity policy
         if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}
         shell: bash

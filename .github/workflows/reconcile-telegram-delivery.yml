@@ -126,14 +126,14 @@ jobs:
 
             mkdir -p "$WORKTREE/state"
             MARKER="${QUEUE_ENTRY}:${EXPECTED_NEW_MESSAGES}"
+            # Recheck the ledger on every attempt. This is idempotent when all
+            # expected hashes are already present and repairs a lost push response.
+            python3 scripts/reconcile_telegram_delivery.py \
+              --verified "$SNAPSHOT_DIR/verified.txt" \
+              --state "$WORKTREE/$STATE_FILE" \
+              --expected-new-count "$EXPECTED_NEW_MESSAGES"
             if ! grep -Fxq "$MARKER" "$WORKTREE/$MARKER_FILE" 2>/dev/null; then
-              python3 scripts/reconcile_telegram_delivery.py \
-                --verified "$SNAPSHOT_DIR/verified.txt" \
-                --state "$WORKTREE/$STATE_FILE" \
-                --expected-new-count "$EXPECTED_NEW_MESSAGES"
               printf '%s\n' "$MARKER" >> "$WORKTREE/$MARKER_FILE"
-            else
-              echo "This exact snapshot reconciliation is already recorded; no messages will be sent."
             fi
 
             QUEUE_TMP="$WORKTREE/$QUEUE_FILE.remaining"

@@ -101,6 +101,14 @@ jobs:
               raise SystemExit("The Telegram dispatch GITHUB_TOKEN must not receive repository write permissions")
           if "secrets.TELEGRAM_STATE_TOKEN" not in dispatch_section or "GH_TOKEN: ${{ secrets.TELEGRAM_STATE_TOKEN }}" not in dispatch_section:
               raise SystemExit("Telegram queue and workflow dispatch must use TELEGRAM_STATE_TOKEN")
+
+          ruleset_workflow = Path(".github/workflows/apply-state-branch-protections.yml").read_text(encoding="utf-8")
+          if '"actor_id": 86329230, "actor_type": "User"' not in ruleset_workflow:
+              raise SystemExit("Personal-account rulesets must use the repository owner User bypass actor")
+          if "actor_type\": \"Integration" in ruleset_workflow or "15368" in ruleset_workflow:
+              raise SystemExit("Do not rely on the GitHub Actions Integration as a personal-repository ruleset bypass actor")
+          if "OUTPUTS_PUBLISH_TOKEN" not in ruleset_workflow and "TELEGRAM_STATE_TOKEN" not in ruleset_workflow:
+              raise SystemExit("Branch protection workflow must document the dedicated publishing credentials")
           if "continue-on-error: true" in dispatch_section:
               raise SystemExit("Telegram dispatch failures must remain visible in the collection workflow")
           if "gh workflow run telegram-publish.yml" not in dispatch_section:

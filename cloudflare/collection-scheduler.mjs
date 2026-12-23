@@ -202,7 +202,7 @@ export function createFastNodesCollectionScheduler(options = {}) {
       return { status: "skipped-lease-busy", retryAfterMs: claim?.retryAfterMs ?? null, utcHour: hourLabel };
     }
 
-    let dispatchAccepted = false;
+    let dispatchMayHaveBeenAccepted = false;
     try {
       logger.log(
       "[FastNodes] Scheduler check. UTC hour: " + hourLabel +
@@ -284,6 +284,12 @@ export function createFastNodesCollectionScheduler(options = {}) {
       };
     }
 
+    // Set this before sending the request: a connection reset can happen after
+    // GitHub accepted the dispatch but before this Worker received its response.
+    // In that ambiguous case retain the cooldown instead of releasing the lease
+    // and risking a duplicate collection.
+    dispatchMayHaveBeenAccepted = true;
+
     // source_limit=0 is the full production collection and publication path.
     await githubRequest(
       fetchImpl,
@@ -304,7 +310,6 @@ export function createFastNodesCollectionScheduler(options = {}) {
       }
     );
 
-    dispatchAccepted = true;
     const attempt = attemptsUsed + 1;
     const status = attemptsUsed > 0 ? "retry-dispatched" : "dispatched";
     logger.log(
@@ -323,13 +328,13 @@ export function createFastNodesCollectionScheduler(options = {}) {
     } finally {
       try {
         await leaseStub.fetch("https://scheduler-lease/" +
-          (dispatchAccepted ? "complete" : "release"), {
+          (dispatchMayHaveBeenAccepted ? "complete" : "release"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            action: dispatchAccepted ? "complete" : "release",
+            action: dispatchMayHaveBeenAccepted ? "complete" : "release",
             token: leaseToken,
-            nowMs: currentTime.getTime(),
+            nowMs: new Date(now()).getTime(),
             cooldownMs: dispatchCooldownMs
           })
         });

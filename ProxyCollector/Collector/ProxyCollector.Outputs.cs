@@ -1837,7 +1837,7 @@ namespace ProxyCollector.Collector
             return (ipv4, ipv6);
         }
 
-        // ====================== WIREGUARD CONF DECODER ======================
+        // ====================== WIREGUARD CONF DECODER (v6.16) ======================
         // WireGuard has NO standard share-link format — the official app only
         // imports .conf files, and wireguard:// URIs are unrecognized by every
         // major client. This extracts the parameters from whatever the source published.

@@ -320,6 +320,25 @@ test("dispatch requests a full production collection on main", async () => {
   });
 });
 
+test("an ambiguous dispatch response retains the lease cooldown", async () => {
+  let postCount = 0;
+  const scheduler = createScheduler(async (url, options = {}) => {
+    if (options.method === "POST") {
+      postCount++;
+      throw new Error("connection reset after dispatch acceptance");
+    }
+    return jsonResponse({ workflow_runs: [] });
+  });
+
+  await assert.rejects(
+    scheduler.scheduled(controller(), { GITHUB_TOKEN: "test-token" }),
+    /connection reset after dispatch acceptance/
+  );
+  const next = await scheduler.scheduled(controller(), { GITHUB_TOKEN: "test-token" });
+  assert.equal(next.status, "skipped-lease-busy");
+  assert.equal(postCount, 1);
+});
+
 test("GitHub API errors fail the scheduled invocation instead of being treated as success", async () => {
   const scheduler = createScheduler(async () =>
     jsonResponse({ message: "Bad credentials" }, 401)

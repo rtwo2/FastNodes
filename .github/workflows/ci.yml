@@ -78,8 +78,19 @@ jobs:
 
           publish_at = workflow.index(required[0])
           telegram_at = workflow.index("  DispatchTelegram:")
-          if publish_at >= telegram_at:
+          collect_at = workflow.index("  Collect:")
+          publish_job_at = workflow.index("  PublishOutputs:")
+          if publish_at >= telegram_at or publish_job_at >= telegram_at:
               raise SystemExit("Output publication must precede Telegram dispatch")
+
+          collect_job = workflow[collect_at:publish_job_at]
+          publish_job = workflow[publish_job_at:telegram_at]
+          if "contents: read" not in collect_job or "contents: write" in collect_job or "git push" in collect_job:
+              raise SystemExit("The source collection job must remain read-only and must not push branches")
+          if "contents: write" not in publish_job or "actions: write" in publish_job:
+              raise SystemExit("Only the isolated output publisher may receive contents: write")
+          if "actions/download-artifact@" not in publish_job or "include-hidden-files: true" not in collect_job:
+              raise SystemExit("The generated snapshot handoff must preserve the captured base SHA, including its hidden marker file")
 
           dispatch_section = workflow[telegram_at:]
           if "continue-on-error: true" in dispatch_section:

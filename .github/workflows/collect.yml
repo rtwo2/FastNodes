@@ -1169,6 +1169,7 @@ jobs:
             .fastnodes-output-base-sha
           if-no-files-found: error
           compression-level: 0
+          include-hidden-files: true
           retention-days: 1
 
   PublishOutputs:

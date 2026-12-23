@@ -95,6 +95,7 @@ jobs:
 
       - name: Reconcile confirmed deliveries and remove only this queue entry
         env:
+          COLLECTION_RUN_ID: ${{ inputs.collection_run_id }}
           QUEUE_ENTRY: ${{ steps.snapshot.outputs.queue_entry }}
           EXPECTED_NEW_MESSAGES: ${{ inputs.expected_new_messages }}
         shell: bash
@@ -150,7 +151,7 @@ jobs:
 
             git -C "$WORKTREE" config user.name "GitHub Actions"
             git -C "$WORKTREE" config user.email "actions@github.com"
-            git -C "$WORKTREE" commit -m "Reconcile confirmed Telegram delivery state for run ${{ inputs.collection_run_id }}"
+            git -C "$WORKTREE" commit -m "Reconcile confirmed Telegram delivery state for run $COLLECTION_RUN_ID"
             if git -C "$WORKTREE" push origin "HEAD:refs/heads/$STATE_BRANCH"; then
               echo "Confirmed Telegram delivery ledger reconciled and queue entry removed."
               exit 0

@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 
 MIB = 1024 * 1024
 MAX_FILE_BYTES = 90 * MIB  # Below GitHub's 100 MiB per-file hard limit.
+MAX_TREE_BYTES = 1024 * MIB  # One-GiB aggregate output-tree ceiling, with headroom above current snapshots.
 MIN_EVERYTHING_LINES = 10_000
 MIN_TOP_LINES = 100
 MIN_RETAINED = 0.65
@@ -82,7 +83,8 @@ def over_limit_files(files: dict, maximum: int = MAX_FILE_BYTES) -> list[tuple[s
 
 def evaluate(root: pathlib.Path, baseline: dict | None = None,
              maximum: int = MAX_FILE_BYTES,
-             identity_version: str | None = None) -> tuple[dict, list[str]]:
+             identity_version: str | None = None,
+             maximum_tree_bytes: int = MAX_TREE_BYTES) -> tuple[dict, list[str]]:
     current = inspect_tree(root)
     files = current["files"]
     previous = (baseline or {}).get("files", {})
@@ -97,6 +99,13 @@ def evaluate(root: pathlib.Path, baseline: dict | None = None,
     errors, warnings = [], []
     for name, size in over_limit_files(files, maximum):
         errors.append(f"{name} is {size / MIB:.1f} MiB, over {maximum / MIB:.1f} MiB file ceiling")
+    if maximum_tree_bytes <= 0:
+        raise ValueError("maximum_tree_bytes must be positive")
+    if current["total_bytes"] > maximum_tree_bytes:
+        errors.append(
+            f"output tree is {current['total_bytes'] / MIB:.1f} MiB, "
+            f"over the {maximum_tree_bytes / MIB:.1f} MiB aggregate ceiling"
+        )
 
     everything = files.get("everything.txt")
     top = files.get("top.txt")
@@ -130,9 +139,9 @@ def evaluate(root: pathlib.Path, baseline: dict | None = None,
         )
 
     old_total = int((baseline or {}).get("total_bytes", 0) or 0)
-    if old_total and current["total_bytes"] > old_total * 1.5 and current["total_bytes"] - old_total > 100 * MIB:
+    if old_total and current["total_bytes"] > old_total * 1.25 and current["total_bytes"] - old_total > 32 * MIB:
         warnings.append(f"output tree grew sharply: {old_total / MIB:.1f} -> "
-                        f"{current['total_bytes'] / MIB:.1f} MiB; check source duplication")
+                        f"{current['total_bytes'] / MIB:.1f} MiB; check source duplication and category expansion")
 
     deltas = []
     for name, item in files.items():
@@ -217,16 +226,14 @@ def evaluate(root: pathlib.Path, baseline: dict | None = None,
     # Protocol-family feeds live under protocols/ and may be split into
     # numbered chunks. Track their aggregate counts independently so a healthy
     # master catalogue cannot hide a disappearing protocol family.
-    protocol_names = sorted({
-        pathlib.PurePosixPath(path).name
+    protocol_bases = sorted({
+        re.sub(r"_part[0-9]+$", "", pathlib.PurePosixPath(path).stem)
         for path in set(files) | set(previous)
         if path.startswith("protocols/") and
         re.fullmatch(r"[a-z0-9_-]+(?:_part[0-9]+)?\.txt", pathlib.PurePosixPath(path).name)
     })
     protocol_contraction = {}
-    for filename in protocol_names:
-        stem = pathlib.PurePosixPath(filename).stem
-        base = re.sub(r"_part[0-9]+$", "", stem)
+    for base in protocol_bases:
         canonical = f"protocols/{base}.txt"
         pattern = re.compile(rf"protocols/{re.escape(base)}_part[0-9]+\.txt")
         current_count = sum(
@@ -268,7 +275,8 @@ def evaluate(root: pathlib.Path, baseline: dict | None = None,
     report = {
         "schema_version": 1, "generated_at": datetime.now(timezone.utc).isoformat(),
         "baseline_captured_at": (baseline or {}).get("captured_at"),
-        "limits": {"max_file_bytes": maximum, "min_everything_lines": MIN_EVERYTHING_LINES,
+        "limits": {"max_file_bytes": maximum, "max_tree_bytes": maximum_tree_bytes,
+                   "min_everything_lines": MIN_EVERYTHING_LINES,
                    "min_top_lines": MIN_TOP_LINES, "minimum_everything_retained_fraction": MIN_RETAINED,
                    "identity_migration_minimum_everything_retained_fraction": MIN_IDENTITY_MIGRATION_RETAINED,
                    "category_regression_warning_retained_fraction": CATEGORY_WARNING_RETAINED},
@@ -316,7 +324,12 @@ def self_test() -> None:
         assert report["outputs"]["everything.txt"]["lines"] == 20_000
         assert report["protocol_family_contraction"]["vless"]["previous_lines"] == 350
         assert report["protocol_family_contraction"]["vless"]["current_lines"] == 120
-        assert any("protocol family vless dropped sharply" in warning for warning in report["warnings"])
+        protocol_warnings = [warning for warning in report["warnings"]
+                             if "protocol family vless dropped sharply" in warning]
+        assert len(protocol_warnings) == 1, protocol_warnings
+
+        _, tree_limit_errors = evaluate(root, baseline, maximum_tree_bytes=1)
+        assert any("aggregate ceiling" in error for error in tree_limit_errors), tree_limit_errors
 
         legacy_baseline = dict(baseline)
         legacy_baseline["identity_version"] = LEGACY_IDENTITY_VERSION

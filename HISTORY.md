@@ -155,3 +155,14 @@ The Cloudflare edge-verification Worker and collection scheduler are deployed se
 ---
 
 **Current release:** FastNodes v1.1 · **Release baseline (PR #152):** 0195f0f6ab8d28f10082d991b83c7eef2a792a6b · **Latest maintenance baseline (PR #156):** c4931ab67cd65f81b285f5e23354fae9f2498889
+
+## 23 December 2026 — Review hardening
+
+- Upgrade YamlDotNet to the patched 18.1.2 line; bound Clash YAML recursion and iterative option flattening.
+- Enforce aggregate source-spool limits of 2 GiB and 5 million extracted lines without silently skipping sources or changing source-order attribution.
+- Add a 1 GiB aggregate output-tree ceiling, lower growth-warning threshold, and de-duplicate protocol-family contraction diagnostics.
+- Separate recurring source fetch, empty, unparsed, rejected and nested-provider signals from full-history zero-value candidates; retire only eight paths supported by the 14-snapshot review.
+- Preserve full-Xray-only Top evidence while backfilling otherwise underfilled lists with relaxed provider/transport quotas; source, hostname and protocol caps remain enforced.
+- Require the supported edge Worker build label before granting edge-verification ranking credit; cap Worker request bodies at 64 KiB.
+- Raise the collection job timeout to 60 minutes and scan all collector source files for stale product-version labels.
+- Preserve endpoint-auth identity deduplication, source-list winner order, WireGuard support, and the separation between Top/verified and discovery evidence.

@@ -9,7 +9,17 @@ Notable FastNodes changes are recorded here. Unified product versioning starts a
 - Separately removed the `10ium/MihomoSaz` `@redfree8.yaml` feed after 14/14 successful fetches but 14/14 rejected-content outcomes, with zero parsed profiles, advertised endpoint-auth identities, or corroboration. Other productive MihomoSaz paths remain.
 - The active inventory is now 786 URLs: 395 full-history zero-value retirements from the original 1,182-source inventory, plus one separate recurring-rejected-content removal. No replacement sources were added and all retained URLs preserve their relative order.
 
-## [v1.1] — 2026-12-19
+## [v1.1]
+
+### Review hardening — 23 December 2026
+- Patched YAML dependency and bounded untrusted Clash YAML parsing.
+- Added aggregate source-spool and output-tree ceilings.
+- Expanded full-history source diagnostics and retired eight evidence-backed stale feeds without reordering retained sources.
+- Added full-Xray-only Top diversity backfill and strict edge Worker build gating.
+- Added Cloudflare Worker request-body limits and extended production collection timeout.
+- Fixed duplicate protocol-family regression warnings and broadened stale-version scanning.
+
+ — 2026-12-19
 
 ### Release consistency
 - Established v1.1 as the single FastNodes product release identifier.

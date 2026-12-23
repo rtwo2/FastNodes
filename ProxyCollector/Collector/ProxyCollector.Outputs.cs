@@ -323,7 +323,7 @@ namespace ProxyCollector.Collector
                 LogSuccess($"  → profiles/{g.Key} ({g.Count()})");
             }
 
-            // v6.16: WireGuard Clash YAML + .conf files
+            // WireGuard Clash YAML and native .conf exports.
             // NekoBox's JSON parser has a bug with WireGuard outbounds, so we output
             // Clash YAML which NekoBox parses perfectly. The official WireGuard app
             // imports .conf files. We output BOTH so either client can use the data.
@@ -410,7 +410,7 @@ namespace ProxyCollector.Collector
             LogSuccess($"Published complete output tree: {finalSub}");
         }
 
-        // v6.13: family by RESOLVED address — warm cache makes this ~free.
+        // Classify address family by resolved address; the warmed cache keeps this inexpensive.
         internal static bool HasAddressFamily(IEnumerable<IPAddress> addresses, AddressFamily family)
         {
             // IPv4-mapped IPv6 literals (for example ::ffff:65.109.219.162) are
@@ -1233,7 +1233,7 @@ namespace ProxyCollector.Collector
                 string.IsNullOrWhiteSpace(group) ||
                 !counts.TryGetValue(group, out int count) || count < cap;
 
-            bool TryAdd(FinalProxy candidate)
+            bool TryAdd(FinalProxy candidate, int providerLimit, int transportLimit)
             {
                 string nodeIdentity = GetCanonicalNodeIdentityKey(candidate);
                 if (selected.Count >= outputCount || nodes.Contains(nodeIdentity)) return false;
@@ -1241,9 +1241,9 @@ namespace ProxyCollector.Collector
                 string protocol = NormalizeProto(candidate.Proto);
                 if (!TryChooseAvailableSourceGroup(candidate, sourceCounts, sourceCap,
                         out string selectedSourceGroup) ||
-                    !WithinCap(providerCounts, candidate.ProviderGroup, providerCap) ||
+                    !WithinCap(providerCounts, candidate.ProviderGroup, providerLimit) ||
                     !WithinCap(hostnameCounts, candidate.HostGroup, hostnameCap) ||
-                    !WithinCap(transportCounts, candidate.TransportGroup, transportCap) ||
+                    !WithinCap(transportCounts, candidate.TransportGroup, transportLimit) ||
                     !WithinCap(protocolCounts, protocol, protocolCap))
                     return false;
 
@@ -1269,7 +1269,19 @@ namespace ProxyCollector.Collector
                 foreach (var candidate in candidates)
                 {
                     if (selected.Count >= outputCount || added >= limit) break;
-                    if (TryAdd(candidate)) added++;
+                    if (TryAdd(candidate, providerCap, transportCap)) added++;
+                }
+                return added;
+            }
+
+            int AddWithRelaxedProviderTransport(
+                IEnumerable<FinalProxy> candidates, int providerLimit, int transportLimit)
+            {
+                int added = 0;
+                foreach (var candidate in candidates)
+                {
+                    if (selected.Count >= outputCount) break;
+                    if (TryAdd(candidate, providerLimit, transportLimit)) added++;
                 }
                 return added;
             }
@@ -1343,6 +1355,37 @@ namespace ProxyCollector.Collector
 
                 if (selected.Count < outputCount)
                     Add(lanes[lane], outputCount - selected.Count);
+            }
+
+            // The high-confidence caller passes only profiles that completed a full
+            // current-run Xray round-trip. After the strict diversity pass, make a
+            // second evidence-preserving pass that progressively relaxes only provider
+            // and transport quotas. Source, hostname and protocol caps remain intact;
+            // endpoint-auth identity and earlier ranked winners are never replaced.
+            if (selected.Count < outputCount && ranked.All(x => x.XrayVerified))
+            {
+                int strictCount = selected.Count;
+                int relaxedProviderCap = providerCap;
+                int relaxedTransportCap = transportCap;
+                while (selected.Count < outputCount &&
+                       (relaxedProviderCap < outputCount || relaxedTransportCap < outputCount))
+                {
+                    relaxedProviderCap = Math.Min(outputCount,
+                        Math.Max(relaxedProviderCap + 1, relaxedProviderCap * 2));
+                    relaxedTransportCap = Math.Min(outputCount,
+                        Math.Max(relaxedTransportCap + 1, relaxedTransportCap * 2));
+                    int before = selected.Count;
+                    AddWithRelaxedProviderTransport(ranked, relaxedProviderCap, relaxedTransportCap);
+                    if (selected.Count == before &&
+                        relaxedProviderCap == outputCount && relaxedTransportCap == outputCount)
+                        break;
+                }
+
+                int relaxedAdded = selected.Count - strictCount;
+                if (relaxedAdded > 0)
+                    LogInfo($"Top Xray-only diversity backfill: added {relaxedAdded} current-run full-roundtrip profiles " +
+                            $"after strict caps (provider cap {providerCap}→{relaxedProviderCap}; " +
+                            $"transport cap {transportCap}→{relaxedTransportCap}); source, hostname and protocol caps retained.");
             }
 
             return selected

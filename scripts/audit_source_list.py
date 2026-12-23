@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import pathlib
 import sys
 
@@ -25,6 +26,10 @@ def unavailable(status: str, message: str, snapshot_count: int = 0) -> dict:
         "window_size": 0,
         "candidates": [],
         "incomplete_sources": 0,
+        "recurring": {
+            "fetch_failed": [], "empty_body": [], "unparsed": [],
+            "rejected": [], "provider_failures": [], "corroborating": [],
+        },
     }
 
 
@@ -94,6 +99,23 @@ def evaluate_history(
 
     candidates = []
     incomplete_sources = 0
+    recurring = {
+        "fetch_failed": [], "empty_body": [], "unparsed": [],
+        "rejected": [], "provider_failures": [], "corroborating": [],
+    }
+    issue_threshold = max(2, math.ceil(minimum_snapshots * 0.80))
+
+    def issue_summary(url: str, records: list[dict], count: int) -> dict:
+        return {
+            "url": url,
+            "occurrences": count,
+            "snapshots": len(records),
+            "latest_status": records[-1]["status"],
+            "total_parsed": sum(record["parsed"] for record in records),
+            "total_first_winner": sum(record["unique"] for record in records),
+            "total_corroborated": sum(record["corroborated"] for record in records),
+        }
+
     for url in configured_urls:
         key = canonical_source_url(url)
         records = [source_map[key] for source_map in source_maps if key in source_map]
@@ -121,6 +143,31 @@ def evaluate_history(
         advertised = sum(record["advertised_unique"] for record in records)
         unique = sum(record["unique"] for record in records)
         corroborated = sum(record["corroborated"] for record in records)
+
+        fetch_failed = sum(
+            record["status"] == "fetch-failed" or record["fetch_successes"] == 0
+            for record in records
+        )
+        empty_body_count = sum(record["status"] == "empty-body" for record in records)
+        unparsed_count = sum(record["status"] == "fetched-but-unparsed" for record in records)
+        rejected_count = sum(record["status"] == "extracted-but-rejected" for record in records)
+        provider_failure_count = sum(
+            record["provider_failures"] > 0 or
+            record["status"] in {"provider-failed-or-unparsed", "healthy-with-provider-errors"}
+            for record in records
+        )
+        for category, count in (
+            ("fetch_failed", fetch_failed), ("empty_body", empty_body_count),
+            ("unparsed", unparsed_count), ("rejected", rejected_count),
+            ("provider_failures", provider_failure_count),
+        ):
+            if count >= issue_threshold:
+                recurring[category].append(issue_summary(url, records, count))
+        if corroborated > 0:
+            recurring["corroborating"].append(issue_summary(
+                url, records, sum(record["corroborated"] > 0 for record in records)
+            ))
+
         if advertised > 0 and unique == 0 and corroborated == 0:
             candidates.append({
                 "url": url,
@@ -141,6 +188,7 @@ def evaluate_history(
         "window_size": minimum_snapshots,
         "candidates": candidates,
         "incomplete_sources": incomplete_sources,
+        "recurring": recurring,
     }
 
 
@@ -160,6 +208,31 @@ def render_report(result: dict, configured_count: int, identity_version: str) ->
         f"- Sources without a complete, valid observation window: **{result['incomplete_sources']}**",
         "",
         result["message"],
+        "",
+        "## Recurring source-health signals",
+        "",
+        "These full-window categories are separate from the zero-winner retirement candidates. Fetch failures and empty bodies are availability signals; unparsed/rejected content needs parser review; provider failures need nested-feed review. No category is removed automatically.",
+        "",
+    ])
+    recurring = result.get("recurring", {})
+    recurring_labels = (
+        ("fetch_failed", "Recurring fetch failures"),
+        ("empty_body", "Persistent empty bodies"),
+        ("unparsed", "Recurring fetched-but-unparsed content"),
+        ("rejected", "Recurring extracted-but-rejected content"),
+        ("provider_failures", "Recurring nested-provider failures"),
+        ("corroborating", "Sources with independent corroboration"),
+    )
+    for key, label in recurring_labels:
+        items = recurring.get(key, [])
+        lines.append(f"- {label}: **{len(items)}**")
+        for item in items[:10]:
+            lines.append(
+                f"  - {item['url']} — {item['occurrences']}/{item['snapshots']} snapshots; "
+                f"latest={item['latest_status']}; first-winner={item['total_first_winner']}; "
+                f"corroborated={item['total_corroborated']}."
+            )
+    lines.extend([
         "",
         "**Operational contract:** this report is advisory. A newly matured candidate never blocks a production collection and is never removed or reordered automatically. Review the full source history and upstream-group coverage before changing the source list.",
         "",
@@ -218,16 +291,24 @@ def self_test() -> None:
     winner = "https://raw.githubusercontent.com/example/provider/main/winner.txt"
     corroborator = "https://raw.githubusercontent.com/example/provider/main/corroborator.txt"
     incomplete = "https://raw.githubusercontent.com/example/provider/main/incomplete.txt"
+    dead_fetch = "https://raw.githubusercontent.com/example/provider/main/dead-fetch.txt"
+    empty_body = "https://raw.githubusercontent.com/example/provider/main/empty-body.txt"
+    unparsed_feed = "https://raw.githubusercontent.com/example/provider/main/unparsed.txt"
+    rejected_feed = "https://raw.githubusercontent.com/example/provider/main/rejected.txt"
+    provider_failure = "https://raw.githubusercontent.com/example/provider/main/provider-failure.txt"
     identity = "endpoint-auth-v1"
 
-    def record(advertised: int = 10, unique: int = 0, corroborated: int = 0) -> dict:
+    def record(advertised: int = 10, unique: int = 0, corroborated: int = 0,
+               status: str = "healthy", fetch_successes: int = 1,
+               parsed: int = 10, provider_failures: int = 0) -> dict:
         return {
-            "fetch_successes": 1,
-            "parsed": 10,
+            "fetch_successes": fetch_successes,
+            "parsed": parsed,
             "advertised_unique": advertised,
             "unique": unique,
             "corroborated": corroborated,
-            "status": "healthy",
+            "provider_failures": provider_failures,
+            "status": status,
         }
 
     snapshots = []
@@ -236,6 +317,12 @@ def self_test() -> None:
             candidate: record(),
             winner: record(unique=1 if index == 0 else 0),
             corroborator: record(corroborated=1 if index == 13 else 0),
+            dead_fetch: record(advertised=0, status="fetch-failed", fetch_successes=0, parsed=0),
+            empty_body: record(advertised=0, status="empty-body", parsed=0),
+            unparsed_feed: record(advertised=0, status="fetched-but-unparsed", parsed=0),
+            rejected_feed: record(advertised=0, status="extracted-but-rejected", parsed=0),
+            provider_failure: record(advertised=0, status="healthy-with-provider-errors",
+                                     parsed=0, provider_failures=1),
         }
         if index < 13:
             sources[incomplete] = record()
@@ -245,7 +332,8 @@ def self_test() -> None:
             "sources": sources,
         })
 
-    urls = [candidate, winner, corroborator, incomplete]
+    urls = [candidate, winner, corroborator, incomplete, dead_fetch, empty_body,
+            unparsed_feed, rejected_feed, provider_failure]
     thirteen = evaluate_history(urls, {
         "schema_version": 1,
         "identity_version": identity,
@@ -263,6 +351,14 @@ def self_test() -> None:
         raise AssertionError("only the full-window zero-winner, zero-corroboration source should qualify")
     if result["incomplete_sources"] != 1:
         raise AssertionError("a source missing from one snapshot must not qualify")
+    recurring = result["recurring"]
+    for category, url in (
+        ("fetch_failed", dead_fetch), ("empty_body", empty_body),
+        ("unparsed", unparsed_feed), ("rejected", rejected_feed),
+        ("provider_failures", provider_failure),
+    ):
+        if [item["url"] for item in recurring[category]] != [url]:
+            raise AssertionError(f"14/14 {category} evidence must appear in its own report category")
 
     malformed = json.loads(json.dumps(snapshots))
     malformed[4]["sources"][candidate].pop("corroborated")
@@ -285,7 +381,7 @@ def self_test() -> None:
     }, identity, 14)
     if mismatch["status"] != "identity-mismatch" or mismatch["candidates"]:
         raise AssertionError("incompatible identity-policy history must not qualify sources")
-    print("Source-list maintenance audit self-tests passed: 13-to-14 rollover, full-window completeness, independent corroboration, strict metrics, duplicate snapshots and identity-version isolation.")
+    print("Source-list maintenance audit self-tests passed: 13-to-14 rollover, full-window completeness, independent corroboration, recurring fetch/empty/unparsed/rejected/provider signals, strict metrics, duplicate snapshots and identity-version isolation.")
 
 
 def main() -> int:

@@ -342,6 +342,38 @@ internal static class Program
                 "source spool keeps independently fetched feeds separate");
         }
 
+        bool aggregateSpoolBytesRejected = false;
+        using (var boundedSpool = new SourceSpoolStore(maximumBytes: 16, maximumLines: 10))
+        {
+            boundedSpool.WriteSourceAsync(0, new[] { "0123456789" }, CancellationToken.None).GetAwaiter().GetResult();
+            try
+            {
+                boundedSpool.AppendSourceAsync(0, new[] { "0123456789" }, CancellationToken.None).GetAwaiter().GetResult();
+            }
+            catch (InvalidDataException ex) when (ex.Message.Contains("aggregate", StringComparison.OrdinalIgnoreCase))
+            {
+                aggregateSpoolBytesRejected = true;
+            }
+        }
+        Checks.That(aggregateSpoolBytesRejected,
+            "source spool enforces one aggregate byte ceiling across root and nested-provider writes");
+
+        bool aggregateSpoolLinesRejected = false;
+        using (var boundedLines = new SourceSpoolStore(maximumBytes: 1024, maximumLines: 1))
+        {
+            boundedLines.WriteSourceAsync(0, new[] { "first" }, CancellationToken.None).GetAwaiter().GetResult();
+            try
+            {
+                boundedLines.AppendSourceAsync(0, new[] { "second" }, CancellationToken.None).GetAwaiter().GetResult();
+            }
+            catch (InvalidDataException ex) when (ex.Message.Contains("line", StringComparison.OrdinalIgnoreCase))
+            {
+                aggregateSpoolLinesRejected = true;
+            }
+        }
+        Checks.That(aggregateSpoolLinesRejected,
+            "source spool enforces one aggregate extracted-line ceiling across all feeds");
+
         var sourcePriority = new Dictionary<string, int>(StringComparer.Ordinal)
         {
             ["priority-a"] = 0,
@@ -399,8 +431,9 @@ internal static class Program
         Checks.That(CollectorType.IsExpectedEdgeWorkerBuild("fastnodes-worker-v1.1"),
             "the expected Worker deployment label is recognized");
         Checks.That(!CollectorType.IsExpectedEdgeWorkerBuild("fastnodes-worker-v1.0") &&
+                    !CollectorType.IsExpectedEdgeWorkerBuild("fastnodes-worker-v3.5.0") &&
                     !CollectorType.IsExpectedEdgeWorkerBuild("unreported"),
-            "stale or absent Worker build labels are flagged");
+            "stale, externally reported but unreviewed, or absent Worker build labels are held without ranking credit");
 
         Checks.That(ProxyCollector.Services.SourceFetcher.IsKnownUnavailableNestedProviderUrl(
                 "https://raw.githubusercontent.com/Delta-Kronecker/V2ray-Config/main/config/reality/reality.yaml"),
@@ -636,6 +669,30 @@ internal static class Program
             "WireGuard output field validation rejects directive injection in endpoint host");
         Checks.That(!CollectorType.IsValidWireguardOutputFields("example.com", 51820, "10.0.0.2/32", "1.1.1.1", "0.0.0.0/0", new[] { "1", "2", "300" }),
             "WireGuard reserved bytes must be three values in byte range");
+        var nestedClashYaml = """
+            proxies:
+              - name: bounded-nested
+                type: vless
+                server: nested.example.net
+                port: 443
+                uuid: nested-credential
+                tls: true
+                reality-opts:
+                  public-key: nested-public-key
+                  short-id: 01234567
+                ws-opts:
+                  path: /nested
+                  headers:
+                    Host: cdn.example.net
+            """;
+        var nestedClashLinks = CollectorType.ExtractFromClashYaml(nestedClashYaml);
+        Checks.Equal(1, nestedClashLinks.Count,
+            "bounded iterative YAML flattening retains supported nested Clash connection options");
+        Checks.That(nestedClashLinks[0].Contains("pbk=nested-public-key", StringComparison.Ordinal) &&
+                    nestedClashLinks[0].Contains("path=%2Fnested", StringComparison.Ordinal) &&
+                    nestedClashLinks[0].Contains("host=cdn.example.net", StringComparison.Ordinal),
+            "nested Clash options are converted without losing the connection fields");
+
         var hostileName = "node\"\n  - type: trojan\n    server: injected.example";
         var safeYaml = CollectorType.SerializeWireguardClashYaml(new[]
         {
@@ -3065,6 +3122,28 @@ internal static class Program
             freshNativeRanked, new HashSet<string>(StringComparer.Ordinal) { freshNativeCandidate.Link }, maxCount: 10);
         Checks.Equal(1, freshNativeTop.Count,
             "a fresh source-backed QUIC candidate can occupy the reserved native-protocol lane");
+
+        var providerConcentratedXray = Enumerable.Range(0, 20).Select(index =>
+            new ProxyCollector.Collector.FinalProxy
+            {
+                Link = $"vless://backfill-{index}@backfill-{index}.example.net:443",
+                Host = $"backfill-{index}.example.net", Port = "443", Proto = "vless",
+                Credential = $"backfill-{index}", SourceOrder = index, XrayTested = true,
+                XrayVerified = true, Score = 1000 - index,
+                SourceGroup = $"repo-{index}", ProviderGroup = "one-large-provider",
+                HostGroup = $"backfill-{index}.example.net", TransportGroup = "tcp"
+            }).ToList();
+        var providerRelaxedXrayTop = CollectorType.SelectTopWithIpv6Diversity(
+            providerConcentratedXray, new HashSet<string>(StringComparer.Ordinal),
+            maxCount: 10, ipv6SharePercent: 0, sourceMaxSharePercent: 100);
+        Checks.That(providerRelaxedXrayTop.Count > 1,
+            "a second Top pass relaxes provider/transport quotas instead of underfilling a large full-Xray pool");
+        Checks.That(providerRelaxedXrayTop.All(x => x.XrayVerified),
+            "diversity backfill remains restricted to current-run full Xray round-trip successes");
+        Checks.Equal(providerRelaxedXrayTop.Count,
+            providerRelaxedXrayTop.Select(CollectorType.GetCanonicalNodeIdentityKey)
+                .Distinct(StringComparer.Ordinal).Count(),
+            "relaxed Top backfill retains endpoint-auth identity deduplication");
 
         var stratifiedCandidates = new List<ProxyCollector.Collector.FinalProxy>();
         for (int i = 0; i < 700; i++)

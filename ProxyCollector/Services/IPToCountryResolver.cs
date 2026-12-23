@@ -115,7 +115,7 @@ public sealed class IPToCountryResolver : IDisposable
 
         public async Task<CityInfo> GetCityAsync(string address)
         {
-            address = address.ToLowerInvariant();   // v6.13: case-insensitive cache keys
+            address = address.ToLowerInvariant();   // Current implementation: case-insensitive cache keys
             if (_cityReader == null)
                 return await GetCountryFallbackAsync(address);
 
@@ -158,7 +158,7 @@ public sealed class IPToCountryResolver : IDisposable
 
         public async Task<CountryInfo> GetCountryAsync(string address)
         {
-            address = address.ToLowerInvariant();   // v6.13: case-insensitive cache keys
+            address = address.ToLowerInvariant();   // Current implementation: case-insensitive cache keys
             if (_countryReader == null)
                 return new CountryInfo { CountryCode = "XX", CountryName = "Unknown" };
 
@@ -198,7 +198,7 @@ public sealed class IPToCountryResolver : IDisposable
 
         public async Task<string?> GetOrgAsync(string address)
         {
-            address = address.ToLowerInvariant();   // v6.13: case-insensitive cache keys
+            address = address.ToLowerInvariant();   // Current implementation: case-insensitive cache keys
             if (_asnReader == null) return null;
 
         if (_orgCache.TryGetValue(address, out var cached))
@@ -245,7 +245,7 @@ public sealed class IPToCountryResolver : IDisposable
     {
             if (IPAddress.TryParse(address, out var ip))
             return Task.FromResult(new DnsResult(ip, DnsVerdict.Resolved));
-        // v6.13: DNS names are case-insensitive — normalize the key so
+        // Current implementation: DNS names are case-insensitive — normalize the key so
         // "Server.com" and "server.com" share one entry and one query.
         address = address.ToLowerInvariant();
         return _ipCache.GetOrAdd(address, _ => ResolveUncachedInternalAsync(address));
@@ -255,7 +255,7 @@ public sealed class IPToCountryResolver : IDisposable
         {
             try
             {
-                // v6.13: cancellation overload instead of Task.WhenAny — the old pattern
+                // Current implementation: cancellation overload instead of Task.WhenAny — the old pattern
                 // left the real query running as a zombie up to ~75s after every timeout
                 // (needing the ContinueWith exception-observation hack). With thousands
                 // of Inconclusive verdicts under 100-way parallelism that was a real

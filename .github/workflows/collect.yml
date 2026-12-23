@@ -37,7 +37,7 @@ jobs:
     outputs:
       outputs_sha: ${{ steps.publish_outputs.outputs.outputs_sha }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 60
 
     steps:
       - name: Checkout
@@ -192,16 +192,16 @@ jobs:
               # profiles in #1474 without contributing or corroborating a node.
               # All 41 upstream groups represented among these feeds retain another source with
               # positive historical first-winner or corroboration value.
-              # Latest-run 'overlap-only' labels are not sufficient for removal: 33 feeds with
-              # that status had historical corroboration and are deliberately retained.
-              # TelegaVPN formats remain despite intermittent fetch failures because they have
-              # historical value; see docs/SOURCE-REDUNDANCY-REVIEW-2026-12-19.md.
+              # Latest-run 'overlap-only' labels are not sufficient for removal: sources with
+              # independent cross-group corroboration remain protected.
+              # The 23 Dec review retired 4 feeds with 14/14 fetch failures and 4 feeds with
+              # complete 14-snapshot advertised-but-zero-winner/zero-corroboration evidence.
+              # The audit reports recurring fetch, empty, parse, rejected and provider failures
+              # separately; it never edits source priority or removes feeds automatically.
               # Source order is not re-ranked here. The first configured source remains winner.
-              # scripts/audit_source_list.py reports only full-window zero-value candidates.
-              # That review is advisory and never blocks collection or auto-removes/reorders
-              # a source; scripts/check_source_list.py still blocks duplicate raw-file aliases.
+              # scripts/check_source_list.py still blocks duplicate raw-file aliases.
               # Normalized endpoint-auth deduplication and WireGuard behavior are unchanged.
-              # Active inventory: 786 URLs.
+              # Active inventory after this reviewed cleanup: 778 URLs.
               https://raw.githubusercontent.com/sevcator/5ubscrpt10n/main/protocols/vl.txt
               https://github.com/nikita29a/FreeProxyList/raw/refs/heads/main/mirror/20.txt
               https://raw.githubusercontent.com/pie-with-jam/5ubscrpt10n-Reborn/main/protocols/tr.txt
@@ -404,7 +404,6 @@ jobs:
               https://raw.githubusercontent.com/ermaozi01/free_clash_vpn/main/subscribe/clash.yml
               https://t.me/s/Outlinev2ray
               https://raw.githubusercontent.com/10ium/V2ray-Config/main/Splitted-By-Protocol/hysteria2.txt
-              https://raw.githubusercontent.com/TelegaVPN/free-vpn-keys/main/sub/base64/vless.txt
               https://raw.githubusercontent.com/10ium/free-config/refs/heads/main/free-mihomo-sub/Maimengmeng.yaml
               https://raw.githubusercontent.com/V2RayRoot/V2RayConfig/refs/heads/main/Config/trojan.txt
               https://t.me/s/ConfigOrg
@@ -440,7 +439,6 @@ jobs:
               https://raw.githubusercontent.com/10Dream/sub-mod/main/sub/split/tcp.txt
               https://raw.githubusercontent.com/hamedp-71/Clash_New/refs/heads/main/hp.yaml
               https://t.me/s/v2rayng_vppn
-              https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/all/configs.txt
               https://raw.githubusercontent.com/Au1rxx/free-vpn-subscriptions/main/output/all-verified/singbox-0001.json
               https://raw.githubusercontent.com/v2raynnodes/v2rayfree/main/nodes/blues.yaml
               https://raw.githubusercontent.com/pie-with-jam/5ubscrpt10n-Reborn/main/mini/m1n1-5ub-16.txt
@@ -489,7 +487,6 @@ jobs:
               https://raw.githubusercontent.com/10ium/free-config/refs/heads/main/free-mihomo-sub/roosterkid.yaml
               https://raw.githubusercontent.com/Mosifree/-FREE2CONFIG/refs/heads/main/Clash_T%2CH
               https://raw.githubusercontent.com/Au1rxx/free-vpn-subscriptions/main/output/all-verified/singbox-0005.json
-              https://raw.githubusercontent.com/TelegaVPN/free-vpn-keys/main/sub/singbox/all.json
               https://raw.githubusercontent.com/kort0881/vpn-vless-configs-russia/main/data/githubmirror/clean/ss.txt
               https://raw.githubusercontent.com/R3ZARAHIMI/tg-v2ray-configs-every2h/main/Config_jo.json
               https://raw.githubusercontent.com/pie-with-jam/5ubscrpt10n-Reborn/main/mini/m1n1-5ub-14.txt
@@ -515,11 +512,9 @@ jobs:
               https://raw.githubusercontent.com/NiREvil/vless/refs/heads/main/sub/v2rayng-wg.txt
               https://raw.githubusercontent.com/Argh94/V2RayAutoConfig/refs/heads/main/configs/Hysteria2.txt
               https://raw.githubusercontent.com/whoahaow/rjsxrd/main/githubmirror/bypass/bypass-2.txt
-              https://raw.githubusercontent.com/aviamastersgh/vpn-free-russia/main/ru_configs.txt
               https://raw.githubusercontent.com/asgharkapk/Sub-Config-Extractor/refs/heads/main/output_configs/clash/10ium/base64-encoder/NiREvil_SSTime.yaml
               https://raw.githubusercontent.com/Au1rxx/free-vpn-subscriptions/main/output/all-verified/singbox-0004.json
               https://raw.githubusercontent.com/pie-with-jam/5ubscrpt10n-Reborn/main/mini/m1n1-5ub-23.txt
-              https://raw.githubusercontent.com/TelegaVPN/free-vpn-keys/main/sub/base64/all.txt
               https://raw.githubusercontent.com/mahdibland/ShadowsocksAggregator/master/EternityAir
               https://raw.githubusercontent.com/10Dream/sub-mod/main/sub/base64/robin.nscl.ir.txt
               https://raw.githubusercontent.com/10ium/MihomoSaz/main/Sublist/Surfboardv2ray/US.yaml
@@ -551,7 +546,6 @@ jobs:
               https://raw.githubusercontent.com/Leon406/SubCrawler/main/sub/share/tr
               https://raw.githubusercontent.com/ippscan/v2rayNEW-configs/main/Sub35.txt
               https://raw.githubusercontent.com/816130/v2-configs/main/Sub12.txt
-              https://raw.githubusercontent.com/TelegaVPN/free-vpn-keys/main/sub/v2raytun/all.txt
               https://raw.githubusercontent.com/SoliSpirit/SolVPN/main/Subscribes/sub14.txt
               https://raw.githubusercontent.com/AmirrezaFarnamTaheri/HUNTX/main/outputs_dev/proxies_chunk_0007.txt
               https://raw.githubusercontent.com/R3ZARAHIMI/tg-v2ray-configs-every2h/main/regions/conf-UK.txt
@@ -743,7 +737,6 @@ jobs:
               https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub5.txt
               https://raw.githubusercontent.com/pie-with-jam/PulseProxy/main/githubmirror/17.txt
               https://raw.githubusercontent.com/ninjastrikers/v2ray-configs/main/Sub25.txt
-              https://raw.githubusercontent.com/SoliSpirit/SolVPN/main/Countrys/Canada.txt
               https://raw.githubusercontent.com/asgharkapk/Sub-Config-Extractor/refs/heads/main/output_configs/clash/10ium/base64-encoder/ResistalProxy_server.yaml
               https://github.com/nikita29a/FreeProxyList/raw/refs/heads/main/mirror/6.txt
               https://raw.githubusercontent.com/pie-with-jam/5ubscrpt10n-Reborn/main/mini/m1n1-5ub-29.txt
@@ -843,7 +836,6 @@ jobs:
               https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/subs/sub37.txt
               https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub101.txt
               https://raw.githubusercontent.com/ShatakVPN/ConfigForge-V2Ray/main/configs/cz/all.txt
-              https://raw.githubusercontent.com/pie-with-jam/5ubscrpt10n-Reborn/main/mini/m1n1-5ub-4.txt
               https://raw.githubusercontent.com/10ium/MihomoSaz/main/Sublist/peweza_frank-vpl_mix.yaml
               https://raw.githubusercontent.com/barry-far/V2ray-Config/main/Base64/Sub22_base64.txt
               https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/subs/sub3.txt

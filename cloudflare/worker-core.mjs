@@ -8,6 +8,7 @@ const MAX_TARGETS = 25;
 const MAX_CONCURRENT_PROBES = 4;
 const TIMEOUT_MS = 4000;
 const MAX_REASON_LENGTH = 250;
+const MAX_REQUEST_BODY_BYTES = 64 * 1024;
 
 export function createFastNodesWorker({ tcpConnect, tlsConnect, isIP }) {
   if (typeof tcpConnect !== "function" ||
@@ -36,9 +37,18 @@ export function createFastNodesWorker({ tcpConnect, tlsConnect, isIP }) {
         return json({ error: "auth" }, 401, workerVersion);
       }
 
+      let bodyText;
+      try {
+        bodyText = await readRequestBodyLimited(request, MAX_REQUEST_BODY_BYTES);
+      } catch (error) {
+        if (error instanceof PayloadTooLargeError)
+          return json({ error: "request body too large" }, 413, workerVersion);
+        return json({ error: "bad json" }, 400, workerVersion);
+      }
+
       let body;
       try {
-        body = await request.json();
+        body = JSON.parse(bodyText);
       } catch {
         return json({ error: "bad json" }, 400, workerVersion);
       }
@@ -79,6 +89,41 @@ export function createFastNodesWorker({ tcpConnect, tlsConnect, isIP }) {
       return json({ results }, 200, workerVersion);
     },
   };
+}
+
+class PayloadTooLargeError extends Error {}
+
+async function readRequestBodyLimited(request, maximumBytes) {
+  const declaredLength = Number(request.headers.get("content-length"));
+  if (Number.isFinite(declaredLength) && declaredLength > maximumBytes)
+    throw new PayloadTooLargeError("request body too large");
+
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const chunks = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      totalBytes += value.byteLength;
+      if (totalBytes > maximumBytes) {
+        await reader.cancel();
+        throw new PayloadTooLargeError("request body too large");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const bytes = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
 }
 
 // Run a bounded number of probes while preserving request order in the response.

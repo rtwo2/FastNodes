@@ -442,6 +442,9 @@ Current configured controls include:
 | Nested provider response size | Up to 16 MiB |
 | Ordinary top-level response size | Up to 64 MiB |
 | Narrowly allowlisted large feed | Up to 256 MiB |
+| Aggregate source spool | 2 GiB and 5,000,000 extracted lines per run |
+| Output tree | 1 GiB aggregate; 90 MiB per file |
+| Cloudflare Worker request body | 64 KiB |
 | Retry-After handling | Bounded, with a maximum delay of 60 seconds |
 
 The memory budget reserves an estimated working set before a response body is materialized. Compressed or unknown-length bodies reserve against the configured response ceiling instead of trusting a compressed Content-Length value. Extracted source lines are spooled to disk and replayed later in configured source order.
@@ -1008,6 +1011,10 @@ File: .github/workflows/collect.yml
 | Source limit default | 0 (full production collection) |
 | Manual smoke-test choices | 5 or 10 sources |
 | Required permissions | contents: write for outputs publication |
+
+The Collect job has a 60-minute timeout. Its fetch and spool stages enforce aggregate
+limits as well as per-response limits; exceeding a hard source-spool ceiling fails the
+collection rather than allowing a partial source list to alter source-order winners.
 
 The collection workflow uses a concurrency group named collect. A new source-code push can cancel obsolete collection work. Scheduled and manual runs do not cancel an active collection run.
 

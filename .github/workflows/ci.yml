@@ -34,6 +34,7 @@ jobs:
         run: |
           python3 scripts/telegram_publish.py --self-test
           python3 scripts/telegram_queue.py --self-test
+          python3 scripts/reconcile_telegram_delivery.py --self-test
       - name: Verify Xray RTT publishing contract
         run: |
           python3 - <<'PY'
@@ -101,6 +102,23 @@ jobs:
               raise SystemExit("The Telegram dispatch GITHUB_TOKEN must not receive repository write permissions")
           if "secrets.TELEGRAM_STATE_TOKEN" not in dispatch_section or "GH_TOKEN: ${{ secrets.TELEGRAM_STATE_TOKEN }}" not in dispatch_section:
               raise SystemExit("Telegram queue and workflow dispatch must use TELEGRAM_STATE_TOKEN")
+
+          telegram_publisher = Path(".github/workflows/telegram-publish.yml").read_text(encoding="utf-8")
+          if "token: ${{ secrets.TELEGRAM_STATE_TOKEN }}" not in telegram_publisher:
+              raise SystemExit("Telegram publisher checkout and state pushes must use TELEGRAM_STATE_TOKEN")
+          if "contents: read" not in telegram_publisher or "contents: write" in telegram_publisher:
+              raise SystemExit("Telegram publisher GITHUB_TOKEN must remain read-only")
+
+          recovery_workflow = Path(".github/workflows/reconcile-telegram-delivery.yml").read_text(encoding="utf-8")
+          recovery_script = Path("scripts/reconcile_telegram_delivery.py").read_text(encoding="utf-8")
+          if "token: ${{ secrets.TELEGRAM_STATE_TOKEN }}" not in recovery_workflow:
+              raise SystemExit("Telegram delivery recovery must authenticate as the repository owner")
+          if "validate-manifest" not in recovery_workflow or "remove-processed" not in recovery_workflow:
+              raise SystemExit("Telegram delivery recovery must validate the immutable snapshot and remove only its queue entry")
+          if "--expected-new-count" not in recovery_workflow or "select_candidates" not in recovery_script:
+              raise SystemExit("Telegram delivery recovery must guard the exact count of already-confirmed posts")
+          if "sendMessage" in recovery_script or "TELEGRAM_BOT_TOKEN" in recovery_script:
+              raise SystemExit("Telegram delivery recovery must never send messages")
 
           ruleset_workflow = Path(".github/workflows/apply-state-branch-protections.yml").read_text(encoding="utf-8")
           if '"actor_id": 86329230, "actor_type": "User"' not in ruleset_workflow:

@@ -63,6 +63,14 @@ Existing channel posts are not edited when the layout changes. The compact forma
 - **Endpoint/DNS family:** literal IP endpoints are labelled by their advertised address family. Hostnames show their globally routable DNS families (IPv4, IPv6, or both); a DNS AAAA record is not proof that the proxy works over IPv6.
 - **Verification:** every config in these posts comes from the current-run `verified.txt`, so the Xray full proxy round-trip passed. This does not make an untrusted public proxy safe to use.
 
+## Protected state branches and recovery
+
+The outputs and telegram-state branches have active repository rulesets. The collection job and both publisher workflows keep their default GITHUB_TOKEN permissions read-only. The outputs publisher authenticates its branch update with the FastNodes-scoped OUTPUTS_PUBLISH_TOKEN; the Telegram enqueuer, drainer and recovery workflow authenticate state-branch updates with TELEGRAM_STATE_TOKEN. The personal-repository rulesets use the repository owner's User identity as the bypass actor, so these owner-issued tokens can bypass the rules. The automated publishers themselves use fast-forward updates and retry concurrent changes; never use force-push to repair Telegram state.
+
+If Telegram confirms posts but the final state push fails, do not rerun the normal publisher immediately: the messages may already be visible while their fingerprints are missing from the ledger. First inspect the failed run's confirmed-post count, the pending queue entry and immutable fastnodes-telegram-snapshot artifact. Then run [Reconcile confirmed Telegram delivery](https://github.com/rtwo2/FastNodes/actions/workflows/reconcile-telegram-delivery.yml) with that collection run ID and the exact confirmed new-message count. The recovery validates the immutable manifest, adds fingerprints to the ledger, removes only that queue entry, writes an audit marker, and never calls Telegram's send API. Confirm the marker, ledger update and queue removal before resuming normal publishing.
+
+Do not use the recovery workflow for a partial/ambiguous Telegram send; use it only when the publisher log proves the exact number of confirmed posts. If the count is not exact, inspect the ledger and Telegram channel manually before taking action.
+
 ## Failure behavior and testing
 
 - Manual smoke runs with a nonzero `source_limit` do not post.

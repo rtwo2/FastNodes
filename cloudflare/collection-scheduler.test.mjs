@@ -19,9 +19,37 @@ function createScheduler(fetchImpl, now = NOW) {
   return createFastNodesCollectionScheduler({
     fetchImpl,
     now: () => new Date(now),
-    logger: QUIET_LOGGER
+    logger: QUIET_LOGGER,
+    leaseNamespace: createLeaseNamespace(),
+    randomUUID: (() => { let index = 0; return () => "scheduler-test-lease-" + (++index); })()
   });
 }
+
+class MemoryStorage {
+  constructor() { this.values = new Map(); }
+  async get(key) { return this.values.get(key); }
+  async put(key, value) { this.values.set(key, structuredClone(value)); }
+  async delete(key) { return this.values.delete(key); }
+}
+
+function createLeaseNamespace() {
+  const storage = new MemoryStorage();
+  let active = Promise.resolve();
+  const state = {
+    storage,
+    blockConcurrencyWhile(callback) {
+      const previous = active;
+      let release;
+      active = new Promise(resolve => { release = resolve; });
+      return previous.then(callback).finally(release);
+    }
+  };
+  const lease = new SchedulerLeaseDO(state, {});
+  const stub = { fetch: (url, init) => lease.fetch(new Request(url, init)) };
+  return { idFromName: name => name, get: () => stub, storage };
+}
+
+
 
 function controller() {
   return {
@@ -64,7 +92,7 @@ async function invokeWithRuns(workflowRuns) {
     return jsonResponse({ workflow_runs: workflowRuns });
   });
   const result = await scheduler.scheduled(controller(), { GITHUB_TOKEN: "test-token" });
-  return { result, calls };
+  return { result, calls, scheduler };
 }
 
 test("GET health endpoint reports the scheduler without dispatching", async () => {
@@ -84,6 +112,7 @@ test("GET health endpoint reports the scheduler without dispatching", async () =
   assert.equal(data.repository, "rtwo2/FastNodes");
   assert.equal(data.workflow, "collect.yml");
   assert.match(data.retryPolicy, /at most two retries per UTC hour/);
+  assert.match(data.duplicateProtection, /Durable Object lease/);
   assert.equal(fetchCalls, 0);
 });
 
@@ -109,6 +138,40 @@ test("scheduled handler requires the GitHub token secret", async () => {
     scheduler.scheduled(controller(), {}),
     /Missing GITHUB_TOKEN/
   );
+});
+
+test("simultaneous cron invocations cannot both pass the dispatch critical section", async () => {
+  let releaseRead;
+  const readGate = new Promise(resolve => { releaseRead = resolve; });
+  let readCount = 0;
+  let postCount = 0;
+  const scheduler = createScheduler(async (url, options = {}) => {
+    if (options.method === "POST") {
+      postCount++;
+      return new Response(null, { status: 204 });
+    }
+    readCount++;
+    await readGate;
+    return jsonResponse({ workflow_runs: [] });
+  });
+
+  const first = scheduler.scheduled(controller(), { GITHUB_TOKEN: "test-token" });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  const second = await scheduler.scheduled(controller(), { GITHUB_TOKEN: "test-token" });
+  assert.equal(second.status, "skipped-lease-busy");
+  assert.equal(readCount, 1);
+  releaseRead();
+  const firstResult = await first;
+  assert.equal(firstResult.status, "dispatched");
+  assert.equal(postCount, 1);
+});
+
+test("successful dispatch holds a cooldown while GitHub run listing catches up", async () => {
+  const { result, calls, scheduler } = await invokeWithRuns([]);
+  assert.equal(result.status, "dispatched");
+  const second = await scheduler.scheduled(controller(), { GITHUB_TOKEN: "test-token" });
+  assert.equal(second.status, "skipped-lease-busy");
+  assert.equal(calls.filter(call => call.options.method === "POST").length, 1);
 });
 
 test("active production collection prevents overlapping dispatch across UTC hours", async () => {

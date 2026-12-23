@@ -81,10 +81,77 @@ async function githubRequest(fetchImpl, path, token, options = {}) {
   return data;
 }
 
+
+// Cloudflare Durable Object: serializes the check/dispatch critical section.
+// SQLite-backed storage plus blockConcurrencyWhile makes the lease claim atomic
+// across Worker isolates and overlapping Cron invocations.
+export class SchedulerLeaseDO {
+  constructor(ctx) {
+    this.ctx = ctx;
+  }
+
+  async fetch(request) {
+    if (request.method !== "POST")
+      return new Response("Method not allowed", { status: 405, headers: { Allow: "POST" } });
+
+    let input;
+    try {
+      input = await request.json();
+    } catch {
+      return Response.json({ error: "bad lease request" }, { status: 400 });
+    }
+
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const nowMs = Number(input?.nowMs);
+      const token = typeof input?.token === "string" ? input.token : "";
+      if (!Number.isFinite(nowMs) || !token || token.length > 128)
+        return Response.json({ error: "invalid lease request" }, { status: 400 });
+
+      const key = "dispatch-lease";
+      const current = await this.ctx.storage.get(key);
+
+      if (input.action === "claim") {
+        if (current && Number(current.untilMs) > nowMs) {
+          return Response.json({
+            acquired: false,
+            retryAfterMs: Math.max(0, Number(current.untilMs) - nowMs)
+          });
+        }
+
+        const leaseMs = Math.min(240_000, Math.max(30_000, Number(input.leaseMs) || 240_000));
+        const untilMs = nowMs + leaseMs;
+        await this.ctx.storage.put(key, { token, untilMs, state: "checking" });
+        return Response.json({ acquired: true, untilMs });
+      }
+
+      if (!current || current.token !== token)
+        return Response.json({ error: "lease ownership lost" }, { status: 409 });
+
+      if (input.action === "complete") {
+        const cooldownMs = Math.min(240_000, Math.max(30_000, Number(input.cooldownMs) || 240_000));
+        const untilMs = nowMs + cooldownMs;
+        await this.ctx.storage.put(key, { token: null, untilMs, state: "dispatched" });
+        return Response.json({ released: true, cooldownUntilMs: untilMs });
+      }
+
+      if (input.action === "release") {
+        await this.ctx.storage.delete(key);
+        return Response.json({ released: true });
+      }
+
+      return Response.json({ error: "unknown lease action" }, { status: 400 });
+    });
+  }
+}
+
 export function createFastNodesCollectionScheduler(options = {}) {
   const fetchImpl = options.fetchImpl || globalThis.fetch;
   const now = options.now || (() => new Date());
   const logger = options.logger || console;
+  const leaseNamespace = options.leaseNamespace || null;
+  const randomUUID = options.randomUUID || (() => globalThis.crypto.randomUUID());
+  const leaseDurationMs = 240_000;
+  const dispatchCooldownMs = 240_000;
 
   async function scheduled(controller, env) {
     const token = env?.GITHUB_TOKEN?.trim();
@@ -110,13 +177,40 @@ export function createFastNodesCollectionScheduler(options = {}) {
       ? new Date(controller.scheduledTime).toISOString()
       : "unknown";
 
-    logger.log(
+    const namespace = env?.SCHEDULER_LEASE || leaseNamespace;
+    if (!namespace || typeof namespace.idFromName !== "function" || typeof namespace.get !== "function") {
+      throw new Error("Missing SCHEDULER_LEASE Durable Object binding.");
+    }
+
+    const leaseStub = namespace.get(namespace.idFromName("fastnodes-collection-scheduler-v1"));
+    const leaseToken = randomUUID();
+    const claimResponse = await leaseStub.fetch("https://scheduler-lease/claim", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "claim",
+        token: leaseToken,
+        nowMs: currentTime.getTime(),
+        leaseMs: leaseDurationMs
+      })
+    });
+    if (!claimResponse.ok)
+      throw new Error("Scheduler lease claim failed with HTTP " + claimResponse.status + ".");
+    const claim = await claimResponse.json();
+    if (claim?.acquired !== true) {
+      logger.log("[FastNodes] Skipping: another scheduler invocation owns the dispatch lease.");
+      return { status: "skipped-lease-busy", retryAfterMs: claim?.retryAfterMs ?? null, utcHour: hourLabel };
+    }
+
+    let dispatchAccepted = false;
+    try {
+      logger.log(
       "[FastNodes] Scheduler check. UTC hour: " + hourLabel +
       "; Cron: " + (controller?.cron || "unknown") +
       "; scheduled at: " + scheduledAt
     );
 
-    const result = await githubRequest(
+      const result = await githubRequest(
       fetchImpl,
       "/repos/" + OWNER + "/" + REPOSITORY +
         "/actions/workflows/" + WORKFLOW_FILE +
@@ -210,6 +304,7 @@ export function createFastNodesCollectionScheduler(options = {}) {
       }
     );
 
+    dispatchAccepted = true;
     const attempt = attemptsUsed + 1;
     const status = attemptsUsed > 0 ? "retry-dispatched" : "dispatched";
     logger.log(
@@ -218,13 +313,32 @@ export function createFastNodesCollectionScheduler(options = {}) {
       MAX_PRODUCTION_ATTEMPTS_PER_UTC_HOUR + ". UTC hour: " + hourLabel + "."
     );
 
-    return {
-      status,
-      attempt,
-      maxAttempts: MAX_PRODUCTION_ATTEMPTS_PER_UTC_HOUR,
-      previousRun: latestRun?.run_number ?? null,
-      utcHour: hourLabel
-    };
+      return {
+        status,
+        attempt,
+        maxAttempts: MAX_PRODUCTION_ATTEMPTS_PER_UTC_HOUR,
+        previousRun: latestRun?.run_number ?? null,
+        utcHour: hourLabel
+      };
+    } finally {
+      try {
+        await leaseStub.fetch("https://scheduler-lease/" +
+          (dispatchAccepted ? "complete" : "release"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: dispatchAccepted ? "complete" : "release",
+            token: leaseToken,
+            nowMs: currentTime.getTime(),
+            cooldownMs: dispatchCooldownMs
+          })
+        });
+      } catch (error) {
+        logger.error("[FastNodes] Could not finalize scheduler lease:", error);
+        // An expired lease is self-healing; never mask the collection decision
+        // because a best-effort lease release failed.
+      }
+    }
   }
 
   return {
@@ -244,6 +358,7 @@ export function createFastNodesCollectionScheduler(options = {}) {
           workflow: WORKFLOW_FILE,
           mode: "Cron-only",
           retryPolicy: "One initial production run plus at most two retries per UTC hour",
+          duplicateProtection: "Atomic Durable Object lease plus GitHub workflow-run inspection",
           message: "Scheduler dispatches are controlled by its Cron Trigger."
         },
         {

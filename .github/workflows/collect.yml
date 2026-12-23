@@ -287,10 +287,8 @@ jobs:
               https://raw.githubusercontent.com/noahclanman/free-xray-gcp/main/output/all/configs.txt
               https://raw.githubusercontent.com/ProblemTheCode/SylphNet-public/main/sub/sub.txt
               https://raw.githubusercontent.com/MohammadBahemmat/V2ray-Collector/main/all_servers.txt
-              https://raw.githubusercontent.com/YawStar/Proxy-Hunter/main/configs/proxy_configs_tested.txt
               https://raw.githubusercontent.com/kasesm/Free-Config/main/all_raw.txt
               https://raw.githubusercontent.com/AmirrezaFarnamTaheri/HUNTX/main/outputs_dev/proxies_chunk_0003.txt
-              https://raw.githubusercontent.com/F0rc3Run/F0rc3Run/refs/heads/main/Best-Results/proxies.txt
               https://raw.githubusercontent.com/Diversan313/apex-parser/main/subs/main/alive_full.txt
               https://raw.githubusercontent.com/Farid-Karimi/Config-Collector/refs/heads/main/mixed_iran.txt
               https://raw.githubusercontent.com/whoahaow/rjsxrd/main/githubmirror/bypass/bypass-all.txt
@@ -678,7 +676,6 @@ jobs:
               https://raw.githubusercontent.com/asgharkapk/Sub-Config-Extractor/refs/heads/main/output_configs/clash/10ium/base64-encoder/miladtahanian_config.yaml
               https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub14.txt
               https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/subs/sub20.txt
-              https://raw.githubusercontent.com/ShatakVPN/ConfigForge-V2Ray/main/configs/md/all.txt
               https://raw.githubusercontent.com/pie-with-jam/PulseProxy/main/githubmirror/19.txt
               https://raw.githubusercontent.com/10Dream/sub-mod/main/sub/clash/10ium-HiN-VPN-mix.yaml
               https://raw.githubusercontent.com/816130/v2-configs/main/Sub17.txt
@@ -703,7 +700,6 @@ jobs:
               https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub54.txt
               https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/subs/sub13.txt
               https://raw.githubusercontent.com/pie-with-jam/PulseProxy/main/githubmirror/25.txt
-              https://raw.githubusercontent.com/asgharkapk/Sub-Config-Extractor/refs/heads/main/output_configs/clash/MatinGhanbari/v2ray-configs/subscriptions/filtered/subs/ss.txt.yaml
               https://raw.githubusercontent.com/10Dream/sub-mod/main/sub/clash/10ium-V2Hub3-reality.yaml
               https://raw.githubusercontent.com/816130/v2-configs/main/Sub6.txt
               https://raw.githubusercontent.com/pie-with-jam/5ubscrpt10n-Reborn/main/mini/m1n1-5ub-30.txt
@@ -746,7 +742,6 @@ jobs:
               https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/subs/sub19.txt
               https://raw.githubusercontent.com/10ium/MihomoSaz/main/Sublist/ts-sf.yaml
               https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub3.txt
-              https://raw.githubusercontent.com/ShatakVPN/ConfigForge-V2Ray/main/configs/tr/all.txt
               https://raw.githubusercontent.com/pie-with-jam/PulseProxy/main/githubmirror/5.txt
               https://raw.githubusercontent.com/asgharkapk/Sub-Config-Extractor/refs/heads/main/output_configs/clash/10ium/HiN-VPN/subscription/hiddify/mix.yaml
               https://raw.githubusercontent.com/ninjastrikers/v2ray-configs/main/Sub26.txt
@@ -1191,7 +1186,7 @@ jobs:
           token: ${{ secrets.OUTPUTS_PUBLISH_TOKEN }}
 
       - name: Download generated snapshot
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2 (Node.js 24)
         with:
           name: fastnodes-generated-output-snapshot-${{ github.run_attempt }}
           path: ${{ runner.temp }}/fastnodes-generated-snapshot

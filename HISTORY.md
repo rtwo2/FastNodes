@@ -1,6 +1,6 @@
 # FastNodes — Project history
 
-This record consolidates the repository commit history available through 22 December 2026, merged PR summaries, production-run observations, and retained project notes. It describes the behavior ultimately adopted; superseded experiments are not presented as current rules.
+This record consolidates repository history, merged PR summaries, production-run observations, and retained project notes through 23 December 2026. It describes the behavior ultimately adopted; superseded experiments are not presented as current rules.
 
 ## Current project contract
 
@@ -26,6 +26,15 @@ Fetching may be parallel, but replay follows configured source order and origina
 - Expanded the dedicated IPv6 Xray lane from 500 to 1,000 additional unique hosts with a separate six-minute budget; native IPv6 full-Xray pass remained mandatory.
 - Clarified that the first-source WireGuard configuration wins when non-authentication settings differ.
 - CI #754/#755 passed for PR #151. Production #1476 began on that merged foundation before this later documentation/version PR.
+
+### 2026-12-23 — production reliability and final review
+- PR #159 hardened collection safety, evidence promotion, source maintenance and scheduler operations. Its production run #51402985314 completed; the subsequent Telegram ledger push failed after six messages were confirmed, so those deliveries were reconciled without sending again.
+- PR #160 corrected Telegram state checkout authentication to use TELEGRAM_STATE_TOKEN and added an idempotent no-send reconciliation workflow. Recovery run #51414201682 recorded the six confirmed deliveries and removed only the affected queue item.
+- Production run #51415428270 completed all collection, WARP IPv6, output validation and publication stages. It produced 186,705 endpoint-auth catalogue entries, 1,826 current-run full Xray passes, a 1,000-entry top.txt, and six full-Xray IPv6 passes. The strict top_ipv6.txt shortlist contained four entries.
+- Telegram run #51423923221 posted six newly eligible configurations, skipped 1,820 already-posted configurations, persisted the ledger and drained the queue. The protected state branch accepted the owner-authenticated fast-forward push.
+- The live edge Worker reported fastnodes-worker-v3.5.0 while the repository expects fastnodes-worker-v1.1; its positive TLS results remained uncredited. The deployment was intentionally not replaced during this review.
+- A fresh 14-snapshot source audit covered 778 feeds. Five persistently empty/rejected or zero-winner/zero-corroboration paths were removed without replacement or reordering. The intermittently failing Moneyfly feed was retained because it still had historical first-winner and independent corroboration value; Kolandone feeds were also retained because their successful snapshots contributed corroboration.
+- Updated the artifact download action to pinned v8.0.2 (Node.js 24) and refreshed the operations manual for the actual Cloudflare scheduler, branch protection, publication permissions and Telegram recovery behavior.
 
 ### 2026-12-22 — full-history source cleanup
 - Production collection #1540 completed successfully and refreshed a complete 14-snapshot source-health window for all 811 configured URLs.

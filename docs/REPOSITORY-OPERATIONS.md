@@ -92,6 +92,17 @@ counting the same collection twice.
 
 DNS remains active for safety, GeoIP and address-family classification; it does not merge advertised hostnames with resolved IP literals. Source-health metrics and catalogue/output dedup use endpoint-auth node identity, while network-safety checks remain endpoint-based. Presence/TLS/Xray history and the independent Python output validator must use the same effective-profile policy. When the identity version changes, do not guess a mapping from old endpoint/node hashes to the new key; let old records age out and rebuild streaks.
 
+## Current generated-branch protection and publisher permissions
+
+As of 23 December 2026, active rulesets protect exactly refs/heads/outputs and refs/heads/telegram-state against updates, deletion and non-fast-forward changes while requiring linear history. The repository owner User is the only bypass actor. This is necessary for the owner-issued, FastNodes-scoped fine-grained PATs on a personal repository; it is not an independent security boundary between the two owner tokens.
+
+- OUTPUTS_PUBLISH_TOKEN: Contents read/write, restricted to this repository; used only by the isolated outputs publisher.
+- TELEGRAM_STATE_TOKEN: Contents and Actions read/write, restricted to this repository; used by Telegram queue enqueue/drain/recovery and workflow dispatch.
+- REPOSITORY_ADMIN_TOKEN: Administration write, restricted to this repository; used only by the ruleset automation.
+- CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID: scheduler deployment; the Cloudflare token is scoped to the individual scheduler Worker.
+
+Do not remove or rename these credentials while their workflows remain enabled. Rotate them deliberately and update the matching repository secrets. Never paste token values into issues, logs, source files or chat.
+
 ## Recommended GitHub settings
 
 These are repository settings, not files that a pull request can enforce. After the
@@ -173,11 +184,7 @@ the same download.
 scripts/check_source_list.py canonicalizes these forms and fails CI/collection
 preflight when duplicate aliases are introduced.
 
-The 1 December 2026 cleanup removed twelve alias-only entries while retaining
-their matching canonical URLs. No source was removed solely for low
-first-winner contribution, intermittent failures, or protocol-specific
-coverage. See docs/SOURCE-LIST-MAINTENANCE.md for the URLs, history evidence
-and review decisions.
+The 1 December 2026 cleanup removed twelve alias-only entries while retaining their matching canonical URLs. The 23 December 2026 review removed five exact feeds only after a complete 14-snapshot window showed persistent empty/rejected content or zero first-winner and zero independent corroboration. Intermittently failing feeds with historical contribution/corroboration were retained. No retained URL was reordered. See docs/REPOSITORY-REVIEW-2026-12-23.md for the exact removals and evidence.
 
 ## Latest production review: 29 November 2026
 

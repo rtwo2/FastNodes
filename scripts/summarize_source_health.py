@@ -6,7 +6,7 @@ from collections import Counter, defaultdict
 from urllib.parse import urlsplit
 
 REQUIRED = {"url", "fetch_successes", "raw_bytes", "raw_lines", "extracted_lines",
-            "parsed", "advertised_unique", "unique", "provider_successes", "provider_failures", "status"}
+            "parsed", "advertised_unique", "unique", "provider_successes", "provider_failures", "last_http_status", "status"}
 BAD = {"fetch-failed", "empty-body", "fetched-but-unparsed", "provider-failed-or-unparsed",
        "extracted-but-rejected", "healthy-with-provider-errors"}
 
@@ -64,6 +64,12 @@ def render(csv_path: pathlib.Path, trends_path: pathlib.Path | None = None) -> s
     provider_bad = sum(number(r, "provider_failures") for r in rows)
     yielded = sum(number(r, "parsed") > 0 for r in rows)
     failed = sum((r.get("status") or "").strip() == "fetch-failed" for r in rows)
+    permanent_http_failures = [
+        r for r in rows
+        if (r.get("status") or "").strip() == "fetch-failed"
+        and 400 <= number(r, "last_http_status") <= 499
+        and number(r, "last_http_status") not in {408, 429}
+    ]
     fetched_unparsed = [r for r in rows if (r.get("status") or "").strip() == "fetched-but-unparsed"]
     parsed_zero_unique = [r for r in rows if number(r, "parsed") > 0 and number(r, "unique") == 0]
     corroborating_only = [r for r in parsed_zero_unique if number(r, "corroborated") > 0]
@@ -76,6 +82,7 @@ def render(csv_path: pathlib.Path, trends_path: pathlib.Path | None = None) -> s
         f"- Sources listed: **{len(rows):,}**",
         f"- Sources yielding parsed configurations: **{yielded:,}** ({yielded / len(rows):.1%})" if rows else "- Sources yielding parsed configurations: **0**",
         f"- Fetch failures: **{failed:,}**",
+        f"- Permanent HTTP fetch failures (4xx except retryable 408/429): **{len(permanent_http_failures):,}**",
         f"- Downloaded bytes: **{total_bytes / (1024 * 1024):,.1f} MiB**",
         f"- Extracted proxy-like lines: **{extracted:,}**",
         f"- Parsed configurations before global deduplication/filtering: **{parsed:,}**",
@@ -93,26 +100,28 @@ def render(csv_path: pathlib.Path, trends_path: pathlib.Path | None = None) -> s
         lines.append(f"| {cell(name)} | {count:,} |")
     if trends:
         trend_rank = sorted(trends, key=lambda r: (
-            -number(r, "fetch_failed_runs"), -number(r, "unparsed_runs"),
-            -number(r, "provider_failure_runs"), r.get("url", "")
+            -number(r, "permanent_http_failure_runs"), -number(r, "fetch_failed_runs"),
+            -number(r, "unparsed_runs"), -number(r, "provider_failure_runs"), r.get("url", "")
         ))
         relevant = [r for r in trend_rank if (r.get("classification") or "") in {
-            "recurring-fetch-failure", "recurring-unparsed-feed", "recurring-rejected-content",
+            "recurring-permanent-http-failure", "recurring-fetch-failure",
+            "recurring-unparsed-feed", "recurring-rejected-content",
             "recurring-provider-failure", "repeated-zero-unique", "intermittent-no-unique"
         }]
         lines += ["", "## Cross-run source-health trends",
                   "", "These classifications use the bounded successful-collection history. They are review signals only; they do not automatically remove or reorder sources.",
-                  "", "| Classification | Fetch failures | Runs seen | Latest parsed | Latest unique | Latest corroborated | Source |",
-                  "|---|---:|---:|---:|---:|---:|---|"]
+                  "", "| Classification | Fetch failures | Permanent 4xx | Latest HTTP | Runs seen | Latest parsed | Latest unique | Latest corroborated | Source |",
+                  "|---|---:|---:|---:|---:|---:|---:|---:|---|"]
         for row in relevant[:40]:
             lines.append(
                 f"| {cell(row.get('classification', 'monitor'))} | {number(row, 'fetch_failed_runs'):,} | "
+                f"{number(row, 'permanent_http_failure_runs'):,} | {number(row, 'latest_http_status'):,} | "
                 f"{number(row, 'snapshots_seen'):,} | {number(row, 'latest_parsed'):,} | "
                 f"{number(row, 'latest_unique'):,} | {number(row, 'latest_corroborated'):,} | "
                 f"{cell(row.get('url', ''))} |"
             )
         if not relevant:
-            lines.append("| — | — | — | — | — | — | No recurring trend requires review |")
+            lines.append("| — | — | — | — | — | — | — | — | No recurring trend requires review |")
     coverage_rank = sorted(rows, key=lambda r: (-number(r, "advertised_unique"), -number(r, "corroborated"), -number(r, "parsed"), r.get("url", "")))
     lines += ["", "## Highest order-independent per-feed connection-profile coverage", "", "| Advertised unique profiles | First-winner | Corroborated | Parsed | Status | Source |", "|---:|---:|---:|---:|---|---|"]
     coverage_positive = [r for r in coverage_rank if number(r, "advertised_unique") > 0][:15]
@@ -163,11 +172,12 @@ def render(csv_path: pathlib.Path, trends_path: pathlib.Path | None = None) -> s
              "provider-failed-or-unparsed": 3, "extracted-but-rejected": 4,
              "healthy-with-provider-errors": 5}
     bad.sort(key=lambda r: (order.get((r.get("status") or "").strip(), 99), -number(r, "raw_bytes"), r.get("url", "")))
-    lines += ["", "## Sources to review", "", "| Status | Parsed | Extracted | Bytes | Source |", "|---|---:|---:|---:|---|"]
+    lines += ["", "## Sources to review", "", "| Status | HTTP | Parsed | Extracted | Bytes | Source |", "|---|---:|---:|---:|---:|---|"]
     for r in bad[:25]:
-        lines.append(f"| {cell(r.get('status', ''))} | {number(r, 'parsed'):,} | {number(r, 'extracted_lines'):,} | "
+        lines.append(f"| {cell(r.get('status', ''))} | {number(r, 'last_http_status') or '—'} | "
+                     f"{number(r, 'parsed'):,} | {number(r, 'extracted_lines'):,} | "
                      f"{number(r, 'raw_bytes'):,} | {cell(r.get('url', ''))} |")
-    if not bad: lines.append("| — | — | — | — | No source status requires review |")
+    if not bad: lines.append("| — | — | — | — | — | No source status requires review |")
     if slow_fetch:
         lines += ["", "## Slowest source fetch/provider processing", "", "| Time (ms) | Parsed | Unique | Status | Source |", "|---:|---:|---:|---|---|"]
         for r in slow_fetch:
@@ -183,20 +193,22 @@ def self_test() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         path = pathlib.Path(tmp) / "source-health.csv"
         path.write_text(
-            "url,fetch_successes,raw_bytes,raw_lines,extracted_lines,parsed,advertised_unique,unique,corroborated,provider_successes,provider_failures,fetch_elapsed_ms,parse_elapsed_ms,status\n"
-            '"https://raw.githubusercontent.com/alpha/repo/main/a.txt",1,1000,100,40,35,30,20,0,2,0,100,20,healthy\n'
-            '"https://raw.githubusercontent.com/alpha/repo/main/b.txt",1,500,50,20,20,20,0,3,0,1,300,80,healthy-with-provider-errors\n'
-            '"https://raw.githubusercontent.com/beta/repo/main/nodes.txt",1,900,60,30,25,100,0,0,0,0,200,40,healthy\n'
-            '"https://example.test/feed",0,0,0,0,0,0,0,0,0,0,10,0,fetch-failed\n', encoding="utf-8")
+            "url,fetch_successes,raw_bytes,raw_lines,extracted_lines,parsed,advertised_unique,unique,corroborated,provider_successes,provider_failures,fetch_elapsed_ms,parse_elapsed_ms,last_http_status,status\n"
+            '"https://raw.githubusercontent.com/alpha/repo/main/a.txt",1,1000,100,40,35,30,20,0,2,0,100,20,200,healthy\n'
+            '"https://raw.githubusercontent.com/alpha/repo/main/b.txt",1,500,50,20,20,20,0,3,0,1,300,80,200,healthy-with-provider-errors\n'
+            '"https://raw.githubusercontent.com/beta/repo/main/nodes.txt",1,900,60,30,25,100,0,0,0,0,200,40,200,healthy\n'
+            '"https://example.test/feed",0,0,0,0,0,0,0,0,0,0,10,0,404,fetch-failed\n', encoding="utf-8")
         trends = pathlib.Path(tmp) / "source-health-trends.csv"
         trends.write_text(
-            "url,snapshots_seen,fetch_failed_runs,unparsed_runs,provider_failure_runs,classification,latest_parsed,latest_unique,latest_corroborated\n"
-            "https://example.test/feed,14,8,0,0,recurring-fetch-failure,0,0,0\n",
+            "url,snapshots_seen,fetch_failed_runs,permanent_http_failure_runs,latest_http_status,unparsed_runs,provider_failure_runs,classification,latest_parsed,latest_unique,latest_corroborated\n"
+            "https://example.test/feed,14,8,8,404,0,0,recurring-permanent-http-failure,0,0,0\n",
             encoding="utf-8",
         )
         report = render(path, trends)
         assert "Cross-run source-health trends" in report
-        assert "recurring-fetch-failure" in report
+        assert "recurring-permanent-http-failure" in report
+        assert "Permanent HTTP fetch failures" in report
+        assert "404" in report
         assert "Sources listed: **4**" in report
         assert "github.com/alpha/repo" in report
         assert "Highest order-independent per-feed connection-profile coverage" in report

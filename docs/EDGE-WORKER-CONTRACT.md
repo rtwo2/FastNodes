@@ -1,10 +1,15 @@
 # Cloudflare edge Worker contract
 
 The collector sends edge probes to the separately deployed Worker configured by the
-GitHub Actions secrets `WORKER_URL` and `WORKER_AUTH`. The maintained Worker source is
-[`cloudflare/fastnodes-worker.js`](../cloudflare/fastnodes-worker.js); its testable handler
-lives in [`cloudflare/worker-core.mjs`](../cloudflare/worker-core.mjs). Deployment remains
-a separate Cloudflare operation.
+GitHub Actions secrets `WORKER_URL` and `WORKER_AUTH`. The maintained module entry point is
+[`cloudflare/fastnodes-worker.js`](../cloudflare/fastnodes-worker.js), and its canonical
+testable handler lives in [`cloudflare/worker-core.mjs`](../cloudflare/worker-core.mjs).
+
+For the Cloudflare Dashboard's single-file editor, use the generated
+[`cloudflare/fastnodes-worker-dashboard.mjs`](../cloudflare/fastnodes-worker-dashboard.mjs)
+file. It is generated from the same canonical core by
+`python3 scripts/build_cloudflare_worker_dashboard.py`; CI rejects a stale bundle.
+Do not paste an independently maintained copy of the Worker into the Dashboard.
 
 ## Request
 
@@ -45,7 +50,13 @@ the real deployment behavior.
 
 ## Release and deployment label
 
-The current FastNodes product release is **v1.1**. The collector expects the edge Worker label `fastnodes-worker-v1.1`. This repository change does not deploy the separately hosted Cloudflare Worker. Deploy matching Worker source and configured `WORKER_BUILD` label in the Cloudflare environment separately.
+The current FastNodes product release is **v1.1**. The collector expects the exact edge
+Worker label `fastnodes-worker-v1.1`. The user-provided Dashboard build labelled
+`fastnodes-worker-v3.5.0` is not accepted by this release. Its SNI application and TLS
+authorization checks match the contract, but it does not include the canonical source's
+64 KiB request-body limit. Do not solve this by changing the collector's expected label
+or merely renaming the old script. Replace it with the generated v1.1 bundle after
+reviewing the current live script. Deployment is a separate Cloudflare operation.
 
 ## Response
 
@@ -121,13 +132,26 @@ requested value.
 
 ## Deployment checklist
 
-1. Deploy `cloudflare/fastnodes-worker.js` using `cloudflare/wrangler.toml`, supplying
-   the **existing** Worker name:
-   `npx wrangler deploy --config cloudflare/wrangler.toml --name YOUR_EXISTING_WORKER_NAME`.
-2. Keep the secret named `AUTH` in the Cloudflare Worker environment.
-3. Keep the matching value in GitHub Actions as `WORKER_AUTH`; keep the URL in `WORKER_URL`.
-4. Keep `WORKER_BUILD` set to the build label in `wrangler.toml`; increment it for each deployment.
-5. Run the Worker unit tests and the controlled `host != sni` ClientHello test.
-6. Confirm the next collection log reports `fastnodes-worker-v1.1` and credited custom-SNI evidence.
+For a Wrangler deployment, use `cloudflare/fastnodes-worker.js` and
+`cloudflare/wrangler.toml`. For a Dashboard single-file replacement, paste the generated
+`cloudflare/fastnodes-worker-dashboard.mjs` contents into the **existing** edge Worker
+service. Do not create a second service accidentally.
+
+1. Inspect the currently deployed Worker and confirm the target service name before replacing it.
+2. Keep the existing Cloudflare secret named `AUTH`; never copy it into source code.
+3. Set the Worker compatibility date to `2026-08-04` or later and the variable
+   `WORKER_BUILD=fastnodes-worker-v1.1`. The checked-in Wrangler config already carries
+   the compatibility date and build label.
+4. Keep the GitHub Actions secret `WORKER_AUTH` matched to `AUTH`; keep the endpoint in
+   `WORKER_URL`. Do not change either secret as part of a Worker source update.
+5. Run `node --test cloudflare/worker-core.test.mjs` and confirm the generated bundle is
+   current with `python3 scripts/build_cloudflare_worker_dashboard.py --check`.
+6. Smoke-test authentication, normal custom-SNI behavior, and an authenticated request
+   body larger than 64 KiB (expected HTTP 413). Never print the AUTH value in logs.
+7. Confirm a response reports `fastnodes-worker-v1.1` and that the next collection log
+   reports the supported build before expecting edge-positive results to receive credit.
+
+The repository deployment workflow keeps edge deployment disabled by default and requires
+an explicit confirmation input. This PR does not deploy or alter the live Worker.
 
 Never commit the AUTH secret, embed it in source, or put it in the request body.

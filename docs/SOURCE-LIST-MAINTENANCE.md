@@ -1,6 +1,6 @@
 # Source-list maintenance
 
-_Last reviewed: 23 December 2026_
+_Last reviewed: 24 December 2026_
 
 ## Scope and method
 
@@ -870,3 +870,20 @@ full-window zero-winner/zero-corroboration retirement candidates. These are
 diagnostic categories, not automatic deletion instructions. A source with useful
 independent corroboration is explicitly visible and protected from the zero-value
 rule.
+
+
+## 24 December 2026 — permanent HTTP failure visibility
+
+The 23 December production run observed one top-level source returning HTTP 404:
+`moneyfly1/collectSub/.../config_all_merged_nodes.txt`. It remains in the priority
+list because previous runs showed useful contribution; one missing path response is
+not enough evidence to retire it.
+
+The collector now records the final top-level HTTP status for each source in
+`source-health.csv`. The bounded source-health history carries that code forward,
+and recurring permanent client errors (HTTP 4xx other than retryable 408/429) receive
+a distinct `recurring-permanent-http-failure` label. Older snapshots are migrated
+additively with status `0` meaning unknown; no existing source-health window is reset.
+
+This classification is advisory only. It never removes, disables, or reorders a source.
+Review the exact URL and its contribution/corroboration history before maintenance.

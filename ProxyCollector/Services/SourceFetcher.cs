@@ -91,6 +91,7 @@ public sealed class SourceFetcher
                                     url,
                                     HttpCompletionOption.ResponseHeadersRead,
                                     requestTimeout.Token);
+                                Interlocked.Exchange(ref stat.LastHttpStatusCode, (int)response.StatusCode);
                                 if (!response.IsSuccessStatusCode)
                                 {
                                     if (IsRetryableStatus(response.StatusCode))
@@ -438,6 +439,7 @@ public sealed class SourceFetchStatistics
     public int ProviderFailures;
     public long FetchElapsedMs;
     public long ParseElapsedMs;
+    public int LastHttpStatusCode;
 }
 
 /// <summary>Owns the source spool for one collection run and exposes per-feed diagnostics.</summary>

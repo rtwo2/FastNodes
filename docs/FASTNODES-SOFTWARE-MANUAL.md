@@ -953,8 +953,8 @@ Diagnostics are published under sub/diagnostics/ on the outputs branch.
 
 | Report | Purpose |
 |---|---|
-| source-health.csv | Per-source fetching, bytes, raw/extracted lines, parsed nodes, first-winner unique connection profiles, distinct-source profile corroboration, provider outcomes, and timing |
-| source-health-trends.csv | Source behavior across runs, including last-seen and current source-list membership |
+| source-health.csv | Per-source fetching, final HTTP status, bytes, raw/extracted lines, parsed nodes, first-winner unique connection profiles, distinct-source profile corroboration, provider outcomes, and timing |
+| source-health-trends.csv | Source behavior across runs, including permanent HTTP 4xx evidence, last-seen and current source-list membership |
 | ranking-calibration-summary.csv | How historical score bands performed on later Xray round-trip checks |
 | ranking-calibration-samples.csv | Matched prior/current profile-level calibration observations |
 | verification-status.csv.gz | Candidate-level evidence tier, probe status, selection lane, score, diversity groups, streaks, and top-feed membership |

@@ -1482,7 +1482,7 @@ namespace ProxyCollector.Collector
             // Publish a machine-readable source audit alongside generated subscriptions.
             // This separates network reachability from parser yield and unique contribution.
             string Csv(string value) => "\"" + (value ?? "").Replace("\"", "\"\"") + "\"";
-            var sourceReport = new StringBuilder("url,fetch_successes,raw_bytes,raw_lines,extracted_lines,parsed,advertised_unique,unique,corroborated,provider_successes,provider_failures,fetch_elapsed_ms,parse_elapsed_ms,status\n");
+            var sourceReport = new StringBuilder("url,fetch_successes,raw_bytes,raw_lines,extracted_lines,parsed,advertised_unique,unique,corroborated,provider_successes,provider_failures,fetch_elapsed_ms,parse_elapsed_ms,last_http_status,status\n");
             foreach (var kv in sourceStats.OrderBy(k => k.Key, StringComparer.OrdinalIgnoreCase))
             {
                 var st = kv.Value;
@@ -1503,6 +1503,7 @@ namespace ProxyCollector.Collector
                     .Append(providerSuccessCount).Append(',').Append(providerFailureCount).Append(',')
                     .Append(Volatile.Read(ref st.FetchElapsedMs)).Append(',')
                     .Append(st.ParseElapsedMs).Append(',')
+                    .Append(Volatile.Read(ref st.LastHttpStatusCode)).Append(',')
                     .Append(status).Append('\n');
             }
             // Save the CSV text now, but write it only after SaveAllCategories: that

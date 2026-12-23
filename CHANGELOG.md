@@ -2,6 +2,17 @@
 
 Notable FastNodes changes are recorded here. Unified product versioning starts at **v1.1**. For design decisions and the fuller timeline, see [HISTORY.md](HISTORY.md).
 
+## Post-release maintenance — 2026-12-24
+
+### Worker consistency and source diagnostics
+- Added a generated single-file Cloudflare Dashboard Worker bundle from the canonical, tested v1.1 Worker core. CI verifies the bundle stays synchronized and syntax-valid; no live Worker is deployed by this change.
+- Documented the user-provided v3.5.0 edge Worker mismatch. Its custom-SNI and certificate-validation behavior is aligned, but it lacks the canonical 64 KiB request-body cap and receives no ranking credit under the current exact-build contract. The collector's accepted version was not weakened.
+- Added the final top-level HTTP status to source-health diagnostics and the bounded cross-run history. Recurring permanent HTTP 4xx responses (excluding retryable 408/429) are now classified separately from generic transport failures, with additive migration for existing history.
+- Replaced the exact 773-URL CI count with a source-inventory safety floor and explicit ordered productive-source anchors. Duplicate URL alias detection and retired-source guards remain blocking.
+- Clarified that the compiled scheduler paste corresponds to the canonical tested scheduler source and that telegram-state is persistence only, not a workflow/code branch.
+
+No source was added, removed, or reordered. Endpoint-auth identity, first-source winner selection, Top/Verified evidence thresholds, and Telegram delivery identity are unchanged. Cloudflare deployment and live state-branch cleanup remain separate operator actions.
+
 ## Post-release maintenance — 2026-12-23
 
 ### Production review and source quality

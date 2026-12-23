@@ -240,3 +240,12 @@ The collector disconnects WARP in a `finally` block; the workflow also performs 
   Durable Object lease stay version-controlled. Use
   `.github/workflows/deploy-cloudflare-workers.yml` after adding the
   Cloudflare API token and account-ID variable.
+
+
+## Latest repository review — 24 December 2026
+
+See [REPOSITORY-REVIEW-2026-12-24.md](REPOSITORY-REVIEW-2026-12-24.md) for the
+production evidence, the edge Worker build mismatch, source-health diagnostics
+improvements, and the safe follow-up plan for the historical `telegram-state`
+branch. The review does not authorize automatic source retirement, deployment
+of a Cloudflare Worker, or rewriting the live Telegram state branch.

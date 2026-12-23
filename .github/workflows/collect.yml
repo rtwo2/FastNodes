@@ -30,12 +30,12 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'push' }}
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   Collect:
-    outputs:
-      outputs_sha: ${{ steps.publish_outputs.outputs.outputs_sha }}
+    permissions:
+      contents: read
     runs-on: ubuntu-24.04
     timeout-minutes: 60
 
@@ -1154,9 +1154,60 @@ jobs:
           retention-days: 7
 
 
+      - name: Preserve outputs base SHA for isolated publisher
+        if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}
+        run: cp /tmp/fastnodes-output-base-sha .fastnodes-output-base-sha
+
+      - name: Upload generated snapshot for isolated publisher
+        if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: fastnodes-generated-output-snapshot-${{ github.run_attempt }}
+          path: |
+            sub/
+            state/
+            .fastnodes-output-base-sha
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  PublishOutputs:
+    name: Publish generated data to outputs branch
+    needs: Collect
+    if: ${{ needs.Collect.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.source_limit == '0') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    outputs:
+      outputs_sha: ${{ steps.publish_outputs.outputs.outputs_sha }}
+    steps:
+      - name: Checkout publisher revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+
+      - name: Download generated snapshot
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: fastnodes-generated-output-snapshot-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/fastnodes-generated-snapshot
+
+      - name: Restore generated snapshot
+        shell: bash
+        run: |
+          set -euo pipefail
+          SNAPSHOT_DIR="${RUNNER_TEMP}/fastnodes-generated-snapshot"
+          test -d "${SNAPSHOT_DIR}/sub"
+          test -d "${SNAPSHOT_DIR}/state"
+          test -s "${SNAPSHOT_DIR}/.fastnodes-output-base-sha"
+          rm -rf sub state
+          cp -a "${SNAPSHOT_DIR}/sub" "${GITHUB_WORKSPACE}/sub"
+          cp -a "${SNAPSHOT_DIR}/state" "${GITHUB_WORKSPACE}/state"
+          cp "${SNAPSHOT_DIR}/.fastnodes-output-base-sha" /tmp/fastnodes-output-base-sha
+
       - name: Publish generated data to outputs branch
         id: publish_outputs
-        if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -1165,7 +1216,7 @@ jobs:
           OUTPUT_BASE_SHA=$(cat /tmp/fastnodes-output-base-sha)
 
           # Compare the generated tree and published documentation with the exact
-          # outputs snapshot restored at the start of this run.
+          # outputs snapshot restored at the start of this collection.
           git add -f -A -- sub state
           git add README.md DATA-TERMS.md LICENSE docs/EDGE-WORKER-CONTRACT.md docs/REPOSITORY-OPERATIONS.md docs/FASTNODES-SOFTWARE-MANUAL.md docs/PRODUCTION-REVIEW-2026-11-29.md docs/SOURCE-LIST-MAINTENANCE.md docs/IPV6-VERIFICATION-WARP.md
           if git diff --cached --quiet refs/remotes/origin/outputs -- sub state README.md DATA-TERMS.md LICENSE docs/EDGE-WORKER-CONTRACT.md docs/REPOSITORY-OPERATIONS.md docs/FASTNODES-SOFTWARE-MANUAL.md docs/PRODUCTION-REVIEW-2026-11-29.md docs/SOURCE-LIST-MAINTENANCE.md docs/IPV6-VERIFICATION-WARP.md; then
@@ -1177,8 +1228,6 @@ jobs:
           shopt -s nullglob
           EVERYTHING_FILES=(sub/everything*.txt)
           PROXY_COUNT=$(awk 'END { print NR }' "${EVERYTHING_FILES[@]}")
-          # Publish the generated snapshot, persistent collector state, terms,
-          # operational notes and full manual. Source history remains intact on main.
           git checkout --orphan fastnodes-output
           git rm -rf --cached -q . || true
           git add -f -A -- sub state
@@ -1196,7 +1245,6 @@ jobs:
           fi
 
       - name: Prepare immutable Telegram snapshot manifest
-        if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}
         shell: bash
         env:
           OUTPUTS_SHA: ${{ steps.publish_outputs.outputs.outputs_sha }}
@@ -1235,7 +1283,6 @@ jobs:
           PY
 
       - name: Upload immutable Telegram collection artifact
-        if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: fastnodes-telegram-snapshot-${{ github.run_attempt }}
@@ -1245,8 +1292,8 @@ jobs:
 
   DispatchTelegram:
     name: Dispatch Telegram publishing
-    needs: Collect
-    if: ${{ needs.Collect.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.source_limit == '0') }}
+    needs: [Collect, PublishOutputs]
+    if: ${{ needs.Collect.result == 'success' && needs.PublishOutputs.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.source_limit == '0') }}
     runs-on: ubuntu-24.04
     permissions:
       actions: write
@@ -1259,7 +1306,7 @@ jobs:
 
       - name: Enqueue immutable collection snapshot
         env:
-          OUTPUTS_SHA: ${{ needs.Collect.outputs.outputs_sha }}
+          OUTPUTS_SHA: ${{ needs.PublishOutputs.outputs.outputs_sha }}
         shell: bash
         run: |
           set -euo pipefail

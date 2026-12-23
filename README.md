@@ -6,6 +6,8 @@
 
 FastNodes collects public proxy configurations, applies deterministic identity and source-priority rules, tests connectivity at multiple evidence levels, and publishes organized subscriptions.
 
+**Release v1.1** · [Subscriptions](https://github.com/rtwo2/FastNodes/tree/outputs/sub) · [Telegram](https://t.me/fastnodes)
+
 <p>
   <a href="https://github.com/rtwo2/FastNodes/actions/workflows/ci.yml"><img src="https://github.com/rtwo2/FastNodes/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
   <a href="https://github.com/rtwo2/FastNodes/actions/workflows/collect.yml"><img src="https://github.com/rtwo2/FastNodes/actions/workflows/collect.yml/badge.svg?branch=main" alt="Collection workflow"></a>

@@ -4,6 +4,12 @@ Notable FastNodes changes are recorded here. Unified product versioning starts a
 
 ## Post-release maintenance — 2026-12-24
 
+### Source inventory review — 2026-12-24
+- Removed the only configured `sevcator/5ubscrpt10n` protocol feed (`protocols/vl.txt`). The requested `vm.txt`, `tr.txt`, and `ss.txt` paths were already absent; the unrelated `mini/m1n1-5ub-69.txt` shard remains unchanged.
+- Appended four live, non-duplicate feeds at the end of the source list: Surfboard Proxy-sorter, 10ium VpnClashFaCollector, amirkma/proxykma, and ts-sf/fly. Existing source priority and first-source winner behavior are preserved.
+- Candidate overlap and rejected paths are documented in [SOURCE-REVIEW-2026-12-24.md](docs/SOURCE-REVIEW-2026-12-24.md).
+- Active source inventory after the change: **776 URLs** (772 retained existing sources plus 4 additions); the 750-source CI floor and ordered anchors are unchanged.
+
 ### Worker consistency and source diagnostics
 - Added a generated single-file Cloudflare Dashboard Worker bundle from the canonical, tested v1.1 Worker core. CI verifies the bundle stays synchronized and syntax-valid; no live Worker is deployed by this change.
 - Documented the user-provided v3.5.0 edge Worker mismatch. Its custom-SNI and certificate-validation behavior is aligned, but it lacks the canonical 64 KiB request-body cap and receives no ranking credit under the current exact-build contract. The collector's accepted version was not weakened.

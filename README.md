@@ -2,14 +2,6 @@
 
 # ✦ FastNodes
 
-## Collection safety limits
-
-- Aggregate source spool: **2 GiB / 5 million extracted lines** per production run.
-- Generated output tree: **1 GiB total**, with a **90 MiB per-file** ceiling.
-- Clash YAML parsing is recursion-limited and nested-option flattening is bounded.
-- Cloudflare Worker requests are limited to **64 KiB** before JSON parsing.
-- Edge TLS results receive ranking credit only from the supported Worker build label.
-
 
 ### Public proxy discovery, collected methodically.
 
@@ -22,6 +14,14 @@ A global collector for public proxy configurations — parsed, safety-filtered, 
 </div>
 
 ---
+
+## Collection safety limits
+
+- Aggregate source spool: **2 GiB / 5 million extracted lines** per production run.
+- Generated output tree: **1 GiB total**, with a **90 MiB per-file** ceiling.
+- Clash YAML parsing is recursion-limited and nested-option flattening is bounded.
+- Cloudflare Worker requests are limited to **64 KiB** before JSON parsing.
+- Edge TLS results receive ranking credit only from the supported Worker build label.
 
 ## Start here
 

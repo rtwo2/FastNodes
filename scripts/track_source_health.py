@@ -376,11 +376,25 @@ def self_test() -> None:
         assert rows[removed_feed]["classification"] == "removed-from-current-list", rows[removed_feed]
         assert rows[removed_feed]["present_in_latest_run"] == "false", rows[removed_feed]
         assert rows[removed_feed]["last_seen_utc"] == "2026-01-02T00:00:00Z", rows[removed_feed]
+        # The two deliberately legacy snapshots have unknown HTTP status, not
+        # inferred 404 evidence. Only the latest 404 is countable at this point.
+        assert rows[dead_http_feed]["classification"] == "recurring-fetch-failure", rows[dead_http_feed]
+        assert rows[dead_http_feed]["permanent_http_failure_runs"] == "1", rows[dead_http_feed]
+        assert rows[dead_http_feed]["latest_http_status"] == "404", rows[dead_http_feed]
+        persisted = json.loads(history.read_text(encoding="utf-8"))
+        assert len(persisted["snapshots"]) == 3
+
+        # Two further runs with actual 404 responses build sufficient post-feature
+        # evidence for the distinct permanent-client-error classification.
+        process(source_csv, history, output, captured_at="2026-01-04T00:00:00Z")
+        process(source_csv, history, output, captured_at="2026-01-05T00:00:00Z")
+        with output.open("r", encoding="utf-8", newline="") as stream:
+            rows = {r["url"]: r for r in csv.DictReader(stream)}
         assert rows[dead_http_feed]["classification"] == "recurring-permanent-http-failure", rows[dead_http_feed]
         assert rows[dead_http_feed]["permanent_http_failure_runs"] == "3", rows[dead_http_feed]
         assert rows[dead_http_feed]["latest_http_status"] == "404", rows[dead_http_feed]
         persisted = json.loads(history.read_text(encoding="utf-8"))
-        assert len(persisted["snapshots"]) == 3
+        assert len(persisted["snapshots"]) == 5
 
         # Identity-policy changes invalidate comparisons across old endpoint/profile
         # counts and the new endpoint-auth node counts. Legacy history without a marker resets too.

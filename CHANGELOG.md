@@ -2,12 +2,14 @@
 
 Notable FastNodes changes are recorded here. Unified product versioning starts at **v1.1**. For design decisions and the fuller timeline, see [HISTORY.md](HISTORY.md).
 
-## Post-release maintenance — 2026-12-22
+## Post-release maintenance — 2026-12-23
 
-### Source quality
-- Removed 24 additional source paths after the complete 14-snapshot history showed that each advertised profiles but contributed zero first-winner identities and zero independent cross-source-group corroborations. All 13 affected GitHub upstream repositories retain at least one sibling source path.
-- Separately removed the `10ium/MihomoSaz` `@redfree8.yaml` feed after 14/14 successful fetches but 14/14 rejected-content outcomes, with zero parsed profiles, advertised endpoint-auth identities, or corroboration. Other productive MihomoSaz paths remain.
-- The active inventory is now 786 URLs: 395 full-history zero-value retirements from the original 1,182-source inventory, plus one separate recurring-rejected-content removal. No replacement sources were added and all retained URLs preserve their relative order.
+### Production review and source quality
+- Reviewed production collection #1586 (51415428270) and Telegram publisher #217 (51423923221): both succeeded, including outputs publication, Telegram queue drain and protected telegram-state persistence. Six new configurations were confirmed posted; 1,820 prior deliveries were skipped.
+- Reconciled the earlier six confirmed Telegram posts from collection #51402985314 with the no-send recovery workflow; the queue is empty and the recovery audit marker is retained.
+- Refreshed the complete 14-snapshot audit for 778 configured sources. Removed five exact paths with persistent empty/rejected content or zero first-winner and zero independent corroboration, while retaining the intermittently failing but historically productive Moneyfly feed and the partially productive Kolandone feeds. The retained 773 URLs preserve their relative order.
+- Updated actions/download-artifact to pinned v8.0.2 (Node.js 24), removing the v4/Node.js 20 deprecation observed in the production publisher log.
+- Updated operational documentation and added a dated review record. Node identity, first-source winner selection, current-run full-Xray Top/Verified eligibility, IPv6 evidence requirements, and the separate edge Worker deployment gate are unchanged.
 
 ## [v1.1] — 2026-12-19
 

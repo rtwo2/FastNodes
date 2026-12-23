@@ -11,6 +11,14 @@ Notable FastNodes changes are recorded here. Unified product versioning starts a
 
 ## [v1.1] — 2026-12-19
 
+### Review hardening — 23 December 2026
+- Patched YAML dependency and bounded untrusted Clash YAML parsing.
+- Added aggregate source-spool and output-tree ceilings.
+- Expanded full-history source diagnostics and retired eight evidence-backed stale feeds without reordering retained sources.
+- Added full-Xray-only Top diversity backfill and strict edge Worker build gating.
+- Added Cloudflare Worker request-body limits and extended production collection timeout.
+- Fixed duplicate protocol-family regression warnings and broadened stale-version scanning.
+
 ### Release consistency
 - Established v1.1 as the single FastNodes product release identifier.
 - Added root VERSION and centralized .NET assembly/package metadata.
@@ -75,3 +83,15 @@ Notable FastNodes changes are recorded here. Unified product versioning starts a
 ---
 
 [Full project history](HISTORY.md) · [Repository](https://github.com/rtwo2/FastNodes)
+
+### Operational hardening — 23 December 2026
+- Serialize the Cloudflare scheduler's check/dispatch critical section with a SQLite-backed Durable Object lease and a post-dispatch cooldown, including ambiguous network responses.
+- Split read-only collection from the write-enabled outputs publisher; pass the validated snapshot through a short-lived artifact and recheck the captured outputs SHA before publication.
+- Add a repository-managed Cloudflare scheduler deployment configuration and manual Worker deployment workflow.
+- Add idempotent personal-repository ruleset automation for the generated `outputs` and `telegram-state` branches.
+
+
+### Fine-grained publishing credentials — 23 December 2026
+- Keep the collector, outputs publisher, and Telegram queue dispatcher's GITHUB_TOKEN permissions read-only.
+- Use separate FastNodes-only owner PATs for outputs publishing and Telegram queue/Actions dispatch.
+- Use the repository owner's User identity as the sole bypass actor in personal-account branch rulesets; document the limits of shared owner bypass.

@@ -59,8 +59,13 @@ def main() -> int:
     require(collector, 'ExpectedEdgeWorkerBuild = $"fastnodes-worker-{ProductVersion}"', "expected edge build")
     require(collector, "XrayIpv6ExtraCandidateLimit = 1000", "dedicated IPv6 candidate limit")
     require(collector, "XrayIpv6StageBudget = TimeSpan.FromMinutes(6)", "dedicated IPv6 stage budget")
-    if re.search(r"\bv\d+\.\d+(?:\.\d+)?\b", collector.read_text(encoding="utf-8")):
-        fail("legacy vN.N milestone labels remain in collector source; use descriptive comments instead")
+    collector_sources = sorted((root / "ProxyCollector").rglob("*.cs"))
+    legacy_labels = [
+        str(path.relative_to(root)) for path in collector_sources
+        if re.search(r"\bv\d+\.\d+(?:\.\d+)?\b", path.read_text(encoding="utf-8"))
+    ]
+    if legacy_labels:
+        fail("legacy vN.N milestone labels remain in collector source: " + ", ".join(legacy_labels))
 
     require(root / "cloudflare/worker-core.mjs", f'export const WORKER_VERSION = "{numeric}";', "edge Worker version")
     require(root / "cloudflare/fastnodes-worker.js", f"{release} —", "edge Worker source header")

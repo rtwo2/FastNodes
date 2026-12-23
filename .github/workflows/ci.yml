@@ -78,10 +78,37 @@ jobs:
 
           publish_at = workflow.index(required[0])
           telegram_at = workflow.index("  DispatchTelegram:")
-          if publish_at >= telegram_at:
+          collect_at = workflow.index("  Collect:")
+          publish_job_at = workflow.index("  PublishOutputs:")
+          if publish_at >= telegram_at or publish_job_at >= telegram_at:
               raise SystemExit("Output publication must precede Telegram dispatch")
 
+          collect_job = workflow[collect_at:publish_job_at]
+          publish_job = workflow[publish_job_at:telegram_at]
+          if "contents: read" not in collect_job or "contents: write" in collect_job or "git push" in collect_job:
+              raise SystemExit("The source collection job must remain read-only and must not push branches")
+          if "contents: read" not in publish_job or "contents: write" in publish_job or "actions: write" in publish_job:
+              raise SystemExit("The output publisher GITHUB_TOKEN must remain read-only; its branch write must use its dedicated PAT")
+          if "secrets.OUTPUTS_PUBLISH_TOKEN" not in publish_job:
+              raise SystemExit("The outputs publisher must authenticate its branch push with OUTPUTS_PUBLISH_TOKEN")
+          if "actions/download-artifact@" not in publish_job or "include-hidden-files: true" not in collect_job:
+              raise SystemExit("The generated snapshot handoff must preserve the captured base SHA, including its hidden marker file")
+
           dispatch_section = workflow[telegram_at:]
+          if "actions: read" not in dispatch_section or "contents: read" not in dispatch_section:
+              raise SystemExit("The Telegram dispatch GITHUB_TOKEN must be read-only; use the dedicated state PAT for writes")
+          if "actions: write" in dispatch_section or "contents: write" in dispatch_section:
+              raise SystemExit("The Telegram dispatch GITHUB_TOKEN must not receive repository write permissions")
+          if "secrets.TELEGRAM_STATE_TOKEN" not in dispatch_section or "GH_TOKEN: ${{ secrets.TELEGRAM_STATE_TOKEN }}" not in dispatch_section:
+              raise SystemExit("Telegram queue and workflow dispatch must use TELEGRAM_STATE_TOKEN")
+
+          ruleset_workflow = Path(".github/workflows/apply-state-branch-protections.yml").read_text(encoding="utf-8")
+          if '"actor_id": 86329230, "actor_type": "User"' not in ruleset_workflow:
+              raise SystemExit("Personal-account rulesets must use the repository owner User bypass actor")
+          if "actor_type\": \"Integration" in ruleset_workflow or "15368" in ruleset_workflow:
+              raise SystemExit("Do not rely on the GitHub Actions Integration as a personal-repository ruleset bypass actor")
+          if "OUTPUTS_PUBLISH_TOKEN" not in workflow or "TELEGRAM_STATE_TOKEN" not in workflow:
+              raise SystemExit("Collection and publishing must use the dedicated outputs and Telegram PATs")
           if "continue-on-error: true" in dispatch_section:
               raise SystemExit("Telegram dispatch failures must remain visible in the collection workflow")
           if "gh workflow run telegram-publish.yml" not in dispatch_section:

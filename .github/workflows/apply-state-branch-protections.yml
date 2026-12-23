@@ -1,0 +1,96 @@
+name: Apply generated branch rulesets
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  protect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require repository administration token
+        env:
+          GH_TOKEN: ${{ secrets.REPOSITORY_ADMIN_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN" || { echo "::error::Add REPOSITORY_ADMIN_TOKEN with Administration: write permission for this repository."; exit 1; }
+
+      - name: Apply generated branch rulesets
+        env:
+          GH_TOKEN: ${{ secrets.REPOSITORY_ADMIN_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # This is a personal-account repository. Use its owner as the sole
+          # ruleset bypass actor; fine-grained PATs issued by that owner are used
+          # only in the two publishing jobs. GITHUB_TOKEN remains read-only.
+          cat > /tmp/outputs-ruleset.json <<'JSON'
+          {
+            "name": "FastNodes outputs branch — owner-only bypass",
+            "target": "branch",
+            "enforcement": "active",
+            "bypass_actors": [
+              { "actor_id": 86329230, "actor_type": "User", "bypass_mode": "always" }
+            ],
+            "conditions": {
+              "ref_name": {
+                "include": ["refs/heads/outputs"],
+                "exclude": []
+              }
+            },
+            "rules": [
+              { "type": "update", "parameters": { "update_allows_fetch_and_merge": false } },
+              { "type": "deletion" },
+              { "type": "non_fast_forward" },
+              { "type": "required_linear_history" }
+            ]
+          }
+          JSON
+
+          cat > /tmp/telegram-state-ruleset.json <<'JSON'
+          {
+            "name": "FastNodes telegram-state branch — owner-only bypass",
+            "target": "branch",
+            "enforcement": "active",
+            "bypass_actors": [
+              { "actor_id": 86329230, "actor_type": "User", "bypass_mode": "always" }
+            ],
+            "conditions": {
+              "ref_name": {
+                "include": ["refs/heads/telegram-state"],
+                "exclude": []
+              }
+            },
+            "rules": [
+              { "type": "update", "parameters": { "update_allows_fetch_and_merge": false } },
+              { "type": "deletion" },
+              { "type": "non_fast_forward" },
+              { "type": "required_linear_history" }
+            ]
+          }
+          JSON
+
+          upsert_ruleset() {
+            local name="$1"
+            local payload="$2"
+            local existing_id
+            existing_id=$(gh api --paginate "repos/$REPOSITORY/rulesets?per_page=100" \
+              --jq ".[] | select(.name == \"$name\") | .id" | head -n 1)
+
+            if [[ -n "$existing_id" ]]; then
+              echo "Updating ruleset '$name' (ID $existing_id)."
+              gh api --method PUT "repos/$REPOSITORY/rulesets/$existing_id" --input "$payload"
+            else
+              echo "Creating ruleset '$name'."
+              gh api --method POST "repos/$REPOSITORY/rulesets" --input "$payload"
+            fi
+          }
+
+          upsert_ruleset "FastNodes outputs branch — owner-only bypass" /tmp/outputs-ruleset.json
+          upsert_ruleset "FastNodes telegram-state branch — owner-only bypass" /tmp/telegram-state-ruleset.json
+          echo "Applied owner-bypass rulesets. Only owner-authorized credentials can update generated branches; outputs publication remains lease-guarded and telegram-state uses fast-forward-only pushes."

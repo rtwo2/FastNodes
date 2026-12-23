@@ -1,6 +1,6 @@
 # Source-list maintenance
 
-_Last reviewed: 22 December 2026_
+_Last reviewed: 23 December 2026_
 
 ## Scope and method
 
@@ -842,3 +842,31 @@ The same #1540 14-snapshot history identified 24 more paths that met the exact e
 All 24 URLs were confirmed present in the 811-source inventory. They span 13 GitHub repositories; after removal, **every one of those 13 repositories still has at least one configured sibling path**. The source-list diff deletes only these exact paths. No parent repository was removed wholesale, no replacement was added, and all other source URLs preserve their exact previous relative order.
 
 This adds 24 to the full-history zero-value retirement count (**395 total from the original 1,182**) and reduces the inventory from 811 to 787. The separate recurring-rejected-content path documented above reduces the final active inventory to **786 URLs**. The endpoint-auth identity, first-source-winner rule, WireGuard handling, and full-Xray Top/Verified contracts are unchanged.
+
+
+## Full-history source health and retirement review (23 December 2026)
+
+The review used the complete 14-snapshot source-health history ending with
+production collection #1561. It retired only paths supported by that history:
+
+- Four persistent fetch failures (14/14): the four TelegaVPN child exports
+  under `sub/base64/all.txt`, `sub/base64/vless.txt`,
+  `sub/singbox/all.json`, and `sub/v2raytun/all.txt`.
+- Four full-window zero-value candidates with advertised profiles but zero
+  first-winner contribution and zero independent corroboration:
+  `0xRadikal/Free-v2ray-Configs/main/all/configs.txt`,
+  `aviamastersgh/vpn-free-russia/main/ru_configs.txt`,
+  `SoliSpirit/SolVPN/main/Countrys/Canada.txt`, and
+  `pie-with-jam/5ubscrpt10n-Reborn/main/mini/m1n1-5ub-4.txt`.
+
+The other feeds from those repositories remain configured. No sibling feed was
+removed based only on repository identity. The source-list order of all retained
+URLs is unchanged, so normal output winner attribution is unchanged.
+
+The maintenance report now separates recurring fetch failures, persistent empty
+bodies, recurring fetched-but-unparsed content, recurring extracted-but-rejected
+content, nested-provider failures, independent corroborators, and the stricter
+full-window zero-winner/zero-corroboration retirement candidates. These are
+diagnostic categories, not automatic deletion instructions. A source with useful
+independent corroboration is explicitly visible and protected from the zero-value
+rule.

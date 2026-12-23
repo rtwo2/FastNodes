@@ -36,6 +36,7 @@ The Worker:
 - Requires `socket.authorized === true` for a TLS pass.
 - Never disables certificate verification.
 - Bounds error-reason text to 250 characters.
+- Rejects request bodies larger than 64 KiB before JSON parsing.
 - Reports Cloudflare policy blocks separately as `tcp: blocked-address`.
 
 The four-probe cap leaves headroom beneath Cloudflare's documented simultaneous outgoing
@@ -85,10 +86,11 @@ round-trip remains the strongest current-run evidence.
 - Missing or mismatched SNI after TCP leaves the node not-tested by the edge TLS stage.
 - Edge failures do not remove nodes from the broad catalogue.
 
-The collector logs the Worker build label. The expected label for this source revision is
-`fastnodes-worker-v1.1`; an absent or different value is a deployment mismatch warning,
-not an automatic node-removal or collection-failure condition. The label is configured
-metadata, not a cryptographic attestation of the deployed script bytes.
+The collector logs the Worker build label. Only the exact supported label for this source
+revision, `fastnodes-worker-v1.1`, receives the +20 ranking promotion. Missing or different
+labels remain unverified by the edge stage; their positive TLS handshakes are logged but do
+not affect ranking. They are not node-removal or collection-failure conditions. The label is
+configured metadata, not a cryptographic attestation of the deployed script bytes.
 
 ## Automated and controlled tests
 

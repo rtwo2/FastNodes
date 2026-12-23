@@ -60,6 +60,14 @@ test("rejects non-POST requests and fails closed when AUTH is absent or wrong", 
   assert.equal(wrongHeader.status, 401);
 });
 
+test("rejects request bodies over the 64 KiB aggregate limit before parsing JSON", async () => {
+  const worker = makeWorker();
+  const oversizedBody = " ".repeat(64 * 1024 + 1);
+  const response = await worker.fetch(request(oversizedBody), { AUTH });
+  assert.equal(response.status, 413);
+  assert.match((await bodyOf(response)).error, /request body too large/);
+});
+
 test("rejects malformed JSON, a missing targets array, and batches over 25", async () => {
   const worker = makeWorker();
   const malformed = await worker.fetch(request("{"), { AUTH });

@@ -205,3 +205,31 @@ The collection workflow installs and registers WARP on the ephemeral GitHub-host
 After that preflight, the normal Xray SOCKS-to-HTTPS `generate_204` test runs against proxy endpoints pinned to resolved IPv6 literals. Only a complete successful Xray round-trip can set `XrayVerifiedIpv6` and qualify a profile for `top_ipv6.txt`. WARP preflight success alone is never node evidence.
 
 The collector disconnects WARP in a `finally` block; the workflow also performs best-effort cleanup after the collector exits. Setup or connectivity failure is fail-soft: the IPv6 lane is skipped, the collection continues, and candidates remain in IPv6 discovery feeds. See [IPV6-VERIFICATION-WARP.md](IPV6-VERIFICATION-WARP.md) for the full design and troubleshooting notes.
+
+
+## Generated branch protections and workflow permissions
+
+- `Collect` has only `contents: read`. It uploads a short-lived generated
+  snapshot artifact and cannot push to either state branch.
+- `PublishOutputs` keeps its `GITHUB_TOKEN` at `contents: read` and uses
+  the owner-issued `OUTPUTS_PUBLISH_TOKEN` (Contents: read/write, FastNodes
+  only) for the lease-guarded `outputs` push.
+- `DispatchTelegram` keeps its `GITHUB_TOKEN` at Actions/Contents: read and
+  uses the owner-issued `TELEGRAM_STATE_TOKEN` (Contents and Actions:
+  read/write, FastNodes only) for the fast-forward `telegram-state` push and
+  workflow dispatch.
+- Add repository secret `REPOSITORY_ADMIN_TOKEN` (Administration: write,
+  FastNodes only), then run
+  `.github/workflows/apply-state-branch-protections.yml`. Its rulesets use the
+  repository owner User as the only bypass actor, compatible with this
+  personal-account repository. These credentials must be created by the owner
+  in GitHub Settings and must never be pasted into chat.
+- The owner identity can technically bypass both rulesets. The automated queue
+  publisher itself issues only fast-forward pushes; a separate custom GitHub
+  App identity would be needed to make that restriction cryptographically
+  distinct from the outputs publisher identity.
+- Deploy the collection scheduler with
+  `cloudflare/scheduler-wrangler.toml` so its Cron Trigger and SQLite-backed
+  Durable Object lease stay version-controlled. Use
+  `.github/workflows/deploy-cloudflare-workers.yml` after adding the
+  Cloudflare API token and account-ID variable.

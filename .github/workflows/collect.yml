@@ -30,14 +30,14 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'push' }}
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   Collect:
-    outputs:
-      outputs_sha: ${{ steps.publish_outputs.outputs.outputs_sha }}
+    permissions:
+      contents: read
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 60
 
     steps:
       - name: Checkout
@@ -192,16 +192,16 @@ jobs:
               # profiles in #1474 without contributing or corroborating a node.
               # All 41 upstream groups represented among these feeds retain another source with
               # positive historical first-winner or corroboration value.
-              # Latest-run 'overlap-only' labels are not sufficient for removal: 33 feeds with
-              # that status had historical corroboration and are deliberately retained.
-              # TelegaVPN formats remain despite intermittent fetch failures because they have
-              # historical value; see docs/SOURCE-REDUNDANCY-REVIEW-2026-12-19.md.
+              # Latest-run 'overlap-only' labels are not sufficient for removal: sources with
+              # independent cross-group corroboration remain protected.
+              # The 23 Dec review retired 4 feeds with 14/14 fetch failures and 4 feeds with
+              # complete 14-snapshot advertised-but-zero-winner/zero-corroboration evidence.
+              # The audit reports recurring fetch, empty, parse, rejected and provider failures
+              # separately; it never edits source priority or removes feeds automatically.
               # Source order is not re-ranked here. The first configured source remains winner.
-              # scripts/audit_source_list.py reports only full-window zero-value candidates.
-              # That review is advisory and never blocks collection or auto-removes/reorders
-              # a source; scripts/check_source_list.py still blocks duplicate raw-file aliases.
+              # scripts/check_source_list.py still blocks duplicate raw-file aliases.
               # Normalized endpoint-auth deduplication and WireGuard behavior are unchanged.
-              # Active inventory: 786 URLs.
+              # Active inventory after this reviewed cleanup: 778 URLs.
               https://raw.githubusercontent.com/sevcator/5ubscrpt10n/main/protocols/vl.txt
               https://github.com/nikita29a/FreeProxyList/raw/refs/heads/main/mirror/20.txt
               https://raw.githubusercontent.com/pie-with-jam/5ubscrpt10n-Reborn/main/protocols/tr.txt
@@ -404,7 +404,6 @@ jobs:
               https://raw.githubusercontent.com/ermaozi01/free_clash_vpn/main/subscribe/clash.yml
               https://t.me/s/Outlinev2ray
               https://raw.githubusercontent.com/10ium/V2ray-Config/main/Splitted-By-Protocol/hysteria2.txt
-              https://raw.githubusercontent.com/TelegaVPN/free-vpn-keys/main/sub/base64/vless.txt
               https://raw.githubusercontent.com/10ium/free-config/refs/heads/main/free-mihomo-sub/Maimengmeng.yaml
               https://raw.githubusercontent.com/V2RayRoot/V2RayConfig/refs/heads/main/Config/trojan.txt
               https://t.me/s/ConfigOrg
@@ -440,7 +439,6 @@ jobs:
               https://raw.githubusercontent.com/10Dream/sub-mod/main/sub/split/tcp.txt
               https://raw.githubusercontent.com/hamedp-71/Clash_New/refs/heads/main/hp.yaml
               https://t.me/s/v2rayng_vppn
-              https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/all/configs.txt
               https://raw.githubusercontent.com/Au1rxx/free-vpn-subscriptions/main/output/all-verified/singbox-0001.json
               https://raw.githubusercontent.com/v2raynnodes/v2rayfree/main/nodes/blues.yaml
               https://raw.githubusercontent.com/pie-with-jam/5ubscrpt10n-Reborn/main/mini/m1n1-5ub-16.txt
@@ -489,7 +487,6 @@ jobs:
               https://raw.githubusercontent.com/10ium/free-config/refs/heads/main/free-mihomo-sub/roosterkid.yaml
               https://raw.githubusercontent.com/Mosifree/-FREE2CONFIG/refs/heads/main/Clash_T%2CH
               https://raw.githubusercontent.com/Au1rxx/free-vpn-subscriptions/main/output/all-verified/singbox-0005.json
-              https://raw.githubusercontent.com/TelegaVPN/free-vpn-keys/main/sub/singbox/all.json
               https://raw.githubusercontent.com/kort0881/vpn-vless-configs-russia/main/data/githubmirror/clean/ss.txt
               https://raw.githubusercontent.com/R3ZARAHIMI/tg-v2ray-configs-every2h/main/Config_jo.json
               https://raw.githubusercontent.com/pie-with-jam/5ubscrpt10n-Reborn/main/mini/m1n1-5ub-14.txt
@@ -515,11 +512,9 @@ jobs:
               https://raw.githubusercontent.com/NiREvil/vless/refs/heads/main/sub/v2rayng-wg.txt
               https://raw.githubusercontent.com/Argh94/V2RayAutoConfig/refs/heads/main/configs/Hysteria2.txt
               https://raw.githubusercontent.com/whoahaow/rjsxrd/main/githubmirror/bypass/bypass-2.txt
-              https://raw.githubusercontent.com/aviamastersgh/vpn-free-russia/main/ru_configs.txt
               https://raw.githubusercontent.com/asgharkapk/Sub-Config-Extractor/refs/heads/main/output_configs/clash/10ium/base64-encoder/NiREvil_SSTime.yaml
               https://raw.githubusercontent.com/Au1rxx/free-vpn-subscriptions/main/output/all-verified/singbox-0004.json
               https://raw.githubusercontent.com/pie-with-jam/5ubscrpt10n-Reborn/main/mini/m1n1-5ub-23.txt
-              https://raw.githubusercontent.com/TelegaVPN/free-vpn-keys/main/sub/base64/all.txt
               https://raw.githubusercontent.com/mahdibland/ShadowsocksAggregator/master/EternityAir
               https://raw.githubusercontent.com/10Dream/sub-mod/main/sub/base64/robin.nscl.ir.txt
               https://raw.githubusercontent.com/10ium/MihomoSaz/main/Sublist/Surfboardv2ray/US.yaml
@@ -551,7 +546,6 @@ jobs:
               https://raw.githubusercontent.com/Leon406/SubCrawler/main/sub/share/tr
               https://raw.githubusercontent.com/ippscan/v2rayNEW-configs/main/Sub35.txt
               https://raw.githubusercontent.com/816130/v2-configs/main/Sub12.txt
-              https://raw.githubusercontent.com/TelegaVPN/free-vpn-keys/main/sub/v2raytun/all.txt
               https://raw.githubusercontent.com/SoliSpirit/SolVPN/main/Subscribes/sub14.txt
               https://raw.githubusercontent.com/AmirrezaFarnamTaheri/HUNTX/main/outputs_dev/proxies_chunk_0007.txt
               https://raw.githubusercontent.com/R3ZARAHIMI/tg-v2ray-configs-every2h/main/regions/conf-UK.txt
@@ -743,7 +737,6 @@ jobs:
               https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub5.txt
               https://raw.githubusercontent.com/pie-with-jam/PulseProxy/main/githubmirror/17.txt
               https://raw.githubusercontent.com/ninjastrikers/v2ray-configs/main/Sub25.txt
-              https://raw.githubusercontent.com/SoliSpirit/SolVPN/main/Countrys/Canada.txt
               https://raw.githubusercontent.com/asgharkapk/Sub-Config-Extractor/refs/heads/main/output_configs/clash/10ium/base64-encoder/ResistalProxy_server.yaml
               https://github.com/nikita29a/FreeProxyList/raw/refs/heads/main/mirror/6.txt
               https://raw.githubusercontent.com/pie-with-jam/5ubscrpt10n-Reborn/main/mini/m1n1-5ub-29.txt
@@ -843,7 +836,6 @@ jobs:
               https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/subs/sub37.txt
               https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub101.txt
               https://raw.githubusercontent.com/ShatakVPN/ConfigForge-V2Ray/main/configs/cz/all.txt
-              https://raw.githubusercontent.com/pie-with-jam/5ubscrpt10n-Reborn/main/mini/m1n1-5ub-4.txt
               https://raw.githubusercontent.com/10ium/MihomoSaz/main/Sublist/peweza_frank-vpl_mix.yaml
               https://raw.githubusercontent.com/barry-far/V2ray-Config/main/Base64/Sub22_base64.txt
               https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/subs/sub3.txt
@@ -1162,9 +1154,70 @@ jobs:
           retention-days: 7
 
 
+      - name: Preserve outputs base SHA for isolated publisher
+        if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}
+        run: cp /tmp/fastnodes-output-base-sha .fastnodes-output-base-sha
+
+      - name: Upload generated snapshot for isolated publisher
+        if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: fastnodes-generated-output-snapshot-${{ github.run_attempt }}
+          path: |
+            sub/
+            state/
+            .fastnodes-output-base-sha
+          if-no-files-found: error
+          compression-level: 0
+          include-hidden-files: true
+          retention-days: 1
+
+  PublishOutputs:
+    name: Publish generated data to outputs branch
+    needs: Collect
+    if: ${{ needs.Collect.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.source_limit == '0') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      outputs_sha: ${{ steps.publish_outputs.outputs.outputs_sha }}
+    steps:
+      - name: Checkout publisher revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          token: ${{ secrets.OUTPUTS_PUBLISH_TOKEN }}
+
+      - name: Download generated snapshot
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: fastnodes-generated-output-snapshot-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/fastnodes-generated-snapshot
+
+      - name: Restore generated snapshot
+        shell: bash
+        run: |
+          set -euo pipefail
+          SNAPSHOT_DIR="${RUNNER_TEMP}/fastnodes-generated-snapshot"
+          test -d "${SNAPSHOT_DIR}/sub"
+          test -d "${SNAPSHOT_DIR}/state"
+          test -s "${SNAPSHOT_DIR}/.fastnodes-output-base-sha"
+          rm -rf sub state
+          cp -a "${SNAPSHOT_DIR}/sub" "${GITHUB_WORKSPACE}/sub"
+          cp -a "${SNAPSHOT_DIR}/state" "${GITHUB_WORKSPACE}/state"
+          cp "${SNAPSHOT_DIR}/.fastnodes-output-base-sha" /tmp/fastnodes-output-base-sha
+          OUTPUT_BASE_SHA=$(cat /tmp/fastnodes-output-base-sha)
+          git fetch --no-tags origin refs/heads/outputs:refs/remotes/origin/outputs
+          CURRENT_OUTPUTS_SHA=$(git rev-parse refs/remotes/origin/outputs)
+          if [[ "$CURRENT_OUTPUTS_SHA" != "$OUTPUT_BASE_SHA" ]]; then
+            echo "::error::outputs changed while this collection was running; refusing to publish a stale snapshot. Rerun the collection."
+            exit 1
+          fi
+
       - name: Publish generated data to outputs branch
         id: publish_outputs
-        if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -1173,7 +1226,7 @@ jobs:
           OUTPUT_BASE_SHA=$(cat /tmp/fastnodes-output-base-sha)
 
           # Compare the generated tree and published documentation with the exact
-          # outputs snapshot restored at the start of this run.
+          # outputs snapshot restored at the start of this collection.
           git add -f -A -- sub state
           git add README.md DATA-TERMS.md LICENSE docs/EDGE-WORKER-CONTRACT.md docs/REPOSITORY-OPERATIONS.md docs/FASTNODES-SOFTWARE-MANUAL.md docs/PRODUCTION-REVIEW-2026-11-29.md docs/SOURCE-LIST-MAINTENANCE.md docs/IPV6-VERIFICATION-WARP.md
           if git diff --cached --quiet refs/remotes/origin/outputs -- sub state README.md DATA-TERMS.md LICENSE docs/EDGE-WORKER-CONTRACT.md docs/REPOSITORY-OPERATIONS.md docs/FASTNODES-SOFTWARE-MANUAL.md docs/PRODUCTION-REVIEW-2026-11-29.md docs/SOURCE-LIST-MAINTENANCE.md docs/IPV6-VERIFICATION-WARP.md; then
@@ -1185,8 +1238,6 @@ jobs:
           shopt -s nullglob
           EVERYTHING_FILES=(sub/everything*.txt)
           PROXY_COUNT=$(awk 'END { print NR }' "${EVERYTHING_FILES[@]}")
-          # Publish the generated snapshot, persistent collector state, terms,
-          # operational notes and full manual. Source history remains intact on main.
           git checkout --orphan fastnodes-output
           git rm -rf --cached -q . || true
           git add -f -A -- sub state
@@ -1204,7 +1255,6 @@ jobs:
           fi
 
       - name: Prepare immutable Telegram snapshot manifest
-        if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}
         shell: bash
         env:
           OUTPUTS_SHA: ${{ steps.publish_outputs.outputs.outputs_sha }}
@@ -1243,7 +1293,6 @@ jobs:
           PY
 
       - name: Upload immutable Telegram collection artifact
-        if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: fastnodes-telegram-snapshot-${{ github.run_attempt }}
@@ -1253,21 +1302,22 @@ jobs:
 
   DispatchTelegram:
     name: Dispatch Telegram publishing
-    needs: Collect
-    if: ${{ needs.Collect.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.source_limit == '0') }}
+    needs: [Collect, PublishOutputs]
+    if: ${{ needs.Collect.result == 'success' && needs.PublishOutputs.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.source_limit == '0') }}
     runs-on: ubuntu-24.04
     permissions:
-      actions: write
-      contents: write
+      actions: read
+      contents: read
     steps:
       - name: Checkout publisher workflow revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main
+          token: ${{ secrets.TELEGRAM_STATE_TOKEN }}
 
       - name: Enqueue immutable collection snapshot
         env:
-          OUTPUTS_SHA: ${{ needs.Collect.outputs.outputs_sha }}
+          OUTPUTS_SHA: ${{ needs.PublishOutputs.outputs.outputs_sha }}
         shell: bash
         run: |
           set -euo pipefail
@@ -1315,7 +1365,7 @@ jobs:
 
       - name: Start the independent Telegram queue drainer
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.TELEGRAM_STATE_TOKEN }}
           REPOSITORY: ${{ github.repository }}
         shell: bash
         run: |

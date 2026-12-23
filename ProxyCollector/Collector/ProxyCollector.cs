@@ -3119,6 +3119,8 @@ namespace ProxyCollector.Collector
             var sniUnconfirmedSamples = new ConcurrentQueue<int>();
             var edgeReasons = new ConcurrentDictionary<string, int>();
             var workerBuilds = new ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
+            int trustedBuildTlsPasses = 0;
+            int untrustedBuildTlsPasses = 0;
 
             // A Worker TLS handshake is an endpoint+SNI verdict, not a credential or
             // transport verdict. Propagate each confirmed result to every supported
@@ -3166,7 +3168,11 @@ namespace ProxyCollector.Collector
                                 () => Interlocked.Increment(ref edgeBatchRetries));
                             resp.EnsureSuccessStatusCode();
                             using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
-                            workerBuilds.TryAdd(ReadEdgeWorkerBuild(doc.RootElement), 0);
+                            string workerBuild = ReadEdgeWorkerBuild(doc.RootElement);
+                            workerBuilds.TryAdd(workerBuild, 0);
+                            bool workerBuildSupported = IsExpectedEdgeWorkerBuild(workerBuild);
+                            if (!workerBuildSupported)
+                                LogWarning($"Edge Worker build '{workerBuild}' is not the repository-supported {ExpectedEdgeWorkerBuild}; its positive TLS results will not receive ranking credit.");
                             var resultsElement = doc.RootElement.GetProperty("results");
                             if (resultsElement.ValueKind != JsonValueKind.Array)
                                 throw new InvalidOperationException("Edge verification response has no results array.");
@@ -3275,9 +3281,17 @@ namespace ProxyCollector.Collector
 
                                 if (string.Equals(tlsR, "ok", StringComparison.OrdinalIgnoreCase))
                                 {
-                                    if (matchingProfiles is not null)
-                                        foreach (var profile in matchingProfiles)
-                                            profile.EdgeVerified = true;
+                                    if (workerBuildSupported)
+                                    {
+                                        if (matchingProfiles is not null)
+                                            foreach (var profile in matchingProfiles)
+                                                profile.EdgeVerified = true;
+                                        Interlocked.Increment(ref trustedBuildTlsPasses);
+                                    }
+                                    else
+                                    {
+                                        Interlocked.Increment(ref untrustedBuildTlsPasses);
+                                    }
                                     Interlocked.Increment(ref ok);
                                 }
                                 else
@@ -3313,8 +3327,10 @@ namespace ProxyCollector.Collector
                     LogWarning($"Edge Worker build mismatch: expected {ExpectedEdgeWorkerBuild}; observed {string.Join(", ", workerBuilds.Keys.OrderBy(x => x, StringComparer.Ordinal))}. Check the external Worker deployment.");
             }
 
-            LogInfo($"Edge verification: {ok}/{pool.Count} sampled endpoints TLS-verified from the CF edge → " +
-                    $"nodes promoted (+20). [no confirmed TCP connection {noTcpConnection} " +
+            LogInfo($"Edge verification: {ok}/{pool.Count} sampled endpoints TLS-verified from the CF edge; " +
+                    $"{trustedBuildTlsPasses} supported-build nodes promoted (+20), " +
+                    $"{untrustedBuildTlsPasses} positive results held without ranking credit. " +
+                    $"[no confirmed TCP connection {noTcpConnection} " +
                     $"(cf-blocked {preTcpCfBlocked}, blocked-address {preTcpBlockedAddress}, " +
                     $"refused {preTcpRefused}, timeout {preTcpTimeouts}, " +
                     $"dns {preTcpDnsFails}, tls-error {preTcpTlsFails}, err {preTcpErrors}); " +
@@ -3767,7 +3783,7 @@ namespace ProxyCollector.Collector
             var urls = new List<string>();
             try
             {
-                var deserializer = new DeserializerBuilder().Build();
+                var deserializer = new DeserializerBuilder().WithMaximumRecursion(32).Build();
                 using var reader = new StringReader(text);
                 if (deserializer.Deserialize<Dictionary<object, object>>(reader) is not { } root ||
                     !root.TryGetValue("proxy-providers", out var rawProviders) ||
@@ -4634,12 +4650,12 @@ namespace ProxyCollector.Collector
         // ("ws-opts.path") and mapped to share-link query params. Malformed YAML just
         // returns whatever parsed before the error — the line scan in the caller still
         // runs as a catch-all.
-        private static List<string> ExtractFromClashYaml(string text)
+        internal static List<string> ExtractFromClashYaml(string text)
         {
             var results = new List<string>();
             try
             {
-                var deserializer = new DeserializerBuilder().Build();
+                var deserializer = new DeserializerBuilder().WithMaximumRecursion(32).Build();
                 using var reader = new StringReader(text);
                 if (deserializer.Deserialize<Dictionary<object, object>>(reader) is not { } root) return results;
                 if (root.GetValueOrDefault("proxies") is not List<object> proxies) return results;
@@ -4656,23 +4672,60 @@ namespace ProxyCollector.Collector
             return results;
         }
 
+        private const int MaxClashFlattenDepth = 32;
+        private const int MaxClashFlattenedFields = 512;
+
+        // Traverse untrusted YAML iteratively. The deserializer has its own recursion
+        // ceiling; this second guard handles alias cycles and bounds work performed
+        // while projecting nested option maps into share-link query fields.
         private static void FlattenClashEntry(Dictionary<object, object> src, string prefix, Dictionary<string, string> dst)
         {
-            foreach (var kv in src)
+            var active = new HashSet<Dictionary<object, object>>(ReferenceEqualityComparer.Instance);
+            var stack = new Stack<(
+                Dictionary<object, object> Node,
+                string Prefix,
+                int Depth,
+                IEnumerator<KeyValuePair<object, object>> Enumerator)>();
+
+            active.Add(src);
+            stack.Push((src, prefix, 0, src.GetEnumerator()));
+            int inspected = 0;
+            try
             {
-                string key = prefix + kv.Key;
-                switch (kv.Value)
+                while (stack.Count > 0 && dst.Count < MaxClashFlattenedFields &&
+                       inspected < MaxClashFlattenedFields)
                 {
-                    case Dictionary<object, object> nested:
-                        FlattenClashEntry(nested, key + ".", dst);
-                        break;
-                    case List<object> list:
-                        dst[key] = string.Join(",", list);
-                        break;
-                    default:
-                        dst[key] = kv.Value?.ToString() ?? "";
-                        break;
+                    var frame = stack.Peek();
+                    if (!frame.Enumerator.MoveNext())
+                    {
+                        stack.Pop();
+                        frame.Enumerator.Dispose();
+                        active.Remove(frame.Node);
+                        continue;
+                    }
+
+                    inspected++;
+                    var kv = frame.Enumerator.Current;
+                    string key = frame.Prefix + (kv.Key?.ToString() ?? "");
+                    switch (kv.Value)
+                    {
+                        case Dictionary<object, object> nested:
+                            if (frame.Depth < MaxClashFlattenDepth && active.Add(nested))
+                                stack.Push((nested, key + ".", frame.Depth + 1, nested.GetEnumerator()));
+                            break;
+                        case List<object> list:
+                            dst[key] = string.Join(",", list.Take(64));
+                            break;
+                        default:
+                            dst[key] = kv.Value?.ToString() ?? "";
+                            break;
+                    }
                 }
+            }
+            finally
+            {
+                while (stack.Count > 0)
+                    stack.Pop().Enumerator.Dispose();
             }
         }
 

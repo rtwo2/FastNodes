@@ -19,6 +19,11 @@ Fetching may be parallel, but replay follows configured source order and origina
 
 ## Timeline
 
+### 24 December 2026 — generated branch cleanup
+- Narrowed the `outputs` branch contract to generated subscriptions, collector history/state, and legal notices. Source README and documentation are not duplicated on the download branch.
+- Narrowed the `telegram-state` branch to the durable queue, delivery ledger, and reconciliation marker only. Telegram workflows and code continue to execute from `main`.
+- Updated publication logic to detect and remove unexpected legacy files on the next output publication, including runs where generated feed contents are unchanged.
+
 ### 24 December 2026 — full repository follow-up review
 - Production collection #1596 completed successfully: 535 sources parsed, 1,973,715 extracted lines replayed in source order, 1,873 current-run full Xray round-trips, 10 IPv6 full-Xray passes, and 39/750 edge TLS results credited under the supported `fastnodes-worker-v1.1` build.
 - `verified.txt` contained 1,873 full-Xray successes; `top.txt` contained 1,000; `top_ipv6.txt` contained six IPv6-lane full-Xray successes. Output publication and Telegram dispatch succeeded.

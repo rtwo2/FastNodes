@@ -17,12 +17,6 @@ FastNodes collects public proxy configurations, applies deterministic identity a
   <a href="https://t.me/fastnodes"><img src="https://img.shields.io/badge/Telegram-channel-229ED9?logo=telegram&logoColor=white&style=flat-square" alt="Telegram channel"></a>
 </p>
 
-<p align="center">
-  <strong>535 prioritized source feeds</strong> · <strong>18 supported protocol families</strong><br>
-  <strong>Hourly production target</strong> · <strong>Full-Xray evidence for Top and Verified</strong><br>
-  <sub>Inventory snapshot: 24 December 2026. Source counts change as feeds are maintained.</sub>
-</p>
-
 <p>
   <a href="https://github.com/rtwo2/FastNodes/tree/outputs/sub"><strong>Browse subscriptions →</strong></a>
   &nbsp; · &nbsp;

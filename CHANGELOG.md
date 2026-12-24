@@ -2,6 +2,14 @@
 
 Notable FastNodes changes are recorded here. Unified product versioning starts at **v1.1**. For design decisions and the fuller timeline, see [HISTORY.md](HISTORY.md).
 
+## Selective source-freshness cleanup — 2026-12-24
+
+- Reduced the source inventory from **781 to 535 URLs**, retiring 246 stale or low-value feeds while retaining high-value legacy sources as explicit exceptions.
+- Pruned stale shards across Danialsamadi, 816130, ippscan, ninjastrikers, MihomoSaz, MatinGhanbari, ShatakVPN, and FLAT447 using observed per-source contribution to choose the retained subset.
+- Removed repeatedly failing/empty or very low-yield feeds, plus six stale FreeProxyList mirrors. Kept all nine feeds added by PR #165.
+- Preserved every retained source's relative order, the first-source-winner rule, endpoint/auth identity semantics, and all collection/verification behavior.
+- Full rationale and the exact removed URL list: [SOURCE-FRESHNESS-REVIEW-2026-12-24.md](docs/SOURCE-FRESHNESS-REVIEW-2026-12-24.md).
+
 ## Source inventory refresh — 2026-12-24
 
 - Removed the one configured stale `sevcator/5ubscrpt10n/main/protocols/vl.txt` feed. Its VMess, Trojan and Shadowsocks siblings were already absent; the unrelated `mini/m1n1-5ub-69.txt` feed remains.

@@ -32,6 +32,10 @@ jobs:
           python-version: "3.x"
       - name: Verify unified FastNodes release version
         run: python3 scripts/check_release_version.py
+      - name: Verify generated Cloudflare Dashboard Worker bundle
+        run: |
+          python3 scripts/build_cloudflare_worker_dashboard.py --check
+          node --check cloudflare/fastnodes-worker-dashboard.mjs
       - name: Verify production workflow maintenance contract
         run: |
           python3 - <<'PY'
@@ -49,7 +53,7 @@ jobs:
           from check_source_list import extract_source_urls, validate_source_contract
 
           urls = extract_source_urls(workflow)
-          # The reviewed 24 Dec 2026 inventory contains 535 feeds. Keep a
+          # The reviewed 24 Dec 2026 inventory contains 530 feeds. Keep a
           # conservative 500-source safety floor while allowing deliberate
           # evidence-based cleanup. Ordered anchors protect productive legacy
           # sources and every feed added in the immediately preceding refresh.

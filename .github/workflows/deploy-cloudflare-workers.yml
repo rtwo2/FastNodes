@@ -63,7 +63,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$CONFIRMED" != "true" ]]; then
-            echo "::error::The deployed Worker previously reported build v3.5.0 while this repository contains v1.1. Compare the live script before replacing it; then rerun with confirm_edge_worker_replacement=true."
+            echo "::error::Edge Worker replacement requires explicit confirmation. Inspect the currently deployed script and service name, then rerun with confirm_edge_worker_replacement=true."
             exit 1
           fi
           test -n "${{ vars.CLOUDFLARE_EDGE_WORKER_NAME }}" || { echo "::error::Set the CLOUDFLARE_EDGE_WORKER_NAME repository variable to the existing edge Worker name."; exit 1; }

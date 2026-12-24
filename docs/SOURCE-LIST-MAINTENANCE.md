@@ -958,3 +958,16 @@ The source inventory was reduced from 781 to 535 URLs by retiring 246 stale or l
 The latest nine feeds added by PR #165 remain in the list. Retained URLs keep their former relative order, so first-source-winner priority is unchanged. No identity, parsing, Xray verification, output, or Telegram behavior was changed.
 
 The exact selection, evidence limitations, retained exceptions, and complete URL retirement inventory are recorded in [SOURCE-FRESHNESS-REVIEW-2026-12-24.md](SOURCE-FRESHNESS-REVIEW-2026-12-24.md).
+
+
+## 24 December 2026 — complete-window zero-value follow-up
+
+After the selective freshness cleanup, the next source-health audit had a complete compatible 14-snapshot window for all five candidates below. Each fetched and parsed successfully in every snapshot and advertised profiles, but contributed exactly zero first-winner identities and zero independent cross-source-group corroborations over the full window. They were retired only after this complete-window check:
+
+- `https://raw.githubusercontent.com/whoahaow/rjsxrd/main/githubmirror/bypass/bypass-5.txt`
+- `https://raw.githubusercontent.com/whoahaow/rjsxrd/main/githubmirror/bypass/bypass-1.txt`
+- `https://raw.githubusercontent.com/whoahaow/rjsxrd/main/githubmirror/bypass/bypass-2.txt`
+- `https://raw.githubusercontent.com/whoahaow/rjsxrd/main/githubmirror/bypass/bypass-4.txt`
+- `https://raw.githubusercontent.com/10Dream/sub-mod/main/sub/clash/sub.whitedns.yaml`
+
+The inventory moves from 535 to 530 URLs. All surviving URLs retain their previous relative order. No source was reordered or automatically removed by the collector; this is a reviewed source-list maintenance change. Endpoint/auth identity and first-source winner behavior are unchanged.

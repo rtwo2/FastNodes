@@ -172,9 +172,10 @@ the scheduler using pinned Wrangler 4.176.2. Configure:
 
 The existing Cloudflare `GITHUB_TOKEN` scheduler secret and edge Worker
 `AUTH` secret are not rewritten by the deployment workflow. The edge Worker
-deployment is disabled by default because recent collection logs reported a
-deployed `v3.5.0` label while the checked-in source expects `v1.1`; compare
-the live script before explicitly confirming replacement.
+deployment is disabled by default and requires explicit confirmation before
+replacement. An earlier 23 December log reported `v3.5.0`, but production run
+#1596 on 24 December reported the supported `v1.1` label. Check the latest
+collection log and inspect the existing service before any replacement.
 
 The collection workflow uses least-privilege job permissions. `Collect`
 has read-only `contents`; `PublishOutputs` and `DispatchTelegram` retain

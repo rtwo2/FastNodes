@@ -2,6 +2,14 @@
 
 Notable FastNodes changes are recorded here. Unified product versioning starts at **v1.1**. For design decisions and the fuller timeline, see [HISTORY.md](HISTORY.md).
 
+## 100-run source priority refresh — 2026-12-25
+
+- Audited the latest 100 successful production collections (#1619–#1509; 20–24 Dec UTC), with all 100 source-health artifacts available.
+- Re-ranked the first 100 configured feeds by mean first-winner contribution per run, with cross-source corroboration as the tie-breaker and reliability/sample coverage as later tie-breakers. All promoted feeds were healthy in all 100 observations.
+- Preserved the relative order of the remaining 430 feeds. No source was added or removed; corroboration-only feeds remain configured.
+- Kept node evidence weights and protocol-family ranking unchanged because the 100-run family comparison does not control for transport/security composition or independent repeated samples.
+- Added the full review at [SOURCE-PRIORITY-REVIEW-2026-12-25.md](docs/SOURCE-PRIORITY-REVIEW-2026-12-25.md).
+
 ## Generated branch cleanup — 2026-12-24
 
 - Defined `outputs` as a compact generated-data branch: `sub/`, collector `state/`, and the root legal notices only. Repository README and operational documentation are no longer duplicated there.

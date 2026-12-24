@@ -1,6 +1,25 @@
 # Source-list maintenance
 
-_Last reviewed: 24 December 2026_
+_Last reviewed: 25 December 2026_
+
+## Latest 100-run source priority refresh — 25 December 2026
+
+The active source order was refreshed from the **100 latest successful production collections**, #1619 through #1509, spanning 20 December 2026 20:00 UTC through 24 December 2026 22:00 UTC. CI and Telegram publisher workflows were excluded.
+
+All 100 run-level source-health artifacts were available. Every currently configured source (530) appeared in the window; 521 had 100 observations and nine newer entries had fewer. The 100 promoted entries each had 100/100 healthy fetch observations.
+
+The first 100 positions in `.github/workflows/collect.yml` now follow:
+1. Mean first-winner unique profiles contributed per successful collection (primary).
+2. Mean independent cross-source corroboration (tie-breaker).
+3. Fetch reliability and observation coverage (later tie-breakers).
+
+The other 430 entries retain their previous relative order. No source was added or removed. Across the current 530-source inventory, 395 sources contributed at least one first-winner profile; the other 135 still provided independent corroboration and were retained. No current source was zero-value on both measures across the window.
+
+The current-inventory totals were 21,526,583 first-winner associations and 58,989,166 corroboration associations over the 100 run observations. These are source/run attribution totals, not a count of globally distinct nodes across the whole period. Health anomalies were recurring but not sufficient for removal where feeds still added unique profiles or independent corroboration.
+
+Full rationale and the highest-ranked results: [SOURCE-PRIORITY-REVIEW-2026-12-25.md](SOURCE-PRIORITY-REVIEW-2026-12-25.md).
+
+**Node-score calibration:** the collector's evidence weights were not changed. The 100-run protocol-family notes show pooled new Xray successes of VLESS 1,063/107,772 (0.986%), VMess 312/34,623 (0.901%), Trojan 38/19,851 (0.191%), and Shadowsocks 2/4,998 (0.040%). However, the family-only comparison does not control for transport/security composition, and run snapshots are not independent samples. It does not justify a causal protocol bonus or penalty. Current-run full Xray, TLS, supported edge evidence, delegated tests, historical stability, and existing diversity behavior remain intact.
 
 ## Scope and method
 

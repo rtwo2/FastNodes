@@ -1229,14 +1229,21 @@ jobs:
           git config user.email "actions@github.com"
           OUTPUT_BASE_SHA=$(cat /tmp/fastnodes-output-base-sha)
 
-          # Compare the generated tree and published documentation with the exact
-          # outputs snapshot restored at the start of this collection.
+          # The outputs branch is a compact data endpoint, not a second source/docs branch.
+          # Keep generated feeds and collector state, plus the legal notices only.
           git add -f -A -- sub state
-          git add README.md DATA-TERMS.md LICENSE docs/EDGE-WORKER-CONTRACT.md docs/REPOSITORY-OPERATIONS.md docs/FASTNODES-SOFTWARE-MANUAL.md docs/PRODUCTION-REVIEW-2026-11-29.md docs/SOURCE-LIST-MAINTENANCE.md docs/IPV6-VERIFICATION-WARP.md
-          if git diff --cached --quiet refs/remotes/origin/outputs -- sub state README.md DATA-TERMS.md LICENSE docs/EDGE-WORKER-CONTRACT.md docs/REPOSITORY-OPERATIONS.md docs/FASTNODES-SOFTWARE-MANUAL.md docs/PRODUCTION-REVIEW-2026-11-29.md docs/SOURCE-LIST-MAINTENANCE.md docs/IPV6-VERIFICATION-WARP.md; then
-            echo "No output changes — reusing immutable outputs snapshot ${OUTPUT_BASE_SHA}"
-            echo "outputs_sha=${OUTPUT_BASE_SHA}" >> "$GITHUB_OUTPUT"
-            exit 0
+          git add DATA-TERMS.md LICENSE
+
+          # Also rebuild if the branch still contains legacy source/docs files. This
+          # makes the cleanup self-healing even when generated data has not changed.
+          UNEXPECTED_OUTPUT_PATHS=$(git ls-tree -r --name-only refs/remotes/origin/outputs | grep -Ev '^(sub/|state/|DATA-TERMS\.md$|LICENSE$)' || true)
+          if git diff --cached --quiet refs/remotes/origin/outputs -- sub state DATA-TERMS.md LICENSE; then
+            if [[ -z "$UNEXPECTED_OUTPUT_PATHS" ]]; then
+              echo "No output changes — reusing immutable outputs snapshot ${OUTPUT_BASE_SHA}"
+              echo "outputs_sha=${OUTPUT_BASE_SHA}" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "Removing legacy non-output files from the outputs branch."
           fi
 
           shopt -s nullglob
@@ -1245,7 +1252,7 @@ jobs:
           git checkout --orphan fastnodes-output
           git rm -rf --cached -q . || true
           git add -f -A -- sub state
-          git add README.md DATA-TERMS.md LICENSE docs/EDGE-WORKER-CONTRACT.md docs/REPOSITORY-OPERATIONS.md docs/FASTNODES-SOFTWARE-MANUAL.md docs/PRODUCTION-REVIEW-2026-11-29.md docs/SOURCE-LIST-MAINTENANCE.md docs/IPV6-VERIFICATION-WARP.md
+          git add DATA-TERMS.md LICENSE
           git commit -m "FastNodes output update $(date +'%Y-%m-%d %H:%M UTC') — ${PROXY_COUNT} profiles"
 
           git fetch origin outputs

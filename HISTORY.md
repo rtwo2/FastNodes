@@ -19,6 +19,15 @@ Fetching may be parallel, but replay follows configured source order and origina
 
 ## Timeline
 
+### 25 December 2026 — 100-run source priority refresh
+- Audited the 100 newest successful production collection runs (#1619 through #1509; 20–24 Dec 2026 UTC), with all associated per-run source-health artifacts.
+- Re-ranked the top 100 source positions by average first-winner unique contribution per run, using average cross-source corroboration as the tie-breaker; every promoted feed was healthy in all 100 observations.
+- Preserved the previous relative order of the remaining 430 feeds. No source was added or removed; 135 corroboration-only feeds remain protected.
+- Kept the node evidence score and protocol-family ranking unchanged because family-level retests did not isolate transport/security confounders or independent samples.
+- Preserved endpoint-auth identity and first-valid-source-winner semantics.
+
+
+
 ### 24 December 2026 — generated branch cleanup
 - Narrowed the `outputs` branch contract to generated subscriptions, collector history/state, and legal notices. Source README and documentation are not duplicated on the download branch.
 - Narrowed the `telegram-state` branch to the durable queue, delivery ledger, and reconciliation marker only. Telegram workflows and code continue to execute from `main`.

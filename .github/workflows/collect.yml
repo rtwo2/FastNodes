@@ -202,7 +202,10 @@ jobs:
               # scripts/check_source_list.py still blocks duplicate raw-file aliases.
               # Normalized endpoint-auth deduplication and WireGuard behavior are unchanged.
               # Previous inventory after PR #165: 781 URLs (one removed, nine appended).
-              # Current inventory after the 2026-12-24 selective freshness cleanup: 535 URLs (246 stale or low-value feeds retired).
+              # The 24 Dec cleanup retired 246 stale/low-value feeds (781 -> 535).
+              # A complete 14-snapshot follow-up then retired five zero-winner,
+              # zero-corroboration feeds (535 -> 530). Retained priority is unchanged.
+              # Current configured inventory: 530 URLs.
               https://github.com/nikita29a/FreeProxyList/raw/refs/heads/main/mirror/20.txt
               https://raw.githubusercontent.com/pie-with-jam/5ubscrpt10n-Reborn/main/protocols/tr.txt
               https://raw.githubusercontent.com/Leon406/SubCrawler/master/sub/share/vless
@@ -421,7 +424,6 @@ jobs:
               https://raw.githubusercontent.com/eliv2-ray/ELENA-config/refs/heads/main/Shadow-ELiV2ray
               https://raw.githubusercontent.com/mohamadfg-dev/telegram-v2ray-configs-collector/main/category/tcp.txt
               https://t.me/s/DeamNet_proxy
-              https://raw.githubusercontent.com/whoahaow/rjsxrd/main/githubmirror/bypass/bypass-5.txt
               https://raw.githubusercontent.com/igareck/vpn-configs-for-russia/refs/heads/main/BLACK_SS%2BAll_RUS.txt
               https://raw.githubusercontent.com/Idolvpn/Automate-V2ray-Config-Collector/main/configs/mix_sub.txt
               https://raw.githubusercontent.com/freefq/free/master/v2
@@ -477,7 +479,6 @@ jobs:
               https://raw.githubusercontent.com/ndsphonemy/proxy-sub/refs/heads/main/hys-tuic.txt
               https://raw.githubusercontent.com/Pawdroid/Free-servers/refs/heads/main/sub
               https://t.me/s/V2_link
-              https://raw.githubusercontent.com/whoahaow/rjsxrd/main/githubmirror/bypass/bypass-1.txt
               https://raw.githubusercontent.com/V2RayRoot/V2RayConfig/refs/heads/main/Config/vmess.txt
               https://raw.githubusercontent.com/asgharkapk/Sub-Config-Extractor/refs/heads/main/output_configs/clash/Surfboardv2ray/TGParse/mixed.yaml
               https://raw.githubusercontent.com/Kolandone/v2raycollector/refs/heads/main/ss.txt
@@ -509,7 +510,6 @@ jobs:
               https://raw.githubusercontent.com/Leon406/SubCrawler/main/sub/share/v2
               https://raw.githubusercontent.com/NiREvil/vless/refs/heads/main/sub/v2rayng-wg.txt
               https://raw.githubusercontent.com/Argh94/V2RayAutoConfig/refs/heads/main/configs/Hysteria2.txt
-              https://raw.githubusercontent.com/whoahaow/rjsxrd/main/githubmirror/bypass/bypass-2.txt
               https://raw.githubusercontent.com/asgharkapk/Sub-Config-Extractor/refs/heads/main/output_configs/clash/10ium/base64-encoder/NiREvil_SSTime.yaml
               https://raw.githubusercontent.com/Au1rxx/free-vpn-subscriptions/main/output/all-verified/singbox-0004.json
               https://raw.githubusercontent.com/pie-with-jam/5ubscrpt10n-Reborn/main/mini/m1n1-5ub-23.txt
@@ -625,7 +625,6 @@ jobs:
               https://raw.githubusercontent.com/SoliSpirit/SolVPN/main/Subscribes/sub6.txt
               https://raw.githubusercontent.com/10ium/MihomoSaz/main/Sublist/ebrasha/lite.yaml
 
-              https://raw.githubusercontent.com/whoahaow/rjsxrd/main/githubmirror/bypass/bypass-4.txt
               https://raw.githubusercontent.com/pie-with-jam/PulseProxy/main/githubmirror/23.txt
               https://raw.githubusercontent.com/Danialsamadi/v2ray-configsapp/main/Sub24.txt
               https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/subs/sub7.txt
@@ -688,7 +687,6 @@ jobs:
               https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/subs/sub15.txt
               https://raw.githubusercontent.com/asgharkapk/Sub-Config-Extractor/refs/heads/main/output_configs/clash/AzadNetCH/Clash/AzadNet.txt.yaml
 
-              https://raw.githubusercontent.com/10Dream/sub-mod/main/sub/clash/sub.whitedns.yaml
               https://raw.githubusercontent.com/igareck/vpn-configs-for-russia/refs/heads/main/WHITE-CIDR-RU-all.txt
               https://github.com/nikita29a/FreeProxyList/raw/refs/heads/main/mirror/9.txt
 

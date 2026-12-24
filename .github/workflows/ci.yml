@@ -47,13 +47,22 @@ jobs:
           from check_source_list import extract_source_urls, validate_source_contract
 
           urls = extract_source_urls(workflow)
-          # Permit small intentional additions/removals without editing a brittle
-          # exact-count constant. The safety floor plus ordered productive anchors
-          # still catches broad truncation or accidental priority reshuffling.
-          validate_source_contract(urls, minimum_count=750, required_in_order=[
-              "https://raw.githubusercontent.com/moneyfly1/collectSub/refs/heads/main/config_all_merged_nodes.txt",
+          # The reviewed 24 Dec 2026 inventory contains 535 feeds. Keep a
+          # conservative 500-source safety floor while allowing deliberate
+          # evidence-based cleanup. Ordered anchors protect productive legacy
+          # sources and every feed added in the immediately preceding refresh.
+          validate_source_contract(urls, minimum_count=500, required_in_order=[
               "https://raw.githubusercontent.com/Kolandone/v2raycollector/refs/heads/main/vless.txt",
               "https://raw.githubusercontent.com/Kolandone/v2raycollector/refs/heads/main/ss.txt",
+              "https://raw.githubusercontent.com/MhdiTaheri/V2rayCollector/main/sub/vless",
+              "https://raw.githubusercontent.com/MhdiTaheri/V2rayCollector/main/sub/vmess",
+              "https://raw.githubusercontent.com/MhdiTaheri/V2rayCollector/main/sub/trojan",
+              "https://raw.githubusercontent.com/MhdiTaheri/V2rayCollector/main/sub/ss",
+              "https://raw.githubusercontent.com/mosapase/v2ray-sub/refs/heads/main/sub.txt",
+              "https://raw.githubusercontent.com/ts-sf/fly/main/v2",
+              "https://raw.githubusercontent.com/Surfboardv2ray/Proxy-sorter/main/submerge/converted.txt",
+              "https://raw.githubusercontent.com/10ium/VpnClashFaCollector/main/sub/all/mixed.txt",
+              "https://raw.githubusercontent.com/amirkma/proxykma/main/mix.txt",
           ])
           forbidden = (
               "YawStar/Proxy-Hunter/main/configs/proxy_configs_tested.txt",

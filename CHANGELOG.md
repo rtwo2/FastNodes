@@ -2,6 +2,12 @@
 
 Notable FastNodes changes are recorded here. Unified product versioning starts at **v1.1**. For design decisions and the fuller timeline, see [HISTORY.md](HISTORY.md).
 
+## Generated branch cleanup — 2026-12-24
+
+- Defined `outputs` as a compact generated-data branch: `sub/`, collector `state/`, and the root legal notices only. Repository README and operational documentation are no longer duplicated there.
+- Defined `telegram-state` as a state-only branch containing the pending collection queue, Telegram delivery ledger, and reconciliation marker; source code, tests, workflows, and docs are not required there.
+- Made output publication remove legacy non-output files even when generated feeds have not changed.
+
 ## Full repository follow-up review — 2026-12-24
 
 - Retired five additional feeds only after a complete 14-snapshot window showed valid advertised content but exactly zero first-winner contribution and zero independent source-group corroboration. The inventory moves from 535 to 530; every retained source keeps its relative priority.

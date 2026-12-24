@@ -1068,7 +1068,7 @@ Recommended repository settings are documented in [REPOSITORY-OPERATIONS.md](REP
 
 The Worker source in cloudflare/fastnodes-worker.js is versioned in this repository. The deployed Worker is an external Cloudflare resource and must be updated separately.
 
-Current checked-in edge Worker source: v1.1. During the 23 December production review the live service reported fastnodes-worker-v3.5.0; its positive TLS samples were deliberately not credited because the label does not match the repository-supported build. Do not change the expected label or replace the live Worker without a separate controlled deployment and SNI validation.
+Current checked-in edge Worker source: v1.1. The 23 December 2026 review recorded an earlier live service response labelled `fastnodes-worker-v3.5.0`; that historical response was not credited. Subsequent production run #1596 (24 December 2026) reported the supported `fastnodes-worker-v1.1` build and credited 39/750 edge TLS results. Always use the current run log as deployment evidence; a build label is configured metadata, not cryptographic attestation.
 
 ## 16.1 Request contract
 
@@ -1292,7 +1292,7 @@ Do not promote TLS-only success into verified.txt.
 
 ## 18.8 Edge verification is skipped
 
-A mismatched Worker build label is also an intentional no-credit condition, not a reason to weaken validation. On 23 December 2026 the deployed service reported fastnodes-worker-v3.5.0 while this repository expected fastnodes-worker-v1.1; positive TLS observations were retained as diagnostics but excluded from ranking.
+A mismatched Worker build label is an intentional no-credit condition, not a reason to weaken validation. The 23 December 2026 v3.5.0 response is historical; production run #1596 on 24 December reported the supported v1.1 label. Check the latest collection log before diagnosing a current deployment.
 
 Check:
 

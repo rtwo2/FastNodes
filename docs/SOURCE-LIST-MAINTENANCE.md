@@ -946,6 +946,6 @@ No source is auto-removed or re-ranked by the collector.
 
 ## 24 December 2026 — mehdirzfx index and FreeProxyList mirrors
 
-The index and mirror findings are recorded in [SOURCE-REVIEW-2026-12-24.md](SOURCE-REVIEW-2026-12-24.md). The short decision is to add three recent FreeProxyList mirrors (3, 12 and 14) alongside the previously reviewed six new feeds. The index's 812 links were updated on 23 December, but 100 of 103 identified upstream repositories are already represented in FastNodes; repository presence does not mean every sibling path is useful.
+The index and mirror findings are recorded in [SOURCE-REVIEW-2026-12-24.md](SOURCE-REVIEW-2026-12-24.md). The three selected recent FreeProxyList mirrors (3, 12 and 14) were already configured under GitHub /raw/ URL aliases, so no duplicate source entries were added. The index's 812 links were updated on 23 December, but 100 of 103 identified upstream repositories are already represented in FastNodes; repository presence does not mean every sibling path is useful.
 
-The 14-snapshot historical retirement record remains authoritative: the Pie-with-Jam mini shards 3 and 4 and 0xRadikal's raw all-config feed are deliberately not re-added because they previously had zero first-winner contribution and zero independent corroboration. No source was re-ranked or automatically retired.
+The consolidated source inventory is 781 URLs after one removal and nine additions. The 14-snapshot historical retirement record remains authoritative: the Pie-with-Jam mini shards 3 and 4 and 0xRadikal's raw all-config feed are deliberately not re-added because they previously had zero first-winner contribution and zero independent corroboration. No source was re-ranked or automatically retired.

@@ -1,6 +1,6 @@
 # FastNodes — Project history
 
-This record consolidates repository history, merged PR summaries, production-run observations, and retained project notes through 23 December 2026. It describes the behavior ultimately adopted; superseded experiments are not presented as current rules.
+This record consolidates repository history, merged PR summaries, production-run observations, and retained project notes through 24 December 2026. It describes the behavior ultimately adopted; superseded experiments are not presented as current rules.
 
 ## Current project contract
 

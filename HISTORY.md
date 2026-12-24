@@ -19,6 +19,13 @@ Fetching may be parallel, but replay follows configured source order and origina
 
 ## Timeline
 
+### 24 December 2026 — full repository follow-up review
+- Production collection #1596 completed successfully: 535 sources parsed, 1,973,715 extracted lines replayed in source order, 1,873 current-run full Xray round-trips, 10 IPv6 full-Xray passes, and 39/750 edge TLS results credited under the supported `fastnodes-worker-v1.1` build.
+- `verified.txt` contained 1,873 full-Xray successes; `top.txt` contained 1,000; `top_ipv6.txt` contained six IPv6-lane full-Xray successes. Output publication and Telegram dispatch succeeded.
+- A complete 14-snapshot audit identified five additional feeds with advertised/parsed content but zero first-winner contribution and zero independent corroboration. They were retired without changing the order of any retained source; inventory 535 -> 530.
+- CI now checks the generated single-file Cloudflare Dashboard Worker bundle against the canonical source and validates its JavaScript syntax.
+- Edge Worker documentation now distinguishes the earlier 23 December v3.5.0 response from the 24 December production v1.1 response. No Cloudflare Worker deployment or Telegram state mutation was performed.
+
 ### 2026-12-19 — v1.1 foundation
 - PR #150 consolidated scheduling, IPv6 verification, immutable Telegram snapshots, durable semantic delivery, protocol validation, source-health diagnostics, and ranking calibration.
 - PR #151 aligned Telegram delivery identity with collector endpoint-auth identity, including WireGuard, while preserving exact historic-link migration compatibility.

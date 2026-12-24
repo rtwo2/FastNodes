@@ -887,3 +887,65 @@ additively with status `0` meaning unknown; no existing source-health window is 
 
 This classification is advisory only. It never removes, disables, or reorders a source.
 Review the exact URL and its contribution/corroboration history before maintenance.
+
+
+## 24 December 2026 — user-submitted source-feed refresh
+
+The source-list review compared the user-supplied candidates against the current
+priority inventory, checked representative raw feed responses, inspected decoded
+share-link formats, and checked upstream file commit dates.
+
+### Retired
+- Removed `https://raw.githubusercontent.com/sevcator/5ubscrpt10n/main/protocols/vl.txt`.
+- The VMess, Trojan, and Shadowsocks protocol siblings supplied in the request
+  were not present in the active source block. The independent
+  `sevcator/5ubscrpt10n/main/mini/m1n1-5ub-69.txt` feed remains configured.
+
+### Appended after the existing inventory
+The six feeds below were returning usable, collector-supported content and had
+upstream file updates on 23 December 2026:
+
+| Source | Observed payload |
+| --- | ---: |
+| `MhdiTaheri/V2rayCollector/main/sub/vless` | 464 VLESS links (plus two repeated Trojan lines) |
+| `MhdiTaheri/V2rayCollector/main/sub/vmess` | 212 VMess links (plus two repeated Trojan lines) |
+| `MhdiTaheri/V2rayCollector/main/sub/trojan` | 29 Trojan lines |
+| `MhdiTaheri/V2rayCollector/main/sub/ss` | 979 Shadowsocks links (plus two repeated Trojan lines) |
+| `mosapase/v2ray-sub/main/sub.txt` | 150 mixed links after base64 decoding |
+| `ts-sf/fly/main/v2` | 201 VMess links after base64 decoding |
+
+The collector already handles the base64-wrapped mosapase and ts-sf feeds.
+All six were appended at the bottom of the source list; no existing source was
+reordered or displaced. Their actual first-winner contribution, corroboration,
+and downstream Xray success must be judged from subsequent production reports,
+not inferred from raw line counts.
+
+### Reviewed but not added
+
+- `ALIILAPRO/v2rayNG-Config/main/sub.txt` was already active in the inventory
+  and its file had updated on 23 December 2026.
+- The supplied Pawdroid, SoliSpirit, Shabane/Kamaji, Barabama, Mheidari,
+  Mahdibl, Ermaozi, and other aggregator families were already represented by
+  active feeds; alternate paths were not added without evidence of distinct value.
+- The supplied Soroushmirzaei `protocols/*` and `channels/protocols/*` paths,
+  the V2RAYCONFIGSPOOL path, and the tested yebekhe Telegram collector paths
+  returned 404 at those exact locations.
+- Kwinshadow's tested mixed endpoint returned 84 links, but its latest file
+  commit was 14 March 2026; it was not promoted over the newer daily feeds.
+- The tested MrPooyaX feeds last changed in April 2023, theGreatPeter's
+  `nodes.txt` in August 2025, and coldwater-10's VMess feed in January 2025.
+- The Shabane/Kamaji base64 alternate was approximately 17.1 MB while a sibling
+  merged feed was already active; it was not added as a redundant large fetch.
+- URLs containing literal `...` repository/path placeholders are not valid
+  source URLs and were not normalized into guessed addresses.
+
+A raw successful fetch is not proof of a useful source. Future retirement or
+promotion decisions should use the maintained history of parsed lines,
+first-winner contribution, independent corroboration, and downstream validation.
+No source is auto-removed or re-ranked by the collector.
+
+## 24 December 2026 — mehdirzfx index and FreeProxyList mirrors
+
+The index and mirror findings are recorded in [SOURCE-REVIEW-2026-12-24.md](SOURCE-REVIEW-2026-12-24.md). The three selected recent FreeProxyList mirrors (3, 12 and 14) were already configured under GitHub /raw/ URL aliases, so no duplicate source entries were added. The index's 812 links were updated on 23 December, but 100 of 103 identified upstream repositories are already represented in FastNodes; repository presence does not mean every sibling path is useful.
+
+The consolidated source inventory is 781 URLs after one removal and nine additions. The 14-snapshot historical retirement record remains authoritative: the Pie-with-Jam mini shards 3 and 4 and 0xRadikal's raw all-config feed are deliberately not re-added because they previously had zero first-winner contribution and zero independent corroboration. No source was re-ranked or automatically retired.

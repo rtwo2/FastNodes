@@ -2,6 +2,16 @@
 
 Notable FastNodes changes are recorded here. Unified product versioning starts at **v1.1**. For design decisions and the fuller timeline, see [HISTORY.md](HISTORY.md).
 
+## Source inventory refresh — 2026-12-24
+
+- Removed the one configured stale `sevcator/5ubscrpt10n/main/protocols/vl.txt` feed. Its VMess, Trojan and Shadowsocks siblings were already absent; the unrelated `mini/m1n1-5ub-69.txt` feed remains.
+- Appended nine feeds after all existing priorities: four protocol-specific feeds from `MhdiTaheri/V2rayCollector`, `mosapase/v2ray-sub`, `ts-sf/fly`, `Surfboardv2ray/Proxy-sorter`, `10ium/VpnClashFaCollector`, `amirkma/proxykma`; the three selected FreeProxyList mirrors were already present under alternate GitHub raw URL forms.
+- The selected FreeProxyList mirrors 3, 12 and 14 were already configured through GitHub /raw/ aliases; the canonical source-list check correctly rejects adding their raw.githubusercontent.com forms as duplicates.
+- Audited the 812-link `mehdirzfx/v2ray-sub` index: its README was last updated 23 December 2026, 100 of 103 referenced GitHub repositories already occur in the FastNodes inventory, and its checker confirms URL/config-looking content rather than proxy reachability. Duplicate paths, stale mirrors, malformed endpoints and historical zero-value feeds were excluded.
+- Reaffirmed historical retirements: the Pie-with-Jam mini shards 3 and 4 and `0xRadikal/Free-v2ray-Configs/main/all/configs.txt` had 14-snapshot history with zero first-winner contribution and zero independent corroboration. They were not re-added merely because their upstream files changed.
+- Existing source order is unchanged. The additions are at the end, preserving the first-valid-source winner. Node identity, verification thresholds, IPv6 evidence requirements and Telegram delivery identity are unchanged.
+- The source inventory moves from 773 to **781 URLs** (one removal and nine additions). See [SOURCE-REVIEW-2026-12-24.md](docs/SOURCE-REVIEW-2026-12-24.md) for the detailed audit.
+
 ## Post-release maintenance — 2026-12-24
 
 ### Worker consistency and source diagnostics

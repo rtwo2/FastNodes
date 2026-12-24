@@ -2,6 +2,14 @@
 
 Notable FastNodes changes are recorded here. Unified product versioning starts at **v1.1**. For design decisions and the fuller timeline, see [HISTORY.md](HISTORY.md).
 
+## Full repository follow-up review — 2026-12-24
+
+- Retired five additional feeds only after a complete 14-snapshot window showed valid advertised content but exactly zero first-winner contribution and zero independent source-group corroboration. The inventory moves from 535 to 530; every retained source keeps its relative priority.
+- Added CI checks that regenerate/compare the canonical Cloudflare Dashboard Worker bundle and run Node syntax validation.
+- Refreshed the reviewed source inventory floor and removed stale source-count/version wording from deployment guidance.
+- Updated the edge Worker operational notes: the earlier v3.5.0 observation is historical; production run #1596 reported supported v1.1 and credited 39/750 edge TLS observations.
+- Preserved endpoint-auth identity, first-source winner selection, current-run full-Xray requirements, IPv6-specific verification, and Telegram delivery identity. No Cloudflare Worker was deployed by this change.
+
 ## Selective source-freshness cleanup — 2026-12-24
 
 - Reduced the source inventory from **781 to 535 URLs**, retiring 246 stale or low-value feeds while retaining high-value legacy sources as explicit exceptions.

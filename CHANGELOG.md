@@ -4,14 +4,13 @@ Notable FastNodes changes are recorded here. Unified product versioning starts a
 
 ## Source inventory refresh — 2026-12-24
 
-- Removed `sevcator/5ubscrpt10n/main/protocols/vl.txt`. The requested VMess, Trojan, and Shadowsocks siblings were already absent from the active source block; the separate `mini/m1n1-5ub-69.txt` feed was left untouched.
-- Added six live, recently updated, parser-compatible sources at the end of the inventory: four protocol-specific feeds from `MhdiTaheri/V2rayCollector`, the mixed feed from `mosapase/v2ray-sub`, and the daily VMess feed from `ts-sf/fly`.
-- Preflight content contained 464 VLESS, 212 VMess, 29 Trojan, and 979 Shadowsocks entries from the four MhdiTaheri feeds; 150 mixed entries from mosapase; and 201 VMess links from ts-sf after base64 decoding. The upstream files were updated on 23 December 2026.
-- Existing source order is preserved. These additions are appended, so existing first-source winner attribution cannot be displaced. Their actual first-winner contribution and Xray pass rates will be measured in subsequent production source-health reports.
-- The supplied ALIILAPRO, Pawdroid, SoliSpirit, Shabane/Kamaji, Barabama, Mheidari, Mahdibl, and other established feeds were already represented in the active inventory; alternate copies were not added.
-- Excluded candidates that were unavailable at the supplied paths (including the tested Soroushmirzaei protocol paths, V2RAYCONFIGSPOOL, and yebekhe Telegram collector paths), stale snapshots, invalid placeholder URLs containing `...`, or redundant/oversized alternate copies. No source was removed based on one transient fetch failure.
-
-Node identity, first-source winner semantics, protocol parsing, full-Xray verification thresholds, IPv6 evidence requirements, and Telegram delivery identity are unchanged.
+- Removed the one configured stale `sevcator/5ubscrpt10n/main/protocols/vl.txt` feed. Its VMess, Trojan and Shadowsocks siblings were already absent; the unrelated `mini/m1n1-5ub-69.txt` feed remains.
+- Appended twelve feeds after all existing priorities: four protocol-specific feeds from `MhdiTaheri/V2rayCollector`, `mosapase/v2ray-sub`, `ts-sf/fly`, `Surfboardv2ray/Proxy-sorter`, `10ium/VpnClashFaCollector`, `amirkma/proxykma`, and FreeProxyList mirrors 3, 12 and 14.
+- The new FreeProxyList mirror files were individually updated on 23 December 2026. A structural endpoint/auth comparison suggests they complement the already-configured mirror20; this is candidate-input analysis, not a count of collector winners or Xray successes.
+- Audited the 812-link `mehdirzfx/v2ray-sub` index: its README was last updated 23 December 2026, 100 of 103 referenced GitHub repositories already occur in the FastNodes inventory, and its checker confirms URL/config-looking content rather than proxy reachability. Duplicate paths, stale mirrors, malformed endpoints and historical zero-value feeds were excluded.
+- Reaffirmed historical retirements: the Pie-with-Jam mini shards 3 and 4 and `0xRadikal/Free-v2ray-Configs/main/all/configs.txt` had 14-snapshot history with zero first-winner contribution and zero independent corroboration. They were not re-added merely because their upstream files changed.
+- Existing source order is unchanged. The additions are at the end, preserving the first-valid-source winner. Node identity, verification thresholds, IPv6 evidence requirements and Telegram delivery identity are unchanged.
+- The source inventory moves from 773 to **784 URLs** (one removal and twelve additions). See [SOURCE-REVIEW-2026-12-24.md](docs/SOURCE-REVIEW-2026-12-24.md) for the detailed audit.
 
 ## Post-release maintenance — 2026-12-24
 

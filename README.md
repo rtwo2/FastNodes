@@ -9,7 +9,7 @@ FastNodes collects public proxy configurations, applies deterministic identity a
 **Release v1.1** · [Subscriptions](https://github.com/rtwo2/FastNodes/tree/outputs/sub) · [Telegram](https://t.me/fastnodes)
 
 <p>
-  <a href="https://github.com/rtwo2/FastNodes/actions/workflows/ci.yml"><img src="https://github.com/rtwo2/FastNodes/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
+  <a href="https://github.com/rtwo2/FastNodes/actions/workflows/ci.yml"><img src="https://github.com/rtwo2/FastNodes/actions/workflows/ci.yml/badge.svg?branch=main&amp;event=push" alt="CI on main"></a>
   <a href="https://github.com/rtwo2/FastNodes/actions/workflows/collect.yml"><img src="https://github.com/rtwo2/FastNodes/actions/workflows/collect.yml/badge.svg?branch=main" alt="Collection workflow"></a>
   <img src="https://img.shields.io/badge/version-v1.1-2563eb?style=flat-square" alt="Version v1.1">
   <img src="https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white&style=flat-square" alt=".NET 10">

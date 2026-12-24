@@ -949,3 +949,12 @@ No source is auto-removed or re-ranked by the collector.
 The index and mirror findings are recorded in [SOURCE-REVIEW-2026-12-24.md](SOURCE-REVIEW-2026-12-24.md). The three selected recent FreeProxyList mirrors (3, 12 and 14) were already configured under GitHub /raw/ URL aliases, so no duplicate source entries were added. The index's 812 links were updated on 23 December, but 100 of 103 identified upstream repositories are already represented in FastNodes; repository presence does not mean every sibling path is useful.
 
 The consolidated source inventory is 781 URLs after one removal and nine additions. The 14-snapshot historical retirement record remains authoritative: the Pie-with-Jam mini shards 3 and 4 and 0xRadikal's raw all-config feed are deliberately not re-added because they previously had zero first-winner contribution and zero independent corroboration. No source was re-ranked or automatically retired.
+
+
+## Selective source-freshness cleanup — 24 December 2026
+
+The source inventory was reduced from 781 to 535 URLs by retiring 246 stale or low-value feeds. This was not a blanket 14-hour expiry: the 14-hour file-commit cutoff was used to flag stale feeds, then the latest observed first-winner and corroboration contribution determined which legacy feeds were retained as exceptions. The 14-snapshot health history spans only 13 hours and 12 minutes; unchanged byte size was not treated as sufficient removal evidence.
+
+The latest nine feeds added by PR #165 remain in the list. Retained URLs keep their former relative order, so first-source-winner priority is unchanged. No identity, parsing, Xray verification, output, or Telegram behavior was changed.
+
+The exact selection, evidence limitations, retained exceptions, and complete URL retirement inventory are recorded in [SOURCE-FRESHNESS-REVIEW-2026-12-24.md](SOURCE-FRESHNESS-REVIEW-2026-12-24.md).

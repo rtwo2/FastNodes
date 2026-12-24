@@ -21,8 +21,8 @@ currently usable proxy endpoints.
   Xray connection.
 
 The source list before this combined PR had 773 URLs. The proposal removes one
-configured stale sevcator protocol path and appends twelve reviewed feeds,
-leaving **784 URLs**. Every existing source retains its previous relative
+configured stale sevcator protocol path and appends nine reviewed feeds,
+leaving **781 URLs**. Every existing source retains its previous relative
 position.
 
 ## Added sources
@@ -45,13 +45,14 @@ The MhdiTaheri, mosapase, ts-sf, Surfboard, 10ium and amirkma feeds were
 updated on 23 December 2026. Counts above describe the retrieved payloads,
 not unique FastNodes winners or full-Xray successes.
 
-### Selected FreeProxyList mirrors
+### FreeProxyList mirrors already represented
 
-The active inventory already contains
-`https://github.com/nikita29a/FreeProxyList/raw/refs/heads/main/mirror/20.txt`.
-Path-level commit timestamps show that the mirrors are not equally current.
-Mirrors 3, 12 and 14 each had a 23 December 2026 file commit and returned
-multi-protocol payloads:
+The active inventory already contains 15 FreeProxyList mirrors, including
+mirrors 3, 12 and 14. Their configured URLs use GitHub's `/raw/refs/heads/main/`
+form; the candidate list used equivalent `raw.githubusercontent.com` URLs. The
+source-list validator canonicalizes these forms and correctly rejects duplicate
+aliases. The three selected existing mirrors each had a 23 December 2026 file
+commit and returned multi-protocol payloads:
 
 | Feed | Retrieved content | Approximate endpoint/auth keys |
 |---|---:|---:|
@@ -61,11 +62,11 @@ multi-protocol payloads:
 
 A structural comparison using normalized endpoint and authentication material
 estimated about 4,843, 7,804 and 14,236 candidate identities in mirrors 3, 12
-and 14 respectively that were not in mirror20. The combined three-feed set
-contained about 25,407 candidates not found in mirror20. These are exploratory
-URI-level estimates: they are not FastNodes parser results, first-source
-winner counts, independently corroborated nodes, or Xray successes. The
-collector's own run diagnostics and verification pipeline remain authoritative.
+and 14 respectively that were not in mirror20; their combined set contained
+about 25,407 candidate identities not found in mirror20. These are exploratory
+URI-level estimates, not production metrics. No new FreeProxyList URLs were
+added because all three selected paths were already configured. The collector's
+own run diagnostics and verification pipeline remain authoritative.
 
 ### Why the other mirrors were not imported
 

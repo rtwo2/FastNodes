@@ -201,7 +201,7 @@ jobs:
               # Source order is not re-ranked here. The first configured source remains winner.
               # scripts/check_source_list.py still blocks duplicate raw-file aliases.
               # Normalized endpoint-auth deduplication and WireGuard behavior are unchanged.
-              # Updated inventory after this refresh: 778 URLs (one removed, six appended).
+              # Updated inventory after this refresh: 784 URLs (one removed, twelve appended).
               https://github.com/nikita29a/FreeProxyList/raw/refs/heads/main/mirror/20.txt
               https://raw.githubusercontent.com/pie-with-jam/5ubscrpt10n-Reborn/main/protocols/tr.txt
               https://raw.githubusercontent.com/Leon406/SubCrawler/master/sub/share/vless
@@ -981,6 +981,13 @@ jobs:
               https://raw.githubusercontent.com/MhdiTaheri/V2rayCollector/main/sub/ss
               https://raw.githubusercontent.com/mosapase/v2ray-sub/refs/heads/main/sub.txt
               https://raw.githubusercontent.com/ts-sf/fly/main/v2
+              # Reviewed 2026-12-24: complementary feeds appended after all existing priorities.
+              https://raw.githubusercontent.com/Surfboardv2ray/Proxy-sorter/main/submerge/converted.txt
+              https://raw.githubusercontent.com/10ium/VpnClashFaCollector/main/sub/all/mixed.txt
+              https://raw.githubusercontent.com/amirkma/proxykma/main/mix.txt
+              https://raw.githubusercontent.com/nikita29a/FreeProxyList/main/mirror/3.txt
+              https://raw.githubusercontent.com/nikita29a/FreeProxyList/main/mirror/12.txt
+              https://raw.githubusercontent.com/nikita29a/FreeProxyList/main/mirror/14.txt
       - name: Record current endpoint-auth node identity policy
         if: ${{ inputs.source_limit == '' || inputs.source_limit == '0' }}
         shell: bash

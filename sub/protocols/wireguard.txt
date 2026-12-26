@@ -1,0 +1,1085 @@
+proxies:
+- name: "\U0001F1F3\U0001F1FF New Zealand - Auckland | 85.12.4.168:51820"
+  type: wireguard
+  server: 85.12.4.168
+  port: 51820
+  ip: 100.64.6.105/32
+  public-key: KgTUh3KLijVluDvNpzDCJJfrJ7EyLzYLmdHCksG4sRg=
+  private-key: 4E9CaTHc4Q9Z9ApkohYCaDttNSIc0gBshWINZzNP9G0=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  reserved:
+  - 0
+  - 0
+  - 0
+  persistent-keepalive: 5
+- name: "\U0001F1FA\U0001F1F8 United States - New York | 194.180.34.2:51820"
+  type: wireguard
+  server: 194.180.34.2
+  port: 51820
+  ip: 10.2.0.2/32,2a07:b944::2:2/128
+  public-key: dQL3GTtbIcz8OhVTFpYTQd+//OcqOYg6LAFOfel2VBw=
+  private-key: 8MoUyzmoRj9FUPeoip84Afmt6aHhcY/DF3h8gsZcVlc=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1420
+  dns: 1.1.1.1
+- name: "\U0001F1FA\U0001F1F8 United States - Boston | 199.217.104.228:65142"
+  type: wireguard
+  server: 199.217.104.228
+  port: 65142
+  ip: 100.80.234.177/32
+  public-key: 5yBJlSpfxd8Hq4+X4ZD60MYc6tosaMh5inQwA18XCCk=
+  private-key: cIq+3tcHVT7gRMl4kIv0WE68ERiTmDtA7rhyHhLJ/mg=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1300
+  dns: 1.1.1.1,8.8.8.8,208.67.222.222,2606:4700:4700::1111
+  preshared-key: N/gfMZSjvP8mbXfVP2hnD5CX8BkGvOyheJ67mCpD+QQ=
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1E6\U0001F1FA Australia - Brisbane | 103.62.50.132:80"
+  type: wireguard
+  server: 103.62.50.132
+  port: 80
+  ip: 100.80.234.177/32
+  public-key: KvFr7Te5+RaFATDKJzrNXKf44ws8J6E9WbNVsMPvY1I=
+  private-key: cIq+3tcHVT7gRMl4kIv0WE68ERiTmDtA7rhyHhLJ/mg=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1300
+  dns: 1.1.1.1,8.8.8.8,208.67.222.222,2606:4700:4700::1111
+  preshared-key: N/gfMZSjvP8mbXfVP2hnD5CX8BkGvOyheJ67mCpD+QQ=
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1E8\U0001F1E6 Canada - Toronto | 149.57.28.226:80"
+  type: wireguard
+  server: 149.57.28.226
+  port: 80
+  ip: 100.80.234.177/32
+  public-key: vwimooPysZvNdJULeFQVovYfqhsLG5gVdzgoTnfm+iE=
+  private-key: cIq+3tcHVT7gRMl4kIv0WE68ERiTmDtA7rhyHhLJ/mg=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1300
+  dns: 1.1.1.1,8.8.8.8,208.67.222.222,2606:4700:4700::1111
+  preshared-key: N/gfMZSjvP8mbXfVP2hnD5CX8BkGvOyheJ67mCpD+QQ=
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1FA\U0001F1F8 United States - Santa Clara | 167.88.60.244:443"
+  type: wireguard
+  server: 167.88.60.244
+  port: 443
+  ip: 100.80.234.177/32
+  public-key: /oz2frQv99JveBgmTXW22QXIEulQURK79BW+ugk8fCE=
+  private-key: cIq+3tcHVT7gRMl4kIv0WE68ERiTmDtA7rhyHhLJ/mg=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1300
+  dns: 1.1.1.1,8.8.8.8,208.67.222.222,2606:4700:4700::1111
+  preshared-key: N/gfMZSjvP8mbXfVP2hnD5CX8BkGvOyheJ67mCpD+QQ=
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1EE\U0001F1F7 Iran - Unknown | wr1turk.almaturbo.xyz:51820"
+  type: wireguard
+  server: wr1turk.almaturbo.xyz
+  port: 51820
+  ip: 10.66.66.130/32
+  public-key: ed9t/6e/pQAN70ABlVKWLfYl3Gqw5WYVuAHo27MwbEw=
+  private-key: 2CNFFq/HGokC4IbhuNyFaeCFBZIgQoVpe2u8JiBnplE=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1E8\U0001F1E6 Canada - Toronto | 85.12.31.144:51820"
+  type: wireguard
+  server: 85.12.31.144
+  port: 51820
+  ip: 100.64.74.107/32
+  public-key: KgTUh3KLijVluDvNpzDCJJfrJ7EyLzYLmdHCksG4sRg=
+  private-key: oJSdEsKanv15NSmm4k4joCMzTC3szksA/hBwFGTZX0Q=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+- name: "\U0001F1EC\U0001F1F7 Greece - Athens | 91.148.228.48:51820"
+  type: wireguard
+  server: 91.148.228.48
+  port: 51820
+  ip: 100.64.8.68/32
+  public-key: KgTUh3KLijVluDvNpzDCJJfrJ7EyLzYLmdHCksG4sRg=
+  private-key: YEbIplD6gdRtKStZkFE3Z8BTZPfArO1r4jb/cvuOe3Y=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+- name: "\U0001F1F9\U0001F1F7 Türkiye - Istanbul | 91.148.248.80:51820"
+  type: wireguard
+  server: 91.148.248.80
+  port: 51820
+  ip: 100.64.90.60/32
+  public-key: KgTUh3KLijVluDvNpzDCJJfrJ7EyLzYLmdHCksG4sRg=
+  private-key: eIqzU+xCZhbAKWCl4TyWq2NVQdGn4olZcZuUn0Bu+F0=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+- name: "\U0001F1F7\U0001F1FA Russia - Moscow | 91.148.228.209:51820"
+  type: wireguard
+  server: 91.148.228.209
+  port: 51820
+  ip: 100.64.46.236/32
+  public-key: KgTUh3KLijVluDvNpzDCJJfrJ7EyLzYLmdHCksG4sRg=
+  private-key: 2IWW1fqmsQG3XnMkx9THvCDKr90rkqYiJf+p/uaeWGs=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+- name: "\U0001F1EE\U0001F1F7 Iran - Unknown | game1.mamadhpbot.ir:443"
+  type: wireguard
+  server: game1.mamadhpbot.ir
+  port: 443
+  ip: 10.0.12.210/32
+  public-key: un0sWea5nsVZzZtyfFEEna58pr+6JY6GlBLBMfHPPz0=
+  private-key: sJzZGD8ySIPHDX4WG1dHL4swfIzsJJKpnSd+dch4eEU=
+  allowed-ips: 0.0.0.0/0,::/0
+  mtu: 1300
+  dns: 1.1.1.1,8.8.8.8,208.67.222.222,208.67.220.220
+  persistent-keepalive: 25
+- name: "\U0001F1EE\U0001F1F7 Iran - Unknown | sevira.helpower.ir:51821"
+  type: wireguard
+  server: sevira.helpower.ir
+  port: 51821
+  ip: 10.0.12.239/32
+  public-key: Hbv15xWQ43aNkD2DEbvm/P9u2gb4tQ8sbJrxfwCNkAM=
+  private-key: QPXbnIeCTe9hOI48IQ5xtPjpR7irhsoA8V3RFMWWZEA=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1420
+  dns: 1.1.1.1
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1F1\U0001F1FB Latvia - Riga | 31.56.196.18:15346"
+  type: wireguard
+  server: 31.56.196.18
+  port: 15346
+  ip: 10.0.0.3/32
+  public-key: YS/WSE61Cqn/iOBNHi+YUQlOCU5iRoWMkkCnS4PEGSQ=
+  private-key: cF3yek5ynQOftEZvTIGbBy2ARVi+IOZJbDdsvpkhY3I=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1420
+  dns: 1.1.1.1,1.0.0.1,2606:4700:4700::1111,2606:4700:4700::1001
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1EE\U0001F1F7 Iran - Unknown | 31.14.119.77:990"
+  type: wireguard
+  server: 31.14.119.77
+  port: 990
+  ip: 10.7.4.225/32,fddd:2c4:2c4:2c4::5:b3f/128
+  public-key: 4qTpT9jTcZOdKSOrP9vgNXuULE/eYiwjlD3Thzo3k3E=
+  private-key: UE0pG9vgbVSa6hOi/9a5RU0+xDY5Hf43Q3IRMETjRGA=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1300
+  dns: 1.1.1.1
+  preshared-key: Pjm6IB7JX0iteB8fH7h6HsvEGEM/rw8kKVUXovpjYPo=
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1EE\U0001F1F7 Iran - Tehran | 81.12.35.241:9820"
+  type: wireguard
+  server: 81.12.35.241
+  port: 9820
+  ip: 10.9.196.204/32
+  public-key: GYe/10KF6357tRkP/BwYkaM0njl1WO9+RoHF0oH45y8=
+  private-key: mIvFQHOwM/pJHEEOXaVFc6bn0gv4uUO8Bsz8+gxEJ1I=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1360
+  dns: 10.9.0.1
+  preshared-key: mYPvvrx0Jv9VyIN6q5wUVA0+xRjZFBLEVAY+V8kbBho=
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1EE\U0001F1F7 Iran - Tehran | dash.mygharehshop.ir:51820"
+  type: wireguard
+  server: dash.mygharehshop.ir
+  port: 51820
+  ip: 10.7.0.90/32
+  public-key: BCuKrwE1GQBWpJKEbiTBw10UI9FbHirlTTcBDI7r+0E=
+  private-key: qKZM+s8UkdMMr+Jv/dtNVW+lSlj8Ufii4fle9DFRuGo=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+- name: "\U0001F1EB\U0001F1EE Finland - Helsinki | 91.132.197.29:39884"
+  type: wireguard
+  server: 91.132.197.29
+  port: 39884
+  ip: 10.146.147.66/30
+  public-key: 0pLvO7/aJjjunxgDSdxqLqp1qF2qVop7V2EdFHZitRo=
+  private-key: A/vTv6SkGYbGplncIqD+BKw5iKkLwvwxe5tKBqZRQhA=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1EE\U0001F1F7 Iran - Unknown | d10.desperadoo.com:61234"
+  type: wireguard
+  server: d10.desperadoo.com
+  port: 61234
+  ip: 172.0.5.228/32
+  public-key: HaqsgGeiey2eY1/dpyLPKYRBhOpMzaTnZ1QCpxPh51w=
+  private-key: 2HWi825vzlgFBMXakmw+eFvvLAErxqImR+WeYNtGvmY=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1420
+  dns: 1.1.1.1,8.8.8.8
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1F7\U0001F1F8 Serbia - Belgrade | 91.148.247.156:51820"
+  type: wireguard
+  server: 91.148.247.156
+  port: 51820
+  ip: 100.64.4.134/32
+  public-key: KgTUh3KLijVluDvNpzDCJJfrJ7EyLzYLmdHCksG4sRg=
+  private-key: ICA8I3QqtaXMLqVxcveITp9GuIEJ/27c46wvkTYpnns=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  reserved:
+  - 0
+  - 0
+  - 0
+  persistent-keepalive: 5
+- name: "\U0001F1ED\U0001F1F0 Hong Kong SAR China - Hong Kong | 85.12.5.56:51820"
+  type: wireguard
+  server: 85.12.5.56
+  port: 51820
+  ip: 100.64.5.206/32
+  public-key: KgTUh3KLijVluDvNpzDCJJfrJ7EyLzYLmdHCksG4sRg=
+  private-key: KJcbWucxWSBVgXJre1Be+tjfM/c+sCxokqK3aPkJ+Es=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  reserved:
+  - 0
+  - 0
+  - 0
+  persistent-keepalive: 5
+- name: "\U0001F1EE\U0001F1F1 Israel - Jerusalem | 91.148.244.192:51820"
+  type: wireguard
+  server: 91.148.244.192
+  port: 51820
+  ip: 100.64.3.45/32
+  public-key: KgTUh3KLijVluDvNpzDCJJfrJ7EyLzYLmdHCksG4sRg=
+  private-key: 6Cl2OMfjFPQmIY+tc+aaic+fBY2nzpitQHGPovlN8V8=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  reserved:
+  - 0
+  - 0
+  - 0
+  persistent-keepalive: 5
+- name: "\U0001F1EC\U0001F1E7 United Kingdom - Covent Garden | 81.171.74.65:51820"
+  type: wireguard
+  server: 81.171.74.65
+  port: 51820
+  ip: 100.64.4.20/32
+  public-key: KgTUh3KLijVluDvNpzDCJJfrJ7EyLzYLmdHCksG4sRg=
+  private-key: IJdKxiHPO4GlJC7VJt78qgB6s0shQo0RX/4D2eXZkF0=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  reserved:
+  - 0
+  - 0
+  - 0
+  persistent-keepalive: 5
+- name: "\U0001F1EC\U0001F1E7 United Kingdom - Manchester | 91.148.228.140:51820"
+  type: wireguard
+  server: 91.148.228.140
+  port: 51820
+  ip: 100.64.14.71/32
+  public-key: KgTUh3KLijVluDvNpzDCJJfrJ7EyLzYLmdHCksG4sRg=
+  private-key: 8AQZ/jrVSpgSoVa5201n2CM7jfsKYRV3Fty2r/to4Vw=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  reserved:
+  - 0
+  - 0
+  - 0
+  persistent-keepalive: 5
+- name: "\U0001F1EF\U0001F1F5 Japan - Tokyo | 85.12.4.201:51820"
+  type: wireguard
+  server: 85.12.4.201
+  port: 51820
+  ip: 100.64.3.45/32
+  public-key: KgTUh3KLijVluDvNpzDCJJfrJ7EyLzYLmdHCksG4sRg=
+  private-key: APTpCHJjonMslowr8u0Vebs27t1Jyw83JFZ84ZFprmY=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  reserved:
+  - 0
+  - 0
+  - 0
+  persistent-keepalive: 5
+- name: "\U0001F1E8\U0001F1ED Switzerland - Zurich | 91.148.244.80:51820"
+  type: wireguard
+  server: 91.148.244.80
+  port: 51820
+  ip: 100.64.97.76/32
+  public-key: KgTUh3KLijVluDvNpzDCJJfrJ7EyLzYLmdHCksG4sRg=
+  private-key: AGPZoqNUhVRgJfJE567TvdmbUyUc41YFk+dcm1wdek0=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  reserved:
+  - 0
+  - 0
+  - 0
+  persistent-keepalive: 5
+- name: "\U0001F1F3\U0001F1F1 Netherlands - Amsterdam | 91.148.245.125:51820"
+  type: wireguard
+  server: 91.148.245.125
+  port: 51820
+  ip: 100.64.4.228/32
+  public-key: KgTUh3KLijVluDvNpzDCJJfrJ7EyLzYLmdHCksG4sRg=
+  private-key: MEY/ZW2icSu085rwKhaFNSV3rJCNh0P8nNMYOeno6WM=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  reserved:
+  - 0
+  - 0
+  - 0
+  persistent-keepalive: 5
+- name: "\U0001F1EE\U0001F1F7 Iran - Unknown | tunel-lxxn.povrak.ir:2080"
+  type: wireguard
+  server: tunel-lxxn.povrak.ir
+  port: 2080
+  ip: 10.0.2.155/32
+  public-key: oGKa1qkLjGsSbwIqpD1HRiNRjvjjw4gkFuOMckEtbyM=
+  private-key: +OJDkQ0sLkjwOdLIyW6/Hzda0tbD4M9Oe65MixFwTW4=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1420
+  reserved:
+  - 1
+  - 1
+  - 1
+- name: "\U0001F1E9\U0001F1EA Germany - Berlin | 81.171.72.75:51820"
+  type: wireguard
+  server: 81.171.72.75
+  port: 51820
+  ip: 100.64.36.161/32
+  public-key: KgTUh3KLijVluDvNpzDCJJfrJ7EyLzYLmdHCksG4sRg=
+  private-key: 2Eq6mYh+UbXtuiP8hDF1wHlIxojWnDKwt55hputzqX4=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  reserved:
+  - 0
+  - 0
+  - 0
+  persistent-keepalive: 5
+- name: "\U0001F1FA\U0001F1F8 United States - Hillsboro | 147.135.37.178:80"
+  type: wireguard
+  server: 147.135.37.178
+  port: 80
+  ip: 10.104.4.21/32
+  public-key: Rn6w1t6actF9XC0bMIXxO25rf31uFqm2/n5sYyK1UzQ=
+  private-key: aK5zIh24G6mB7SbU5onLQTyhRa/v7kkJ3TWZU96b+1U=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  reserved:
+  - 0
+  - 0
+  - 0
+  persistent-keepalive: 5
+- name: "\U0001F1FA\U0001F1F8 United States - Hillsboro | 147.135.37.178:123"
+  type: wireguard
+  server: 147.135.37.178
+  port: 123
+  ip: 10.104.4.19/32
+  public-key: Rn6w1t6actF9XC0bMIXxO25rf31uFqm2/n5sYyK1UzQ=
+  private-key: 6Du9+r+g7xsXag3JXzxZqENfGIX+V9WT4B4krHAp2FU=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  reserved:
+  - 0
+  - 0
+  - 0
+  persistent-keepalive: 5
+- name: "\U0001F1F8\U0001F1F0 Slovakia - Bratislava | 81.171.72.192:51820"
+  type: wireguard
+  server: 81.171.72.192
+  port: 51820
+  ip: 100.64.1.172/32
+  public-key: KgTUh3KLijVluDvNpzDCJJfrJ7EyLzYLmdHCksG4sRg=
+  private-key: aIczMT00AdthjFdEbvZ6jV7FnpyPVVI8YzFeh7IiWng=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  reserved:
+  - 0
+  - 0
+  - 0
+  persistent-keepalive: 5
+- name: "\U0001F1EE\U0001F1EA Ireland - Dublin | 91.148.240.176:51820"
+  type: wireguard
+  server: 91.148.240.176
+  port: 51820
+  ip: 100.64.3.150/32
+  public-key: KgTUh3KLijVluDvNpzDCJJfrJ7EyLzYLmdHCksG4sRg=
+  private-key: cN2quRE+y8LS23yKcYI9JRElXF/hpaAia5gyNZAB9UY=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  reserved:
+  - 0
+  - 0
+  - 0
+  persistent-keepalive: 5
+- name: "\U0001F1FA\U0001F1F8 United States - Los Angeles | 45.38.18.233:51820"
+  type: wireguard
+  server: 45.38.18.233
+  port: 51820
+  ip: 100.64.17.148/32
+  public-key: KgTUh3KLijVluDvNpzDCJJfrJ7EyLzYLmdHCksG4sRg=
+  private-key: 0GkjI+ZgiFy098Z48PV1MVb+dMsjAERKJ7s+M16wkVQ=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  reserved:
+  - 0
+  - 0
+  - 0
+  persistent-keepalive: 5
+- name: "\U0001F1EE\U0001F1F7 Iran - Unknown | proxies.apexiai.online:2088"
+  type: wireguard
+  server: proxies.apexiai.online
+  port: 2088
+  ip: 10.69.3.111/32
+  public-key: DjhMjeW1cEZPfHAVZaKRVsy1cP7iReMD1l3RQHjN6BY=
+  private-key: 6NzyichTgiy4JCt3BlELdks4Bhy/5vPmCMocczK8Nl0=
+  allowed-ips: 0.0.0.0/0
+  mtu: 1420
+  dns: 1.1.1.1,8.8.8.8
+  reserved:
+  - 0
+  - 0
+  - 0
+  persistent-keepalive: 25
+- name: "\U0001F1EE\U0001F1F7 Iran - Unknown | wireguard.emergency-service.org:11040"
+  type: wireguard
+  server: wireguard.emergency-service.org
+  port: 11040
+  ip: 10.0.25.163/32
+  public-key: piNRWWrC6lcjsYApwP+Jg4yS/L7/noX+q0sPGBAxFi8=
+  private-key: 8ENAEWMO4wmEBtJMMF7LNZ8ILNlg3i1J4FfFp/V+22k=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1320
+  dns: 1.1.1.1
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1EE\U0001F1F7 Iran - Unknown | wg.topingr.ir:33434"
+  type: wireguard
+  server: wg.topingr.ir
+  port: 33434
+  ip: 10.66.166.138/32
+  public-key: B70FMSPDWT+O3EEsFJr7WtFMjnDuWfgcdfPyDYH3rVg=
+  private-key: oC/7MV52ZfDsiY/lSH/T5FtIT4se/7inKtZZdZoDQF0=
+  allowed-ips: 0.0.0.0/0,::/0
+  mtu: 1280
+  dns: 1.1.1.1,8.8.8.8
+  persistent-keepalive: 25
+- name: "\U0001F1EE\U0001F1F7 Iran - Unknown | wirvipmeli.dlvar.rest:51089"
+  type: wireguard
+  server: wirvipmeli.dlvar.rest
+  port: 51089
+  ip: 10.70.1.232/32
+  public-key: KTbtXo23qcRY6YzrRmv22HpCv6IO2O3y80/LwL7SJjs=
+  private-key: WItc3wV9j+OsN3U+L/oj/AHVPoACHbHZKOAPAFynwnw=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1420
+  dns: 1.1.1.1
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1F5\U0001F1E6 Panama - Unknown | 138.186.142.204:65142"
+  type: wireguard
+  server: 138.186.142.204
+  port: 65142
+  ip: 100.80.234.177/32
+  public-key: 3L8yhe+v7TzBeesOFxSdU2VUa8FG4PTuoiiUoV7DAGY=
+  private-key: cIq+3tcHVT7gRMl4kIv0WE68ERiTmDtA7rhyHhLJ/mg=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1300
+  dns: 1.1.1.1,8.8.8.8,208.67.222.222,2606:4700:4700::1111
+  preshared-key: N/gfMZSjvP8mbXfVP2hnD5CX8BkGvOyheJ67mCpD+QQ=
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1EE\U0001F1F8 Iceland - Reykjavik | 185.165.170.3:65142"
+  type: wireguard
+  server: 185.165.170.3
+  port: 65142
+  ip: 100.80.234.177/32
+  public-key: ua7TUXkcSiiHeTyCok5b3PX9DkJ4l5yVvGlSmJ34WU8=
+  private-key: cIq+3tcHVT7gRMl4kIv0WE68ERiTmDtA7rhyHhLJ/mg=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1300
+  dns: 1.1.1.1,8.8.8.8,208.67.222.222,2606:4700:4700::1111
+  preshared-key: N/gfMZSjvP8mbXfVP2hnD5CX8BkGvOyheJ67mCpD+QQ=
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1FB\U0001F1F3 Vietnam - Unknown | 103.9.79.220:80"
+  type: wireguard
+  server: 103.9.79.220
+  port: 80
+  ip: 100.80.234.177/32
+  public-key: SxBT11IISNRou7thGo5A1QtaMjfzPIzZXDxdYEbDxhE=
+  private-key: cIq+3tcHVT7gRMl4kIv0WE68ERiTmDtA7rhyHhLJ/mg=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1300
+  dns: 1.1.1.1,8.8.8.8,208.67.222.222,2606:4700:4700::1111
+  preshared-key: N/gfMZSjvP8mbXfVP2hnD5CX8BkGvOyheJ67mCpD+QQ=
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1E7\U0001F1E6 Bosnia & Herzegovina - Novi Travnik | 185.99.3.25:80"
+  type: wireguard
+  server: 185.99.3.25
+  port: 80
+  ip: 100.80.234.177/32
+  public-key: 6oMHpHHL3pq6Pdr2HoDRYuyjcyQGxfQaSRQR+HPyvgc=
+  private-key: cIq+3tcHVT7gRMl4kIv0WE68ERiTmDtA7rhyHhLJ/mg=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  preshared-key: N/gfMZSjvP8mbXfVP2hnD5CX8BkGvOyheJ67mCpD+QQ=
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1E8\U0001F1E6 Canada - Toronto | 149.57.28.226:65142"
+  type: wireguard
+  server: 149.57.28.226
+  port: 65142
+  ip: 100.80.234.177/32
+  public-key: vwimooPysZvNdJULeFQVovYfqhsLG5gVdzgoTnfm+iE=
+  private-key: cIq+3tcHVT7gRMl4kIv0WE68ERiTmDtA7rhyHhLJ/mg=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1300
+  dns: 1.1.1.1,8.8.8.8,208.67.222.222,2606:4700:4700::1111
+  preshared-key: N/gfMZSjvP8mbXfVP2hnD5CX8BkGvOyheJ67mCpD+QQ=
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1EC\U0001F1F7 Greece - Athens | 91.148.228.48:51820 2"
+  type: wireguard
+  server: 91.148.228.48
+  port: 51820
+  ip: 100.64.0.150/32
+  public-key: KgTUh3KLijVluDvNpzDCJJfrJ7EyLzYLmdHCksG4sRg=
+  private-key: aHTyp191ZkE8WN0iK2UIKKr0Rqze9t6lyy7eDOFZQHA=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1F9\U0001F1F7 Türkiye - Istanbul | 91.148.248.80:51820 2"
+  type: wireguard
+  server: 91.148.248.80
+  port: 51820
+  ip: 100.64.31.168/32
+  public-key: KgTUh3KLijVluDvNpzDCJJfrJ7EyLzYLmdHCksG4sRg=
+  private-key: MEAX8Uus4It1+tFM9EjYW2D4/IJZ4nNJKxUdlwjj03w=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1F7\U0001F1FA Russia - Moscow | 91.148.228.209:51820 2"
+  type: wireguard
+  server: 91.148.228.209
+  port: 51820
+  ip: 100.64.2.169/32
+  public-key: KgTUh3KLijVluDvNpzDCJJfrJ7EyLzYLmdHCksG4sRg=
+  private-key: 0NOAVI38KZgePms3mL9J1XkVFv2IKiCy1aM9BrKmG3s=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1F9\U0001F1F7 Türkiye - Istanbul | 91.148.248.80:51820 3"
+  type: wireguard
+  server: 91.148.248.80
+  port: 51820
+  ip: 100.64.37.124/32
+  public-key: KgTUh3KLijVluDvNpzDCJJfrJ7EyLzYLmdHCksG4sRg=
+  private-key: mBGV1LWB4fADN47lQbPuz7m01AkW0MDEJHMuaNHlF3g=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1EF\U0001F1F5 Japan - Tokyo | 85.12.4.192:51820"
+  type: wireguard
+  server: 85.12.4.192
+  port: 51820
+  ip: 100.64.47.181/32
+  public-key: KgTUh3KLijVluDvNpzDCJJfrJ7EyLzYLmdHCksG4sRg=
+  private-key: QHObncfB/B+nUjE6z3bI9+PNv37imTpFERBaseqpE1I=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+- name: "\U0001F1FA\U0001F1F8 United States - Ashburn | 85.12.61.9:51820"
+  type: wireguard
+  server: 85.12.61.9
+  port: 51820
+  ip: 100.64.86.138/32
+  public-key: KgTUh3KLijVluDvNpzDCJJfrJ7EyLzYLmdHCksG4sRg=
+  private-key: CL9HAG3s5n5X78Zvg9QaGNVlDIVmqSrFv5eDqkM9mFU=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+- name: "\U0001F1E6\U0001F1F1 Albania - Tirana | 91.148.245.40:51820"
+  type: wireguard
+  server: 91.148.245.40
+  port: 51820
+  ip: 100.64.40.129/32
+  public-key: KgTUh3KLijVluDvNpzDCJJfrJ7EyLzYLmdHCksG4sRg=
+  private-key: cDqLzbD6ZkSgbQe8VVzxQbL8PxSHIg0NJ7elP/12b1g=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+- name: "\U0001F1F3\U0001F1F1 Netherlands - The Netherlands | 91.148.240.47:51820"
+  type: wireguard
+  server: 91.148.240.47
+  port: 51820
+  ip: 100.64.63.184/32
+  public-key: KgTUh3KLijVluDvNpzDCJJfrJ7EyLzYLmdHCksG4sRg=
+  private-key: wMgmgJaoQ6VNFkyOW3Tzdx7GRIEp/6unrroWxec3HWw=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+- name: "\U0001F1F8\U0001F1EC Singapore - Unknown | 103.107.198.228:65142"
+  type: wireguard
+  server: 103.107.198.228
+  port: 65142
+  ip: 100.80.234.177/32
+  public-key: tJa6iPx6mpOktn5KoalMslWcpg6pRUdVx3bKDi3wtDg=
+  private-key: cIq+3tcHVT7gRMl4kIv0WE68ERiTmDtA7rhyHhLJ/mg=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  preshared-key: N/gfMZSjvP8mbXfVP2hnD5CX8BkGvOyheJ67mCpD+QQ=
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1F8\U0001F1EC Singapore - Unknown | 103.107.198.228:80"
+  type: wireguard
+  server: 103.107.198.228
+  port: 80
+  ip: 100.80.234.177/32
+  public-key: tJa6iPx6mpOktn5KoalMslWcpg6pRUdVx3bKDi3wtDg=
+  private-key: cIq+3tcHVT7gRMl4kIv0WE68ERiTmDtA7rhyHhLJ/mg=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  preshared-key: N/gfMZSjvP8mbXfVP2hnD5CX8BkGvOyheJ67mCpD+QQ=
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1E8\U0001F1ED Switzerland - Zurich | 89.187.165.99:65142"
+  type: wireguard
+  server: 89.187.165.99
+  port: 65142
+  ip: 100.80.234.177/32
+  public-key: G7LkwWk08Ase/Wi9mnOW77brNBC0vTCemvy1IW1nlV4=
+  private-key: cIq+3tcHVT7gRMl4kIv0WE68ERiTmDtA7rhyHhLJ/mg=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  preshared-key: N/gfMZSjvP8mbXfVP2hnD5CX8BkGvOyheJ67mCpD+QQ=
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1E6\U0001F1FA Australia - Brisbane | 103.108.95.228:65142"
+  type: wireguard
+  server: 103.108.95.228
+  port: 65142
+  ip: 100.80.234.177/32
+  public-key: iY4MhQqQTP4uT7U4w9DfUEVxi5I3HJvjZcIL2dwmtTw=
+  private-key: cIq+3tcHVT7gRMl4kIv0WE68ERiTmDtA7rhyHhLJ/mg=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  preshared-key: N/gfMZSjvP8mbXfVP2hnD5CX8BkGvOyheJ67mCpD+QQ=
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1E6\U0001F1FA Australia - Sydney | 103.1.213.212:80"
+  type: wireguard
+  server: 103.1.213.212
+  port: 80
+  ip: 100.80.234.177/32
+  public-key: jCi1I5HBTtwCblBbMzOFmOOFNG1GilYOZgst0kyq9gY=
+  private-key: cIq+3tcHVT7gRMl4kIv0WE68ERiTmDtA7rhyHhLJ/mg=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  preshared-key: N/gfMZSjvP8mbXfVP2hnD5CX8BkGvOyheJ67mCpD+QQ=
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1ED\U0001F1F0 Hong Kong SAR China - Hong Kong | 84.17.57.115:65142"
+  type: wireguard
+  server: 84.17.57.115
+  port: 65142
+  ip: 100.80.234.177/32
+  public-key: zi62xnrtbvAbaavB8MLoTF36BX/stxjfnGJ6mIsZYzg=
+  private-key: cIq+3tcHVT7gRMl4kIv0WE68ERiTmDtA7rhyHhLJ/mg=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  preshared-key: N/gfMZSjvP8mbXfVP2hnD5CX8BkGvOyheJ67mCpD+QQ=
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1E6\U0001F1F7 Argentina - Buenos Aires | 190.103.176.148:65142"
+  type: wireguard
+  server: 190.103.176.148
+  port: 65142
+  ip: 100.80.234.177/32
+  public-key: 2+O8VAshLkyWM1b6Ye2Cuoa3R/guKZgQ+YLoCsseWCU=
+  private-key: cIq+3tcHVT7gRMl4kIv0WE68ERiTmDtA7rhyHhLJ/mg=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  preshared-key: N/gfMZSjvP8mbXfVP2hnD5CX8BkGvOyheJ67mCpD+QQ=
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1F2\U0001F1F0 North Macedonia - Unknown | 185.225.28.52:65142"
+  type: wireguard
+  server: 185.225.28.52
+  port: 65142
+  ip: 100.80.234.177/32
+  public-key: 9J0kA4c4i7N/+6B+3j0zFkDTHocZNsw6eK6+sLZ1qCQ=
+  private-key: cIq+3tcHVT7gRMl4kIv0WE68ERiTmDtA7rhyHhLJ/mg=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  preshared-key: N/gfMZSjvP8mbXfVP2hnD5CX8BkGvOyheJ67mCpD+QQ=
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1E6\U0001F1FA Australia - Perth | 103.77.234.212:65142"
+  type: wireguard
+  server: 103.77.234.212
+  port: 65142
+  ip: 100.80.234.177/32
+  public-key: Jhhq6jvPxABM8OmzaM4/zJbcoRBR5OZalIHrZaFuXAU=
+  private-key: cIq+3tcHVT7gRMl4kIv0WE68ERiTmDtA7rhyHhLJ/mg=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  preshared-key: N/gfMZSjvP8mbXfVP2hnD5CX8BkGvOyheJ67mCpD+QQ=
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1E7\U0001F1E6 Bosnia & Herzegovina - Novi Travnik | 185.99.3.25:65142"
+  type: wireguard
+  server: 185.99.3.25
+  port: 65142
+  ip: 100.80.234.177/32
+  public-key: 6oMHpHHL3pq6Pdr2HoDRYuyjcyQGxfQaSRQR+HPyvgc=
+  private-key: cIq+3tcHVT7gRMl4kIv0WE68ERiTmDtA7rhyHhLJ/mg=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  preshared-key: N/gfMZSjvP8mbXfVP2hnD5CX8BkGvOyheJ67mCpD+QQ=
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1E8\U0001F1ED Switzerland - Zurich | 89.187.165.99:80"
+  type: wireguard
+  server: 89.187.165.99
+  port: 80
+  ip: 100.80.234.177/32
+  public-key: G7LkwWk08Ase/Wi9mnOW77brNBC0vTCemvy1IW1nlV4=
+  private-key: cIq+3tcHVT7gRMl4kIv0WE68ERiTmDtA7rhyHhLJ/mg=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  preshared-key: N/gfMZSjvP8mbXfVP2hnD5CX8BkGvOyheJ67mCpD+QQ=
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1E6\U0001F1FA Australia - Unknown | 116.206.228.180:80"
+  type: wireguard
+  server: 116.206.228.180
+  port: 80
+  ip: 100.80.234.177/32
+  public-key: r5BDU0T+VGZU6I+zuF3vlGrdORtgNvLhY08gQxrFRCw=
+  private-key: cIq+3tcHVT7gRMl4kIv0WE68ERiTmDtA7rhyHhLJ/mg=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  preshared-key: N/gfMZSjvP8mbXfVP2hnD5CX8BkGvOyheJ67mCpD+QQ=
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1E6\U0001F1FA Australia - Adelaide | 103.108.92.84:65142"
+  type: wireguard
+  server: 103.108.92.84
+  port: 65142
+  ip: 100.80.234.177/32
+  public-key: Sb5VSMZhhqSo5absckjzPn9HWhT7UrKk1AQv0me0zhI=
+  private-key: cIq+3tcHVT7gRMl4kIv0WE68ERiTmDtA7rhyHhLJ/mg=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  preshared-key: N/gfMZSjvP8mbXfVP2hnD5CX8BkGvOyheJ67mCpD+QQ=
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1FA\U0001F1F8 United States - Unknown | 104.244.210.244:65142"
+  type: wireguard
+  server: 104.244.210.244
+  port: 65142
+  ip: 100.80.234.177/32
+  public-key: IMHoX/bhNghQVQB0pYKi14pwJhkOcLevpiMa7Khaz2I=
+  private-key: cIq+3tcHVT7gRMl4kIv0WE68ERiTmDtA7rhyHhLJ/mg=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  preshared-key: N/gfMZSjvP8mbXfVP2hnD5CX8BkGvOyheJ67mCpD+QQ=
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1E6\U0001F1FA Australia - Unknown | 103.77.232.76:65142"
+  type: wireguard
+  server: 103.77.232.76
+  port: 65142
+  ip: 100.80.234.177/32
+  public-key: eSxX+L8qX+1MdmwjtlZGIDbDivFdURBh5Rm1KfUpYzc=
+  private-key: cIq+3tcHVT7gRMl4kIv0WE68ERiTmDtA7rhyHhLJ/mg=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  preshared-key: N/gfMZSjvP8mbXfVP2hnD5CX8BkGvOyheJ67mCpD+QQ=
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1E8\U0001F1FE Cyprus - Nicosia | 46.199.75.107:80"
+  type: wireguard
+  server: 46.199.75.107
+  port: 80
+  ip: 100.80.234.177/32
+  public-key: 90fjr1sq0Hgv2l+DgMaaGQ009SDw7VxmzJwaYmclaFs=
+  private-key: cIq+3tcHVT7gRMl4kIv0WE68ERiTmDtA7rhyHhLJ/mg=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  preshared-key: N/gfMZSjvP8mbXfVP2hnD5CX8BkGvOyheJ67mCpD+QQ=
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1FF\U0001F1E6 South Africa - Johannesburg | 197.242.159.229:443"
+  type: wireguard
+  server: 197.242.159.229
+  port: 443
+  ip: 100.80.234.177/32
+  public-key: Nh5LEJT44xbuvTQnv3OZ0bXi09BFXV4SBB1XVMI12Ec=
+  private-key: cIq+3tcHVT7gRMl4kIv0WE68ERiTmDtA7rhyHhLJ/mg=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  preshared-key: N/gfMZSjvP8mbXfVP2hnD5CX8BkGvOyheJ67mCpD+QQ=
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1F2\U0001F1F0 North Macedonia - Unknown | 185.225.28.52:80"
+  type: wireguard
+  server: 185.225.28.52
+  port: 80
+  ip: 100.80.234.177/32
+  public-key: 9J0kA4c4i7N/+6B+3j0zFkDTHocZNsw6eK6+sLZ1qCQ=
+  private-key: cIq+3tcHVT7gRMl4kIv0WE68ERiTmDtA7rhyHhLJ/mg=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  preshared-key: N/gfMZSjvP8mbXfVP2hnD5CX8BkGvOyheJ67mCpD+QQ=
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1FF\U0001F1E6 South Africa - Johannesburg | 197.242.159.229:65142"
+  type: wireguard
+  server: 197.242.159.229
+  port: 65142
+  ip: 100.80.234.177/32
+  public-key: Nh5LEJT44xbuvTQnv3OZ0bXi09BFXV4SBB1XVMI12Ec=
+  private-key: cIq+3tcHVT7gRMl4kIv0WE68ERiTmDtA7rhyHhLJ/mg=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  preshared-key: N/gfMZSjvP8mbXfVP2hnD5CX8BkGvOyheJ67mCpD+QQ=
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1F3\U0001F1FF New Zealand - Auckland | 103.108.94.164:80"
+  type: wireguard
+  server: 103.108.94.164
+  port: 80
+  ip: 100.80.234.177/32
+  public-key: el0He87GLmmywBmn7ErEiuKd5Bjc6Q4zWciL86rYcxw=
+  private-key: cIq+3tcHVT7gRMl4kIv0WE68ERiTmDtA7rhyHhLJ/mg=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  preshared-key: N/gfMZSjvP8mbXfVP2hnD5CX8BkGvOyheJ67mCpD+QQ=
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1E6\U0001F1FA Australia - Brisbane | 103.108.95.228:80"
+  type: wireguard
+  server: 103.108.95.228
+  port: 80
+  ip: 100.80.234.177/32
+  public-key: iY4MhQqQTP4uT7U4w9DfUEVxi5I3HJvjZcIL2dwmtTw=
+  private-key: cIq+3tcHVT7gRMl4kIv0WE68ERiTmDtA7rhyHhLJ/mg=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  preshared-key: N/gfMZSjvP8mbXfVP2hnD5CX8BkGvOyheJ67mCpD+QQ=
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1E6\U0001F1FA Australia - Unknown | 116.206.228.180:65142"
+  type: wireguard
+  server: 116.206.228.180
+  port: 65142
+  ip: 100.80.234.177/32
+  public-key: r5BDU0T+VGZU6I+zuF3vlGrdORtgNvLhY08gQxrFRCw=
+  private-key: cIq+3tcHVT7gRMl4kIv0WE68ERiTmDtA7rhyHhLJ/mg=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  preshared-key: N/gfMZSjvP8mbXfVP2hnD5CX8BkGvOyheJ67mCpD+QQ=
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1E6\U0001F1FA Australia - Perth | 103.77.234.212:80"
+  type: wireguard
+  server: 103.77.234.212
+  port: 80
+  ip: 100.80.234.177/32
+  public-key: Jhhq6jvPxABM8OmzaM4/zJbcoRBR5OZalIHrZaFuXAU=
+  private-key: cIq+3tcHVT7gRMl4kIv0WE68ERiTmDtA7rhyHhLJ/mg=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  preshared-key: N/gfMZSjvP8mbXfVP2hnD5CX8BkGvOyheJ67mCpD+QQ=
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1EE\U0001F1F8 Iceland - Reykjavik | 185.165.170.3:80"
+  type: wireguard
+  server: 185.165.170.3
+  port: 80
+  ip: 100.80.234.177/32
+  public-key: ua7TUXkcSiiHeTyCok5b3PX9DkJ4l5yVvGlSmJ34WU8=
+  private-key: cIq+3tcHVT7gRMl4kIv0WE68ERiTmDtA7rhyHhLJ/mg=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  preshared-key: N/gfMZSjvP8mbXfVP2hnD5CX8BkGvOyheJ67mCpD+QQ=
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1E8\U0001F1FE Cyprus - Nicosia | 46.199.75.107:65142"
+  type: wireguard
+  server: 46.199.75.107
+  port: 65142
+  ip: 100.80.234.177/32
+  public-key: 90fjr1sq0Hgv2l+DgMaaGQ009SDw7VxmzJwaYmclaFs=
+  private-key: cIq+3tcHVT7gRMl4kIv0WE68ERiTmDtA7rhyHhLJ/mg=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  preshared-key: N/gfMZSjvP8mbXfVP2hnD5CX8BkGvOyheJ67mCpD+QQ=
+  reserved:
+  - 0
+  - 0
+  - 0
+- name: "\U0001F1E6\U0001F1FA Australia - Unknown | 103.77.232.76:80"
+  type: wireguard
+  server: 103.77.232.76
+  port: 80
+  ip: 100.80.234.177/32
+  public-key: eSxX+L8qX+1MdmwjtlZGIDbDivFdURBh5Rm1KfUpYzc=
+  private-key: cIq+3tcHVT7gRMl4kIv0WE68ERiTmDtA7rhyHhLJ/mg=
+  allowed-ips: 0.0.0.0/0, ::/0
+  mtu: 1280
+  dns: 1.1.1.1
+  preshared-key: N/gfMZSjvP8mbXfVP2hnD5CX8BkGvOyheJ67mCpD+QQ=
+  reserved:
+  - 0
+  - 0
+  - 0

@@ -53,7 +53,7 @@ jobs:
           from check_source_list import extract_source_urls, validate_source_contract
 
           urls = extract_source_urls(workflow)
-          # The reviewed 2 Jan 2027 inventory contains 529 feeds after a full-history zero-value retirement. Keep a
+          # The reviewed 2 Jan 2027 inventory contains 529 feeds after a 183-run zero-value retirement. Keep a
           # conservative 500-source safety floor while allowing deliberate
           # evidence-based cleanup. Ordered anchors protect productive legacy
           # sources and every feed added in the immediately preceding refresh.

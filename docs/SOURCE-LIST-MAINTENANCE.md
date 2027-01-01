@@ -1,25 +1,65 @@
 # Source-list maintenance
 
-_Last reviewed: 25 December 2026_
+_Last reviewed: 2 January 2027_
 
-## Latest 100-run source priority refresh — 25 December 2026
+## Latest 200-run source priority review — 2 January 2027
 
-The active source order was refreshed from the **100 latest successful production collections**, #1619 through #1509, spanning 20 December 2026 20:00 UTC through 24 December 2026 22:00 UTC. CI and Telegram publisher workflows were excluded.
+The active source order was refreshed from the **200 latest successful production collections**, #1841 through #1637, spanning 25 December 2026 15:00 UTC through 1 January 2027 21:00 UTC. CI, Telegram publisher, and other non-collection workflows were excluded; the in-progress #1842 run was not counted.
 
-All 100 run-level source-health artifacts were available. Every currently configured source (530) appeared in the window; 521 had 100 observations and nine newer entries had fewer. The 100 promoted entries each had 100/100 healthy fetch observations.
+GitHub diagnostic artifacts were available for **183 of the 200 runs**; the older 17 had no downloadable source-health artifact in the available retention window. Every available CSV contained all 530 configured feeds, giving **96,990 source/run observations**. The ranking and retirement decision below use only those 183 measured observations. Missing artifacts were not imputed or counted as zero.
 
 The first 100 positions in `.github/workflows/collect.yml` now follow:
-1. Mean first-winner unique profiles contributed per successful collection (primary).
-2. Mean independent cross-source corroboration (tie-breaker).
+1. Mean first-winner unique connection profiles per available successful collection (primary; source-order-dependent attribution).
+2. Mean independent cross-source-group corroboration (secondary).
 3. Fetch reliability and observation coverage (later tie-breakers).
 
-The other 430 entries retain their previous relative order. No source was added or removed. Across the current 530-source inventory, 395 sources contributed at least one first-winner profile; the other 135 still provided independent corroboration and were retained. No current source was zero-value on both measures across the window.
+Sixteen feeds from below the former top 100 entered the refreshed top 100; sixteen former top-100 feeds moved to the tail. The remaining tail preserves its previous relative order. No feeds were added. One persistently empty, zero-value feed was removed, taking the inventory from **530 to 529**.
 
-The current-inventory totals were 21,526,583 first-winner associations and 58,989,166 corroboration associations over the 100 run observations. These are source/run attribution totals, not a count of globally distinct nodes across the whole period. Health anomalies were recurring but not sufficient for removal where feeds still added unique profiles or independent corroboration.
+Across the 183 runs, the 530 source records produced 46,617,790 first-winner associations and 97,384,004 independent corroboration associations. These are run-level source attribution totals, not globally distinct nodes across the full period. Of the 530 feeds, 431 had at least one first-winner contribution, 98 had no first-winner contribution but did provide independent corroboration, and only one feed had neither.
 
-Full rationale and the highest-ranked results: [SOURCE-PRIORITY-REVIEW-2026-12-25.md](SOURCE-PRIORITY-REVIEW-2026-12-25.md).
+### Retirement decision
 
-**Node-score calibration:** the collector's evidence weights were not changed. The 100-run protocol-family notes show pooled new Xray successes of VLESS 1,063/107,772 (0.986%), VMess 312/34,623 (0.901%), Trojan 38/19,851 (0.191%), and Shadowsocks 2/4,998 (0.040%). However, the family-only comparison does not control for transport/security composition, and run snapshots are not independent samples. It does not justify a causal protocol bonus or penalty. Current-run full Xray, TLS, supported edge evidence, delegated tests, historical stability, and existing diversity behavior remain intact.
+Removed only `https://raw.githubusercontent.com/kort0881/vpn-checker-backend/main/checked/RU_Best/ru_white_part3.txt`: it had 183 observations, including 178 empty-body results and five fetch failures, with zero parsed entries, advertised profiles, first-winner contributions, or corroborations. No other feed met the same zero-value evidence standard.
+
+The three R3ZARAHIMI feeds listed as candidates by the current 14-snapshot advisory report were **retained**. In the 183-run evidence they recorded, respectively: `Config_no_cf.txt` 80 first-winner and 1,955 corroborated associations; `Config_jo.json` 14 and 321; and `regions/conf-UK.txt` zero first-winner but 26 corroborated associations. The 14-snapshot report is therefore a short-window review signal, not sufficient retirement proof on its own.
+
+Other intermittent feeds were retained when they had measured value. For example, the two Kasesm feeds fetched successfully in only 64/183 runs but still recorded 3,384/101,494 and 8,599/37,545 first-winner/corroborated associations. The 10Dream SVM export fetched successfully in 84/183 runs and recorded 2,783 corroborated associations despite zero first-winner contribution.
+
+### Health and quality summary
+
+Across 96,990 source/run records: 95,355 were healthy, 1,312 fetch-failed, 241 empty-body, 40 fetched-but-unparsed, 32 extracted-but-rejected, and 10 healthy-with-provider-errors. The 183 runs averaged 1,709,604 parsed profiles, 1,057,517 advertised unique profiles, 254,742 first-winner profiles, and 532,153 corroboration associations per run. These figures describe feed processing and attribution, not successful connectivity or end-user usability.
+
+The top 20 sources by the primary ranking signal are:
+
+| Rank | Source | Mean first-winner profiles/run | Mean corroboration/run | Fetches |
+|---:|---|---:|---:|---:|
+| 1 | morpheusadam/v2ray-config — bundles/all.txt | 63,437.79 | 6,105.02 | 181/183 |
+| 2 | 5ubscrpt10n-Reborn — protocols/tr.txt | 32,412.10 | 0.00 | 182/183 |
+| 3 | noctiro/getproxy — file/all.txt | 17,000.72 | 4.63 | 180/183 |
+| 4 | Leon406/SubCrawler — share/vless | 15,213.45 | 5,794.36 | 182/183 |
+| 5 | MADEVAL/free-proxy-list — mix.txt | 9,494.32 | 10,465.54 | 182/183 |
+| 6 | 5ubscrpt10n-Reborn — protocols/ss.txt | 6,898.46 | 7,795.03 | 180/183 |
+| 7 | LalatinaHub/Mineral — result/nodes | 5,240.37 | 12,316.22 | 182/183 |
+| 8 | AmirrezaFarnamTaheri/HUNTX — chunk_0010 | 4,512.78 | 1,504.22 | 183/183 |
+| 9 | ovmvo/FreeSub — sub/raw/02.yaml | 4,012.91 | 5,659.95 | 182/183 |
+| 10 | nikita29a/FreeProxyList — mirror/20.txt | 3,808.95 | 7,688.18 | 181/183 |
+| 11 | HUNTX — chunk_0004 | 3,792.63 | 2,336.36 | 182/183 |
+| 12 | HUNTX — chunk_0003 | 3,607.07 | 2,304.84 | 183/183 |
+| 13 | HUNTX — chunk_0011 | 3,455.03 | 1,091.98 | 182/183 |
+| 14 | rasool083/v2ray-sub — sub.txt | 3,199.28 | 11,681.85 | 179/183 |
+| 15 | HUNTX — chunk_0006 | 3,185.97 | 498.63 | 183/183 |
+| 16 | HUNTX — chunk_0001 | 3,025.38 | 2,720.61 | 182/183 |
+| 17 | ovmvo/FreeSub — sub/raw/01.yaml | 3,010.60 | 6,108.70 | 181/183 |
+| 18 | HUNTX — chunk_0009 | 2,879.30 | 1,709.16 | 181/183 |
+| 19 | yitong2333/proxy-minging — v2ray.txt | 2,872.28 | 3,469.72 | 183/183 |
+| 20 | Ch4120N/Ch4120N-Proxy-List — proxies/all.txt | 2,854.03 | 2,760.08 | 182/183 |
+
+**Node-score calibration:** no collector evidence weights or protocol-family bonuses were changed. Per-run calibration remains evidence-based, and source priority is not a substitute for Xray verification. `top.txt` continues to prioritize current-run full Xray round-trip successes; wider discovery pools remain separate. No TLS-only or historical-only result was promoted into the full-verification class by this source review.
+
+**Invariants preserved:** normalized server/IP + remote port + secure authentication material (`endpoint-auth-v1`); the first valid endpoint-auth occurrence in configured source and line order wins; later sources may corroborate but never replace the winner. Fetching can remain parallel while replay order stays deterministic. IPv6 and Telegram verification/delivery identities are unchanged.
+
+The previous 100-run review is preserved in [SOURCE-PRIORITY-REVIEW-2026-12-25.md](SOURCE-PRIORITY-REVIEW-2026-12-25.md).
+
 
 ## Scope and method
 

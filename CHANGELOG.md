@@ -2,6 +2,16 @@
 
 Notable FastNodes changes are recorded here. Unified product versioning starts at **v1.1**. For design decisions and the fuller timeline, see [HISTORY.md](HISTORY.md).
 
+## 200-run source priority refresh — 2027-01-02
+
+- Reviewed the latest 200 successful `collect.yml` production runs (#1841–#1637; 25 Dec 2026–1 Jan 2027). Per-run source-health artifacts were available for 183 runs; each contained all 530 configured feeds (96,990 feed/run observations).
+- Re-ranked the first 100 source positions by mean first-winner profile contribution, with independent source-group corroboration as the next tie-breaker and fetch reliability/observation coverage after that. Sixteen feeds were promoted from below the prior top 100; the remaining tail keeps its prior relative order.
+- Retired one feed after all 183 observations showed 178 empty bodies, five fetch failures, and zero parsed, advertised, first-winner, or corroborated profiles. Inventory: 530 → 529.
+- Retained the three R3ZARAHIMI feeds that the 14-run report had flagged: the longer sample showed first-winner value or independent corroboration. Retained intermittent Kasesm and 10Dream feeds where historical contribution/corroboration remained positive.
+- Kept endpoint-auth identity, first-source-wins replay, collector evidence weights, current-run full-Xray Top/Verified requirements, IPv6 verification, and Telegram delivery identity unchanged. The 14-snapshot audit remains advisory and is not sufficient retirement evidence by itself.
+- Full results, artifact-retention caveat, source metrics, and exact retired path: [SOURCE-PRIORITY-REVIEW-2027-01-02.md](docs/SOURCE-PRIORITY-REVIEW-2027-01-02.md).
+
+
 ## 100-run source priority refresh — 2026-12-25
 
 - Audited the latest 100 successful production collections (#1619–#1509; 20–24 Dec UTC), with all 100 source-health artifacts available.

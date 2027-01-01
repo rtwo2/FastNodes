@@ -181,8 +181,8 @@ jobs:
               # Source-health artifacts were available for 184/200 runs; all 530 feeds were observed in every available artifact.
               # First 100 feeds are ranked by mean first-winner unique profiles per run; mean independent corroboration breaks ties.
               # Fetch reliability and observation coverage are later tie-breakers. Sixteen feeds move up from below the previous top 100.
-              # One persistently empty, zero-value feed was retired; the 429-feed tail keeps its prior relative order.
-              # All 529 retained feeds showed first-winner contribution or independent corroboration in the 184-artifact window.
+              # One all-window zero-value feed and three feeds with 14/14 recent permanent HTTP 404s were retired; the 426-feed tail keeps its prior relative order.
+              # All 526 retained feeds showed first-winner contribution or independent corroboration in the 184-artifact window.
               # Source order is authoritative: first valid endpoint-auth identity occurrence wins; fetch concurrency does not alter replay order.
               https://raw.githubusercontent.com/morpheusadam/v2ray-config/main/subs/bundles/all.txt
               https://raw.githubusercontent.com/pie-with-jam/5ubscrpt10n-Reborn/main/protocols/tr.txt
@@ -292,7 +292,6 @@ jobs:
               https://raw.githubusercontent.com/pie-with-jam/5ubscrpt10n-Reborn/main/mini/m1n1-5ub-12.txt
               https://raw.githubusercontent.com/pie-with-jam/5ubscrpt10n-Reborn/main/mini/m1n1-5ub-9.txt
               https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/all/clash.yaml
-              https://raw.githubusercontent.com/kasesm/Free-Config/main/all_sub.txt
               https://raw.githubusercontent.com/816130/v2-configs/main/Sub8.txt
               https://raw.githubusercontent.com/ippscan/v2rayNEW-configs/main/Sub34.txt
               https://raw.githubusercontent.com/816130/v2-configs/main/Sub13.txt
@@ -341,7 +340,6 @@ jobs:
               https://raw.githubusercontent.com/aqayerez/MatnOfficial-VPN/refs/heads/main/MatnOfficial
               https://raw.githubusercontent.com/noahclanman/free-xray-gcp/main/output/all/configs.txt
               https://raw.githubusercontent.com/ProblemTheCode/SylphNet-public/main/sub/sub.txt
-              https://raw.githubusercontent.com/kasesm/Free-Config/main/all_raw.txt
               https://raw.githubusercontent.com/Diversan313/apex-parser/main/subs/main/alive_full.txt
               https://raw.githubusercontent.com/Farid-Karimi/Config-Collector/refs/heads/main/mixed_iran.txt
               https://raw.githubusercontent.com/whoahaow/rjsxrd/main/githubmirror/bypass/bypass-all.txt
@@ -690,7 +688,6 @@ jobs:
               https://raw.githubusercontent.com/pie-with-jam/PulseProxy/main/githubmirror/6.txt
               https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/subs/sub14.txt
               https://raw.githubusercontent.com/10ium/MihomoSaz/main/Sublist/ResistalProxy_server.yaml
-              https://raw.githubusercontent.com/10Dream/sub-mod/main/sub/clash/sinavm-SVM-vless.yaml
               https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/subs/sub6.txt
               https://raw.githubusercontent.com/barry-far/V2ray-Config/main/Base64/Sub23_base64.txt
               https://raw.githubusercontent.com/pie-with-jam/5ubscrpt10n-Reborn/main/mini/m1n1-5ub-11.txt

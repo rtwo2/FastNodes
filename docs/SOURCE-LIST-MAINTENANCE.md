@@ -13,17 +13,30 @@ The first 100 positions in `.github/workflows/collect.yml` now follow:
 2. Mean independent cross-source-group corroboration (secondary).
 3. Fetch reliability and observation coverage (later tie-breakers).
 
-Sixteen feeds from below the former top 100 entered the refreshed top 100; sixteen former top-100 feeds moved to the tail. The remaining tail preserves its previous relative order. No feeds were added. One persistently empty, zero-value feed was removed, taking the inventory from **530 to 529**. The first 100 source positions were unchanged after adding the #1842 diagnostic artifact.
+Sixteen feeds from below the former top 100 entered the refreshed top 100; sixteen former top-100 feeds moved to the tail. The remaining tail preserves its previous relative order. No feeds were added. Four feeds were retired, taking the inventory from **530 to 526**; the tail now contains 426 feeds. The first 100 source positions were unchanged after adding the #1842 diagnostic artifact.
 
-Across the 184 runs, the 530 source records produced 46,874,784 first-winner associations and 97,929,437 independent corroboration associations. These are run-level source attribution totals, not globally distinct nodes across the full period. Of the 530 feeds, 431 had at least one first-winner contribution, 98 had no first-winner contribution but did provide independent corroboration, and only one feed had neither.
+Across the 184 runs, the 530 source records produced 46,874,784 first-winner associations and 97,929,437 independent corroboration associations. These are run-level source attribution totals, not globally distinct nodes across the full period. In the original 530-feed set, 431 had first-winner contribution, 98 were corroboration-only, and one had neither. Two winner-producing feeds and one corroboration-only feed were retired for 14/14 recent permanent 404s; the all-window zero-value feed was also removed. All 526 retained feeds had measured winner or corroboration value.
 
-### Retirement decision
+### Retirement decisions
 
-Removed only `https://raw.githubusercontent.com/kort0881/vpn-checker-backend/main/checked/RU_Best/ru_white_part3.txt`: it had 184 observations, including 179 empty-body results and five fetch failures, with zero parsed entries, advertised profiles, first-winner contributions, or corroborations. No other feed met the same zero-value evidence standard.
+**Zero-value feed removed**
 
-The three R3ZARAHIMI feeds listed as candidates by the current 14-snapshot advisory report were **retained**. In the 184-run evidence they recorded, respectively: `Config_no_cf.txt` 80 first-winner and 1,955 corroborated associations; `Config_jo.json` 14 and 321; and `regions/conf-UK.txt` zero first-winner but 26 corroborated associations. The 14-snapshot report is therefore a short-window review signal, not sufficient retirement proof on its own.
+Removed `https://raw.githubusercontent.com/kort0881/vpn-checker-backend/main/checked/RU_Best/ru_white_part3.txt`: it had 184 observations, 179 empty bodies and five fetch failures, with zero parsed configurations, advertised profiles, first-winner profiles, or corroborations.
 
-Other intermittent feeds were retained when they had measured value. For example, the two Kasesm feeds fetched successfully in only 64/184 runs but still recorded 3,384/101,494 and 8,599/37,545 first-winner/corroborated associations. The 10Dream SVM export fetched successfully in 84/184 runs and recorded 2,783 corroborated associations despite zero first-winner contribution.
+**Three feeds with recurring permanent HTTP 404s removed**
+
+- `https://raw.githubusercontent.com/10Dream/sub-mod/main/sub/clash/sinavm-SVM-vless.yaml`
+- `https://raw.githubusercontent.com/kasesm/Free-Config/main/all_raw.txt`
+- `https://raw.githubusercontent.com/kasesm/Free-Config/main/all_sub.txt`
+
+Each had 14/14 fetch failures, 14/14 permanent HTTP failures, latest HTTP 404, and zero parse or corroboration successes in the latest source-health history. They had historical value earlier in the 184-run window: 10Dream fetched 84/184 times and added 2,783 corroborations; Kasesm `all_raw.txt` fetched 64/184 times and added 3,384 first-winner plus 101,494 corroboration associations; Kasesm `all_sub.txt` fetched 64/184 times and added 8,599 first-winner plus 37,545 corroboration associations. The current unbroken 404 streak outweighed older value. Re-add only after recovery and renewed current parse/corroboration value.
+
+The three R3ZARAHIMI feeds flagged by the 14-snapshot advisory were **retained**. In the 184-run evidence, `Config_no_cf.txt` contributed 80 first-winner and 1,955 corroborated associations; `Config_jo.json` contributed 14 and 321; `regions/conf-UK.txt` had zero first-winner but 26 corroborated associations.
+
+Other recent failures were evaluated by recent parse/corroboration evidence:
+- **SoliSpirit Germany** was retained because seven of its last 14 fetches succeeded and all seven added corroboration; across 184 runs it fetched 181/184 times, parsed 7,815 configurations, and contributed 1,289 corroborations.
+- **Kolandone SS/VLESS** were retained despite latest empty-body HTTP 200 responses: both fetched in 14/14 recent runs, parsed and corroborated in 11/14 runs, with long-window values SS 121 first-winner plus 4,920 corroborations and VLESS 50 plus 7,077.
+- The short-window audit remains advisory for zero-winner feeds; 14/14 permanent HTTP 404s with no successful parse/corroboration are a strong broken-path signal.
 
 ### Health and quality summary
 

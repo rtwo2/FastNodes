@@ -2,20 +2,20 @@
 
 ## Scope and sample
 
-Reviewed the newest 200 completed successful runs of `.github/workflows/collect.yml`, excluding CI, Telegram publisher, and other auxiliary workflows. The sample is production runs #1842 through #1638, from 25 December 2026 16:00 UTC through 1 January 2027 22:00 UTC. The live/in-progress #1842 run was excluded.
+Reviewed the newest 200 completed successful `.github/workflows/collect.yml` runs, excluding CI, Telegram publisher, and auxiliary workflows. The sample is production runs #1842 through #1638, from 25 December 2026 16:00 UTC through 1 January 2027 22:00 UTC. Run #1842 completed successfully and is included.
 
-Downloadable `fastnodes-build-and-run-logs` artifacts containing `source-health.csv` were available for 184/200 runs. Sixteen older run artifacts were unavailable under the retained artifact history. The 184 CSVs each contained 530 rows, covering all currently configured feeds in every available observation: 97,520 source/run records. No metrics were inferred for the 17 unavailable artifacts.
+Downloadable `fastnodes-build-and-run-logs` artifacts containing `source-health.csv` were available for 184/200 runs. Sixteen older run artifacts were unavailable under the retained artifact history. Each of the 184 CSVs contained 530 source rows: 97,520 source/run observations. No metrics were inferred for the 16 unavailable artifacts.
 
-## Aggregated results
+## Aggregate metrics
 
-| Measure | 184-run total | Mean per available run |
+| Measure | Total | Mean per available run |
 |---|---:|---:|
 | Parsed configurations | 314,591,094 | 1,709,734.21 |
 | Advertised unique connection profiles | 194,610,340 | 1,057,664.89 |
 | First-winner unique profiles | 46,874,784 | 254,754.26 |
 | Independent source-group corroboration associations | 97,929,437 | 532,225.20 |
 
-The totals are associations attributed to individual feeds in individual runs. They are not a count of globally distinct nodes across the whole multi-day period. A profile can be seen in more than one feed and more than one run.
+These are feed/profile associations attributed to sources in individual runs, not globally distinct nodes across the sample. A profile can appear in multiple feeds and multiple runs.
 
 | Source-health status | Observations |
 |---|---:|
@@ -27,55 +27,45 @@ The totals are associations attributed to individual feeds in individual runs. T
 | healthy-with-provider-errors | 10 |
 | **Total** | **97,520** |
 
-Of 530 feeds, 431 had at least one first-winner contribution; 98 had zero first-winner contribution but positive independent corroboration; one feed had neither. This distinction matters: a feed that never wins a profile can still add corroboration from an independent upstream group.
+Before maintenance, 431 feeds had at least one first-winner contribution, 98 were corroboration-only, and one had neither. Four feeds were retired: two winner-producing sources and one corroboration-only source due to 14/14 recent permanent HTTP 404s, plus the one full-window zero-value source. All 526 retained feeds had a historical winner or corroboration signal in this 184-run evidence.
 
 ## Ranking method
 
-The first 100 source positions are ranked by mean per-run `unique` (first-winner endpoint-auth profile count), followed by mean `corroborated`, fetch-success rate, and observation coverage. This preserves the repository's existing source-order model: winner attribution comes from deterministic replay in the configured order. It is a historical attribution signal, not a guarantee that the exact same winner counts will persist after the order changes. Re-aggregating the additional #1842 artifact did not change the top-100 membership or order.
+The first 100 positions are ranked by mean per-run `unique` first-winner profile count, followed by mean `corroborated`, fetch-success rate, and observation coverage. Because winner attribution is source-order-dependent, this is a historical attribution signal rather than a guarantee of identical future counts.
 
-Sixteen sources previously below position 100 moved into the top 100. Sixteen former top-100 entries were displaced to the end of the remaining list. Their previous relative order was preserved. The two nikita29a mirrors already configured through GitHub `/raw/` aliases were matched to their canonical raw-content records and retain their exact configured URL forms; no duplicate alias was added.
+Sixteen feeds previously below position 100 moved into the top 100; sixteen former top-100 feeds moved to the tail. The remaining relative order was preserved. Re-aggregating run #1842 did not change the top-100 membership or order. No sources were added.
 
-## Maintenance decisions
+## Retirements
 
-### Removed one demonstrably zero-value feed
+**One source removed for zero value across the full 184-run sample**
 
-`https://raw.githubusercontent.com/kort0881/vpn-checker-backend/main/checked/RU_Best/ru_white_part3.txt`
+`https://raw.githubusercontent.com/kort0881/vpn-checker-backend/main/checked/RU_Best/ru_white_part3.txt` had 184 observations: 179 empty bodies and five fetch failures, with zero parsed configurations, advertised profiles, first-winner profiles, or independent corroborations.
 
-This path had 184 observations: 179 empty bodies and five fetch failures. Across the complete available evidence it had zero parsed configurations, zero advertised unique profiles, zero first-winner profiles, and zero independent corroborations. It was the only feed in the current inventory with all four value measures at zero. It was at the tail of the inventory, so no earlier priority was shifted by its removal.
+**Three sources removed for 14 consecutive permanent HTTP 404s**
 
-### Retained the three R3ZARAHIMI candidates
+- `https://raw.githubusercontent.com/10Dream/sub-mod/main/sub/clash/sinavm-SVM-vless.yaml`
+- `https://raw.githubusercontent.com/kasesm/Free-Config/main/all_raw.txt`
+- `https://raw.githubusercontent.com/kasesm/Free-Config/main/all_sub.txt`
 
-The 14-snapshot generated maintenance report flagged three feeds because they had no first-winner or corroboration value in that very recent window. The longer available sample shows that deleting them would have been a mistake:
+Each had 14/14 recent fetch failures, 14/14 permanent HTTP failures, latest HTTP 404, and no parse/corroboration successes in the latest source-health history. They did have historical value earlier in the 184-run sample: the 10Dream path fetched 84/184 times and added 2,783 corroborations; Kasesm `all_raw.txt` fetched 64/184 times and added 3,384 first-winner plus 101,494 corroboration associations; Kasesm `all_sub.txt` fetched 64/184 times and added 8,599 first-winner plus 37,545 corroboration associations. The unbroken recent 404 streak outweighed older value. Re-add only after upstream recovery and renewed parse/corroboration value.
 
-| Feed | Fetch success | Parsed total | First-winner total | Corroboration total |
-|---|---:|---:|---:|---:|
-| `R3ZARAHIMI/.../Config_no_cf.txt` | 182/184 | 185,479 | 80 | 1,955 |
-| `R3ZARAHIMI/.../Config_jo.json` | 182/184 | 35,544 | 14 | 321 |
-| `R3ZARAHIMI/.../regions/conf-UK.txt` | 183/184 | 7,315 | 0 | 26 |
+## Recent failures retained where there is current evidence of value
 
-All three remain configured. The third is a corroboration-only feed in this sample and still has measured value.
+- **R3ZARAHIMI:** all three advisory candidates were retained. Across 184 observations, `Config_no_cf.txt` had 80 first-winner and 1,955 corroborated associations; `Config_jo.json` had 14 and 321; `regions/conf-UK.txt` had zero first-winner but 26 corroborated associations.
+- **SoliSpirit Germany:** retained despite 7/14 recent 404s because the other seven runs fetched and all seven corroborated. Across 184 runs it fetched 181 times, parsed 7,815 configurations, and contributed 1,289 corroborations.
+- **Kolandone SS/VLESS:** retained despite latest empty-body HTTP 200. Both fetched in 14/14 recent runs and parsed/corroborated in 11/14; over 184 runs SS had 121 first-winner plus 4,920 corroborations, VLESS 50 plus 7,077.
 
-### Retained intermittent but productive feeds
+The short-window audit remains advisory for zero-winner feeds. Fourteen consecutive permanent HTTP 404s with no recent successful parse/corroboration is a strong broken-path signal; an empty-body HTTP 200 or a corroboration-only feed is not equivalent to a permanent 404.
 
-- `kasesm/Free-Config/all_raw.txt`: 64/184 successful fetches, 3,384 first-winner and 101,494 corroborated associations.
-- `kasesm/Free-Config/all_sub.txt`: 64/184 successful fetches, 8,599 first-winner and 37,545 corroborated associations.
-- `10Dream/sub-mod/sub/clash/sinavm-SVM-vless.yaml`: 84/184 successful fetches, zero first-winner and 2,783 corroborated associations.
+## Latest production run #1842
 
-These demonstrate why failure rate alone is not a retirement criterion. Intermittency is a maintenance signal, but feeds with measured unique or independent corroboration value remain in the inventory.
+Run #1842 completed collection, validation, generated-output publication, and Telegram dispatch successfully. It reported 530 configured sources, 523 sources yielding parsed configurations, four fetch failures, three empty bodies, 1,733,641 parsed configurations, 151,112 ranked candidates, and 2,303 current-run full Xray round-trip successes. It published 1,000 full-Xray entries in `top.txt`, 14 full-IPv6-Xray entries in `top_ipv6.txt`, and 26,361 TLS-handshake profiles in `verified_tls.txt`. Output-health reported no warnings or errors. TLS-only, discovery, and full-Xray result classes remain distinct.
 
-## Repository and behavior review
+No collector scoring weights, Xray thresholds, IPv6 verification behavior, Cloudflare scheduler logic, Telegram queue/delivery state, or identity semantics were changed.
 
-The main branch was at `ac4de92c5d0de46f150fe023769cad35d31d4ac5` during the audit. The newest completed collection #1842 (run id `53206083351`) completed its collection, validation, generated-output publication, and Telegram dispatch steps successfully. Run #1842 completed successfully and is included in the updated successful-run sample.
+## Files changed
 
-The run #1842 summary reported 530 configured sources, 523 sources yielding parsed proxies, four fetch failures, three empty bodies, 151,112 ranked candidates, and 2,303 current-run full Xray round-trip successes. Those are latest-run values; they are not pooled across the 184-run sample. The current-run ranking diagnostics keep full-round-trip, partial connectivity, tested failure, and untested states separate. Run #1842 published 1,000 current-run Xray-only entries in `top.txt`, 14 full-IPv6-Xray entries in `top_ipv6.txt`, and the output-health report recorded no warnings or errors.
-
-The existing 14-snapshot source-health history remains intentionally bounded. Increasing it to 200 detailed snapshots would multiply persisted JSON/output-artifact size; instead, this review uses retained per-run artifacts and makes the sample gap explicit. The generated 14-snapshot audit remains advisory. Its candidates must not be automatically removed or promoted to retirement decisions without longer-window evidence.
-
-No collector scoring weights, protocol-family bonuses, Xray thresholds, IPv6 verification behavior, Cloudflare scheduler logic, Telegram queue/delivery state, or identity semantics were changed in this maintenance update.
-
-## Files changed by the maintenance PR
-
-- `.github/workflows/collect.yml`: refreshed the first 100 source priorities and removed the single zero-value path; inventory is 529.
-- `.github/workflows/ci.yml`: updated the reviewed-inventory note and added a regression guard preventing the retired URL from returning.
-- `docs/SOURCE-LIST-MAINTENANCE.md`: records the new review and clarifies the limitations of the 14-snapshot signal.
-- `CHANGELOG.md` and `HISTORY.md`: record the completed review.
+- `.github/workflows/collect.yml`: refreshed top-100 priorities and retired four feeds; inventory 526.
+- `.github/workflows/ci.yml`: updated inventory note and added regression guards for all four retired URLs.
+- `docs/SOURCE-LIST-MAINTENANCE.md`, `CHANGELOG.md`, and `HISTORY.md`: updated review and maintenance history.
+- Added `docs/SOURCE-PRIORITY-REVIEW-2027-01-02.md`.

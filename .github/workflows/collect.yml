@@ -177,12 +177,12 @@ jobs:
           WORKER_AUTH: ${{ secrets.WORKER_AUTH }}
           SourcesLimit: ${{ inputs.source_limit || '0' }}
           Sources: |
-              # Priority refresh from the 200 latest successful production collections (#1841 through #1637; 25 Dec 2026 15:00–1 Jan 2027 21:00 UTC).
-              # Source-health artifacts were available for 183/200 runs; all 530 feeds were observed in every available artifact.
+              # Priority refresh from the 200 latest successful production collections (#1842 through #1638; 25 Dec 2026 16:00–1 Jan 2027 22:00 UTC).
+              # Source-health artifacts were available for 184/200 runs; all 530 feeds were observed in every available artifact.
               # First 100 feeds are ranked by mean first-winner unique profiles per run; mean independent corroboration breaks ties.
               # Fetch reliability and observation coverage are later tie-breakers. Sixteen feeds move up from below the previous top 100.
               # One persistently empty, zero-value feed was retired; the 429-feed tail keeps its prior relative order.
-              # All 529 retained feeds showed first-winner contribution or independent corroboration in the 183-artifact window.
+              # All 529 retained feeds showed first-winner contribution or independent corroboration in the 184-artifact window.
               # Source order is authoritative: first valid endpoint-auth identity occurrence wins; fetch concurrency does not alter replay order.
               https://raw.githubusercontent.com/morpheusadam/v2ray-config/main/subs/bundles/all.txt
               https://raw.githubusercontent.com/pie-with-jam/5ubscrpt10n-Reborn/main/protocols/tr.txt

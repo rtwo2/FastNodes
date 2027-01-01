@@ -20,11 +20,11 @@ Fetching may be parallel, but replay follows configured source order and origina
 ## Timeline
 
 ### 2027-01-02 — 200-run source review and maintenance
-- Reviewed the 200 latest successful production collection runs (#1841–#1637). GitHub retained downloadable source-health artifacts for 183 runs; all 530 sources were present in every available snapshot, providing 96,990 source/run observations.
+- Reviewed the 200 latest successful production collection runs (#1842–#1638). GitHub retained downloadable source-health artifacts for 184 runs; all 530 sources were present in every available snapshot, providing 97,520 source/run observations.
 - Re-ranked the first 100 source positions from mean first-winner profile contribution, then independent source-group corroboration, fetch reliability and observation coverage. Sixteen feeds entered the top 100 from lower positions; the tail order was otherwise preserved.
-- Removed only the Kort0881 RU white part 3 feed after 183 observations showed 178 empty bodies, five fetch failures, and no parsed, advertised, first-winner, or corroborated profiles.
+- Removed only the Kort0881 RU white part 3 feed after 184 observations showed 179 empty bodies, five fetch failures, and no parsed, advertised, first-winner, or corroborated profiles.
 - Retained the three R3ZARAHIMI feeds because longer-window measurements showed real winner/corroboration value despite their 14-snapshot advisory flags. Retained other intermittent feeds with demonstrated value.
-- Kept endpoint-auth identity, first-valid-source-winner behavior, collector evidence scoring, full-Xray verification thresholds, IPv6 evidence requirements, and Telegram semantic delivery identity unchanged. Seventeen runs with unavailable diagnostic artifacts were not treated as zero-valued observations.
+- Kept endpoint-auth identity, first-valid-source-winner behavior, collector evidence scoring, full-Xray verification thresholds, IPv6 evidence requirements, and Telegram semantic delivery identity unchanged. Sixteen runs with unavailable diagnostic artifacts were not treated as zero-valued observations.
 
 ### 25 December 2026 — 100-run source priority refresh
 - Audited the 100 newest successful production collection runs (#1619 through #1509; 20–24 Dec 2026 UTC), with all associated per-run source-health artifacts.

@@ -53,7 +53,7 @@ jobs:
           from check_source_list import extract_source_urls, validate_source_contract
 
           urls = extract_source_urls(workflow)
-          # The reviewed 24 Dec 2026 inventory contains 530 feeds. Keep a
+          # The reviewed 2 Jan 2027 inventory contains 526 feeds after four evidence-based retirements. Keep a
           # conservative 500-source safety floor while allowing deliberate
           # evidence-based cleanup. Ordered anchors protect productive legacy
           # sources and every feed added in the immediately preceding refresh.
@@ -76,6 +76,10 @@ jobs:
               "ShatakVPN/ConfigForge-V2Ray/main/configs/md/all.txt",
               "ShatakVPN/ConfigForge-V2Ray/main/configs/tr/all.txt",
               "asgharkapk/Sub-Config-Extractor/refs/heads/main/output_configs/clash/MatinGhanbari/v2ray-configs/subscriptions/filtered/subs/ss.txt.yaml",
+              "kort0881/vpn-checker-backend/main/checked/RU_Best/ru_white_part3.txt",
+              "10Dream/sub-mod/main/sub/clash/sinavm-SVM-vless.yaml",
+              "kasesm/Free-Config/main/all_raw.txt",
+              "kasesm/Free-Config/main/all_sub.txt",
           )
           for item in forbidden:
               if item in workflow:

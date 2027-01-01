@@ -1,25 +1,78 @@
 # Source-list maintenance
 
-_Last reviewed: 25 December 2026_
+_Last reviewed: 2 January 2027_
 
-## Latest 100-run source priority refresh — 25 December 2026
+## Latest 200-run source priority review — 2 January 2027
 
-The active source order was refreshed from the **100 latest successful production collections**, #1619 through #1509, spanning 20 December 2026 20:00 UTC through 24 December 2026 22:00 UTC. CI and Telegram publisher workflows were excluded.
+The active source order was refreshed from the **200 latest successful production collections**, #1842 through #1638, spanning 25 December 2026 16:00 UTC through 1 January 2027 22:00 UTC. CI, Telegram publisher, and other non-collection workflows were excluded; the in-progress #1842 run was not counted.
 
-All 100 run-level source-health artifacts were available. Every currently configured source (530) appeared in the window; 521 had 100 observations and nine newer entries had fewer. The 100 promoted entries each had 100/100 healthy fetch observations.
+GitHub diagnostic artifacts were available for **184 of the 200 runs**; the older 17 had no downloadable source-health artifact in the available retention window. Every available CSV contained all 530 configured feeds, giving **97,520 source/run observations**. The ranking and retirement decision below use only those 184 measured observations. Missing artifacts were not imputed or counted as zero.
 
 The first 100 positions in `.github/workflows/collect.yml` now follow:
-1. Mean first-winner unique profiles contributed per successful collection (primary).
-2. Mean independent cross-source corroboration (tie-breaker).
+1. Mean first-winner unique connection profiles per available successful collection (primary; source-order-dependent attribution).
+2. Mean independent cross-source-group corroboration (secondary).
 3. Fetch reliability and observation coverage (later tie-breakers).
 
-The other 430 entries retain their previous relative order. No source was added or removed. Across the current 530-source inventory, 395 sources contributed at least one first-winner profile; the other 135 still provided independent corroboration and were retained. No current source was zero-value on both measures across the window.
+Sixteen feeds from below the former top 100 entered the refreshed top 100; sixteen former top-100 feeds moved to the tail. The remaining tail preserves its previous relative order. No feeds were added. Four feeds were retired, taking the inventory from **530 to 526**; the tail now contains 426 feeds. The first 100 source positions were unchanged after adding the #1842 diagnostic artifact.
 
-The current-inventory totals were 21,526,583 first-winner associations and 58,989,166 corroboration associations over the 100 run observations. These are source/run attribution totals, not a count of globally distinct nodes across the whole period. Health anomalies were recurring but not sufficient for removal where feeds still added unique profiles or independent corroboration.
+Across the 184 runs, the 530 source records produced 46,874,784 first-winner associations and 97,929,437 independent corroboration associations. These are run-level source attribution totals, not globally distinct nodes across the full period. In the original 530-feed set, 431 had first-winner contribution, 98 were corroboration-only, and one had neither. Two winner-producing feeds and one corroboration-only feed were retired for 14/14 recent permanent 404s; the all-window zero-value feed was also removed. All 526 retained feeds had measured winner or corroboration value.
 
-Full rationale and the highest-ranked results: [SOURCE-PRIORITY-REVIEW-2026-12-25.md](SOURCE-PRIORITY-REVIEW-2026-12-25.md).
+### Retirement decisions
 
-**Node-score calibration:** the collector's evidence weights were not changed. The 100-run protocol-family notes show pooled new Xray successes of VLESS 1,063/107,772 (0.986%), VMess 312/34,623 (0.901%), Trojan 38/19,851 (0.191%), and Shadowsocks 2/4,998 (0.040%). However, the family-only comparison does not control for transport/security composition, and run snapshots are not independent samples. It does not justify a causal protocol bonus or penalty. Current-run full Xray, TLS, supported edge evidence, delegated tests, historical stability, and existing diversity behavior remain intact.
+**Zero-value feed removed**
+
+Removed `https://raw.githubusercontent.com/kort0881/vpn-checker-backend/main/checked/RU_Best/ru_white_part3.txt`: it had 184 observations, 179 empty bodies and five fetch failures, with zero parsed configurations, advertised profiles, first-winner profiles, or corroborations.
+
+**Three feeds with recurring permanent HTTP 404s removed**
+
+- `https://raw.githubusercontent.com/10Dream/sub-mod/main/sub/clash/sinavm-SVM-vless.yaml`
+- `https://raw.githubusercontent.com/kasesm/Free-Config/main/all_raw.txt`
+- `https://raw.githubusercontent.com/kasesm/Free-Config/main/all_sub.txt`
+
+Each had 14/14 fetch failures, 14/14 permanent HTTP failures, latest HTTP 404, and zero parse or corroboration successes in the latest source-health history. They had historical value earlier in the 184-run window: 10Dream fetched 84/184 times and added 2,783 corroborations; Kasesm `all_raw.txt` fetched 64/184 times and added 3,384 first-winner plus 101,494 corroboration associations; Kasesm `all_sub.txt` fetched 64/184 times and added 8,599 first-winner plus 37,545 corroboration associations. The current unbroken 404 streak outweighed older value. Re-add only after recovery and renewed current parse/corroboration value.
+
+The three R3ZARAHIMI feeds flagged by the 14-snapshot advisory were **retained**. In the 184-run evidence, `Config_no_cf.txt` contributed 80 first-winner and 1,955 corroborated associations; `Config_jo.json` contributed 14 and 321; `regions/conf-UK.txt` had zero first-winner but 26 corroborated associations.
+
+Other recent failures were evaluated by recent parse/corroboration evidence:
+- **SoliSpirit Germany** was retained because seven of its last 14 fetches succeeded and all seven added corroboration; across 184 runs it fetched 181/184 times, parsed 7,815 configurations, and contributed 1,289 corroborations.
+- **Kolandone SS/VLESS** were retained despite latest empty-body HTTP 200 responses: both fetched in 14/14 recent runs, parsed and corroborated in 11/14 runs, with long-window values SS 121 first-winner plus 4,920 corroborations and VLESS 50 plus 7,077.
+- The short-window audit remains advisory for zero-winner feeds; 14/14 permanent HTTP 404s with no successful parse/corroboration are a strong broken-path signal.
+
+### Health and quality summary
+
+Across 97,520 source/run records: 95,878 were healthy, 1,316 fetch-failed, 244 empty-body, 40 fetched-but-unparsed, 32 extracted-but-rejected, and 10 healthy-with-provider-errors. The 184 runs averaged 1,709,734 parsed profiles, 1,057,665 advertised unique profiles, 254,754 first-winner profiles, and 532,225 corroboration associations per run. These figures describe feed processing and attribution, not successful connectivity or end-user usability.
+
+The top 20 sources by the primary ranking signal are:
+
+| Rank | Source | Mean first-winner profiles/run | Mean corroboration/run | Fetches |
+|---:|---|---:|---:|---:|
+| 1 | morpheusadam/v2ray-config — bundles/all.txt | 63,443.59 | 6,107.28 | 182/184 |
+| 2 | 5ubscrpt10n-Reborn — protocols/tr.txt | 32,414.61 | 0.00 | 183/184 |
+| 3 | noctiro/getproxy — file/all.txt | 16,999.65 | 4.62 | 181/184 |
+| 4 | Leon406/SubCrawler — share/vless | 15,216.22 | 5,795.40 | 183/184 |
+| 5 | MADEVAL/free-proxy-list — mix.txt | 9,489.74 | 10,465.51 | 183/184 |
+| 6 | 5ubscrpt10n-Reborn — protocols/ss.txt | 6,899.99 | 7,795.92 | 181/184 |
+| 7 | LalatinaHub/Mineral — result/nodes | 5,239.62 | 12,319.19 | 183/184 |
+| 8 | AmirrezaFarnamTaheri/HUNTX — chunk_0010 | 4,512.75 | 1,504.25 | 184/184 |
+| 9 | ovmvo/FreeSub — sub/raw/02.yaml | 4,017.97 | 5,655.17 | 183/184 |
+| 10 | nikita29a/FreeProxyList — mirror/20.txt | 3,808.08 | 7,682.12 | 182/184 |
+| 11 | HUNTX — chunk_0004 | 3,792.69 | 2,336.48 | 183/184 |
+| 12 | HUNTX — chunk_0003 | 3,606.93 | 2,304.98 | 184/184 |
+| 13 | HUNTX — chunk_0011 | 3,455.07 | 1,092.09 | 183/184 |
+| 14 | rasool083/v2ray-sub — sub.txt | 3,195.38 | 11,683.38 | 180/184 |
+| 15 | HUNTX — chunk_0006 | 3,186.00 | 498.56 | 184/184 |
+| 16 | HUNTX — chunk_0001 | 3,025.40 | 2,720.73 | 183/184 |
+| 17 | ovmvo/FreeSub — sub/raw/01.yaml | 3,010.83 | 6,109.02 | 182/184 |
+| 18 | HUNTX — chunk_0009 | 2,879.35 | 1,709.36 | 182/184 |
+| 19 | yitong2333/proxy-minging — v2ray.txt | 2,872.39 | 3,469.60 | 184/184 |
+| 20 | Ch4120N/Ch4120N-Proxy-List — proxies/all.txt | 2,851.76 | 2,757.03 | 183/184 |
+
+**Node-score calibration:** no collector evidence weights or protocol-family bonuses were changed. Per-run calibration remains evidence-based, and source priority is not a substitute for Xray verification. `top.txt` continues to prioritize current-run full Xray round-trip successes; wider discovery pools remain separate. No TLS-only or historical-only result was promoted into the full-verification class by this source review.
+
+**Invariants preserved:** normalized server/IP + remote port + secure authentication material (`endpoint-auth-v1`); the first valid endpoint-auth occurrence in configured source and line order wins; later sources may corroborate but never replace the winner. Fetching can remain parallel while replay order stays deterministic. IPv6 and Telegram verification/delivery identities are unchanged.
+
+The previous 100-run review is preserved in [SOURCE-PRIORITY-REVIEW-2026-12-25.md](SOURCE-PRIORITY-REVIEW-2026-12-25.md).
+
 
 ## Scope and method
 

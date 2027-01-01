@@ -2,6 +2,16 @@
 
 Notable FastNodes changes are recorded here. Unified product versioning starts at **v1.1**. For design decisions and the fuller timeline, see [HISTORY.md](HISTORY.md).
 
+## 200-run source priority refresh — 2027-01-02
+
+- Reviewed the latest 200 successful `collect.yml` production runs (#1842–#1638; 25 Dec 2026 16:00–1 Jan 2027 22:00 UTC). Per-run source-health artifacts were available for 184 runs; each contained all 530 configured feeds (97,520 feed/run observations).
+- Re-ranked the first 100 source positions by mean first-winner profile contribution, with independent source-group corroboration as the next tie-breaker and fetch reliability/observation coverage after that. Sixteen feeds were promoted from below the prior top 100; the remaining tail keeps its prior relative order.
+- Retired four feeds. The Kort0881 RU white part 3 path had 179 empty bodies and five fetch failures across all 184 observations, with no parsed, advertised, first-winner, or corroborated profiles. Two Kasesm paths and the 10Dream SVM path each returned permanent HTTP 404 in 14/14 recent successful collections, with no successful fetch or contribution in that recent window. Inventory: 530 → 526.
+- Retained the three R3ZARAHIMI feeds flagged by the 14-run report: the longer sample showed first-winner value or independent corroboration. Historical Kasesm and 10Dream SVM contributions did not override 14 consecutive permanent 404s. SoliSpirit Germany was retained because seven of its last 14 runs succeeded and all seven added corroboration; Kolandone SS/VLESS were retained because 11/14 runs parsed and corroborated despite a latest empty-body response.
+- Kept endpoint-auth identity, first-source-wins replay, collector evidence weights, current-run full-Xray Top/Verified requirements, IPv6 verification, and Telegram delivery identity unchanged. The 14-snapshot audit remains advisory for short-term zero-winner signals; 14/14 permanent HTTP 404s are treated as a confirmed broken source path.
+- Full results, artifact-retention caveat, source metrics, and exact retired path: [SOURCE-PRIORITY-REVIEW-2027-01-02.md](docs/SOURCE-PRIORITY-REVIEW-2027-01-02.md).
+
+
 ## 100-run source priority refresh — 2026-12-25
 
 - Audited the latest 100 successful production collections (#1619–#1509; 20–24 Dec UTC), with all 100 source-health artifacts available.
